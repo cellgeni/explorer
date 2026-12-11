@@ -316,7 +316,11 @@ Known gaps:
 - [ ] Each section copies its rows' coordinates and obs columns, about one
       table's worth across all its sections; `embeddings()` reads the
       table's whole obsm matrix for each section.
-- [ ] No App test of a split collection, and no E2E test of what it draws.
-      Smoke tests open one (`collection=` naming an `.h5ad`) to check the
-      WebGL contexts of its panels and 3D views (#203), and its sections in
-      the bar and the classes the 3D views list (2026-12-09).
+- [x] No App test of a split collection. Since 2026-12-11 one opens
+      `collection=` naming an `.h5ad` through the app's collection loader:
+      the table read once for its sections, the first open, `Stack in 3D`
+      offered, and a switch kept in the link (`collectionApp.test.tsx`).
+- [ ] No E2E test of what a split collection draws. Smoke tests open one
+      (`collection=` naming an `.h5ad`) to check the WebGL contexts of its
+      panels and 3D views (#203), and its sections in the bar and the
+      classes the 3D views list (2026-12-09).

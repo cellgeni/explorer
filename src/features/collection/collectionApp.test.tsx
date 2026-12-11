@@ -4,6 +4,7 @@ import { App } from '../../App'
 import { imagePixels, micrometers } from '../../data/coords'
 import { clearCollectionDatasets } from '../../data/datasetFiles'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import { loadDatasetCollection } from '../../datasets/annDataSectionCollection'
 import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import { initialViewerState, useViewerStore } from '../../store/viewerStore'
 import {
@@ -2028,6 +2029,59 @@ describe('App with a dataset collection', () => {
     })
     expect(dataset.image).not.toHaveBeenCalled()
     expect(screen.queryByRole('checkbox', { name: 'DAPI' })).not.toBeInTheDocument()
+  })
+
+  it('splits an .h5ad that collection= names into its sections, stacked by depth (plan 24)', async () => {
+    const FILE = 'https://example.test/ef6/aligned.h5ad'
+    const section = (value: string) => `${FILE}#obs.section=${value}`
+    window.history.replaceState(null, '', `/#xv=2&collection=${encodeURIComponent(FILE)}`)
+    const table = {
+      sectionColumns: async () => [{ column: 'section', sectionCount: 2 }],
+      sections: async () => [
+        { value: 's01', cellCount: 2, z: 0 },
+        { value: 's02', cellCount: 2, z: 60 },
+      ],
+    }
+    const openDataset = vi.fn(async () => table)
+    const getSpatialDataset = createSpatialDatasetLoaderMock(h5adDataset())
+
+    render(
+      <TestApp
+        loadCollection={(url, options) =>
+          loadDatasetCollection(url, { ...options, openDataset })
+        }
+        detectSpatialDataset={detectSpatialDataset}
+        getSpatialDataset={getSpatialDataset}
+      />,
+    )
+
+    // The table is read once for its sections, and the first opens.
+    const bar = await screen.findByRole('navigation', { name: 'Collection' })
+    expect(await within(bar).findByRole('button', { name: /^s01\b/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(openDataset).toHaveBeenCalledWith(FILE)
+    await waitFor(() => {
+      expect(useViewerStore.getState().datasetUrl).toBe(section('s01'))
+    })
+    // Every section has a depth, so the stack is offered.
+    expect(
+      await within(bar).findByRole('button', { name: 'Stack in 3D' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(bar).getByRole('button', { name: /^s02\b/ }))
+    expect(await within(bar).findByRole('button', { name: /^s02\b/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    )
+    expect(useViewerStore.getState().datasetUrl).toBe(section('s02'))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    expect(hash.get('collection')).toBe(FILE)
+    expect(hash.get('dataset')).toBe(section('s02'))
   })
 
   it('shows the start screen when the collection cannot be read', async () => {
