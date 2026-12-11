@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { rasterFixture } from '../test/rasterFixtures'
-import { decodeJpeg, orientRasterPixels } from './jpegDecode'
+import { decodeJpeg, jpegDecodedSize, orientRasterPixels } from './jpegDecode'
 import { readJpegFileInfo } from './jpegFile'
 import type { RasterPixels } from './rasterPixels'
 
@@ -117,13 +117,101 @@ describe('decodeJpeg', () => {
     ).rejects.toThrow('progressive JPEG, which this browser cannot decode here')
   })
 
-  it('refuses an image over the decoded size limit', async () => {
+  it('refuses an image over the decoded size limit even at an eighth of its size', async () => {
+    // 6 × 5 RGB, 90 bytes, at an eighth.
     await expect(
       decodeJpeg(rasterFixture('rgb444.jpg'), {
         browserDecoder: false,
-        maxDecodedBytes: 100,
+        maxDecodedBytes: 89,
       }),
     ).rejects.toThrow('decodes to 4995 bytes')
+  })
+
+  it("reads an image over the limit at an eighth of its size, each pixel its block's mean (plan 42)", async () => {
+    const decoded = await decodeJpeg(rasterFixture('rgb444.jpg'), {
+      // The browser decodes whole images only, so it is not asked.
+      browserDecoder: true,
+      maxDecodedBytes: 90,
+    })
+    const whole = rasterFixture('rgb444.u8')
+
+    expect(decoded.pixels).toMatchObject({ width: 6, height: 5, samplesPerPixel: 3 })
+    expect(decoded.reducedFrom).toEqual({ width: 45, height: 37 })
+    // The whole blocks against the mean of libjpeg-turbo's decode of each.
+    for (let row = 0; row < 4; row += 1) {
+      for (let col = 0; col < 5; col += 1) {
+        for (let sample = 0; sample < 3; sample += 1) {
+          let sum = 0
+
+          for (let y = 0; y < 8; y += 1) {
+            for (let x = 0; x < 8; x += 1) {
+              sum += whole[((row * 8 + y) * 45 + col * 8 + x) * 3 + sample] ?? 0
+            }
+          }
+
+          expect(
+            Math.abs((decoded.pixels.data[(row * 6 + col) * 3 + sample] ?? 0) - sum / 64),
+          ).toBeLessThanOrEqual(3)
+        }
+      }
+    }
+  })
+
+  it('turns a reduced image as its Exif orientation says', async () => {
+    const decoded = await decodeJpeg(rasterFixture('rgb420_exif6.jpg'), {
+      browserDecoder: false,
+      maxDecodedBytes: 100,
+    })
+
+    expect(decoded.pixels).toMatchObject({ width: 5, height: 6 })
+    expect(decoded.reducedFrom).toEqual({ width: 37, height: 45 })
+  })
+
+  it('refuses a progressive JPEG over the limit, which it cannot read reduced', async () => {
+    await expect(
+      decodeJpeg(rasterFixture('progressive.jpg'), { maxDecodedBytes: 100 }),
+    ).rejects.toThrow('decodes to 4995 bytes')
+  })
+})
+
+describe('jpegDecodedSize (plan 42)', () => {
+  it('gives the reduced size of sequential JPEGs only', () => {
+    expect(
+      jpegDecodedSize({
+        width: 20_000,
+        height: 10_001,
+        components: 3,
+        precision: 8,
+        process: 'baseline',
+      }),
+    ).toEqual({ whole: 600_060_000, reduced: 2_500 * 1_251 * 3 })
+    expect(
+      jpegDecodedSize({
+        width: 16,
+        height: 16,
+        components: 1,
+        precision: 12,
+        process: 'extended',
+      }),
+    ).toEqual({ whole: 512, reduced: 8 })
+    expect(
+      jpegDecodedSize({
+        width: 16,
+        height: 16,
+        components: 3,
+        precision: 8,
+        process: 'progressive',
+      }),
+    ).toEqual({ whole: 768 })
+    expect(
+      jpegDecodedSize({
+        width: 16,
+        height: 16,
+        components: 4,
+        precision: 8,
+        process: 'baseline',
+      }),
+    ).toEqual({ whole: 768 })
   })
 })
 

@@ -151,10 +151,13 @@ drawn in its own colours, and transparent parts of a PNG with alpha stay
 transparent. A JPEG is turned the way its Exif orientation says, as browsers
 show it. The scale bar always assumes 1 µm per pixel: the resolution these
 files record (72 or 300 dpi, most often) is a print setting, not a pixel
-size, and Data access notes names the one the file gives. An image that
+size, and Data access notes names the one the file gives. A PNG that
 decodes to more than 256 MiB (about 9,400 pixels square in colour, or
-16,384 in 8-bit grey) is refused once its header has arrived; convert it to
-a pyramidal OME-TIFF (for example with `vips tiffsave --tile --pyramid`).
+16,384 in 8-bit grey) is refused once its header has arrived. A JPEG that
+large is shown at an eighth of its size, each pixel the mean of an 8 × 8
+block, with a note saying so; a progressive one is refused. To see either
+at full resolution, convert it to a pyramidal OME-TIFF (for example with
+`vips tiffsave --tile --pyramid`).
 A PNG or JPEG can also be a custom image layer, or the image under an
 AnnData dataset's cells in a manifest or collection.
 See [PNG and JPEG](./modalities/image/png-jpeg.md).

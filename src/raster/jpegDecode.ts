@@ -7,7 +7,9 @@
 // and extended files. Grey files give one sample, colour files three. The
 // Exif orientation is applied here, to the decoded samples, so both
 // decoders give the image as browsers show it: the browser is given the file
-// without its Exif segment.
+// without its Exif segment. An image too large to decode whole is read at an
+// eighth of its size from each 8 × 8 block's DC term, as NDPI's DC level is
+// (plan 42).
 import { convertYCbCrToRgb, jpegTileColorSpace } from '../codecs/jpeg'
 import { decodeSequentialJpeg } from '../codecs/jpegSequential'
 import {
@@ -18,6 +20,9 @@ import {
   type JpegResolution,
 } from './jpegFile'
 import type { RasterPixels, RasterSamples } from './rasterPixels'
+
+// How many of the file's pixels across each pixel of a reduced read is.
+export const JPEG_REDUCTION = 8
 
 // Regions read back through the canvas: small enough for any browser's
 // canvas size limit.
@@ -31,10 +36,23 @@ export interface DecodedJpeg {
   // The resolution the file records, along the image's x and y as shown
   // (after its orientation).
   readonly resolution?: JpegResolution
+  // The file's own size as shown, when `pixels` is the reduced read: each
+  // pixel the mean of a block JPEG_REDUCTION pixels across, the last column
+  // and row of a partial block.
+  readonly reducedFrom?: { readonly width: number; readonly height: number }
+}
+
+// What a JPEG's samples take decoded whole, and read at an eighth of its
+// size where the app's sequential decoder can read it so: baseline and
+// extended files of one or three components.
+export interface JpegDecodedSize {
+  readonly whole: number
+  readonly reduced?: number
 }
 
 export interface JpegDecodeOptions {
-  // Refuses, before decoding, an image whose samples would take more.
+  // Reads at an eighth of its size, before decoding, an image whose samples
+  // would take more, and refuses one that would take more even so.
   readonly maxDecodedBytes?: number
   readonly tooLarge?: (decodedBytes: number) => Error
   // False skips the browser's decoder (tests); it is used where available.
@@ -48,27 +66,36 @@ export async function decodeJpeg(
   const info = readJpegFileInfo(bytes)
   const samplesPerPixel = info.components === 1 ? 1 : 3
   const highPrecision = info.precision > 8
-  const decodedBytes =
-    info.width * info.height * samplesPerPixel * (highPrecision ? 2 : 1)
+  const size = jpegDecodedSize(info)
+  const reduce =
+    options.maxDecodedBytes !== undefined && size.whole > options.maxDecodedBytes
 
-  if (options.maxDecodedBytes !== undefined && decodedBytes > options.maxDecodedBytes) {
+  if (
+    reduce &&
+    (size.reduced === undefined || size.reduced > (options.maxDecodedBytes ?? 0))
+  ) {
     throw (
-      options.tooLarge?.(decodedBytes) ??
+      options.tooLarge?.(size.whole) ??
       new JpegFileError(
-        `the image decodes to ${decodedBytes.toString()} bytes, over the ${options.maxDecodedBytes.toString()} the viewer reads.`,
+        `the image decodes to ${size.whole.toString()} bytes, over the ${(options.maxDecodedBytes ?? 0).toString()} the viewer reads.`,
       )
     )
   }
 
   const stream = info.orientation === 1 ? bytes : withoutSegment(bytes, info.exifSegment)
+  // The browser decodes whole images only.
   const browser =
-    !highPrecision && options.browserDecoder !== false && browserDecoderAvailable()
+    !reduce &&
+    !highPrecision &&
+    options.browserDecoder !== false &&
+    browserDecoderAvailable()
       ? await decodeWithBrowser(stream, info, samplesPerPixel)
       : undefined
-  const decoded = browser ?? decodeSequentially(stream, info, samplesPerPixel)
+  const decoded = browser ?? decodeSequentially(stream, info, samplesPerPixel, reduce)
   const pixels = orientRasterPixels(decoded, info.orientation)
+  const swapped = jpegOrientationSwapsAxes(info.orientation)
   const resolution =
-    info.resolution !== undefined && jpegOrientationSwapsAxes(info.orientation)
+    info.resolution !== undefined && swapped
       ? { ...info.resolution, x: info.resolution.y, y: info.resolution.x }
       : info.resolution
 
@@ -81,7 +108,32 @@ export async function decodeJpeg(
           ? 65_535
           : 255,
     ...(resolution === undefined ? {} : { resolution }),
+    ...(reduce
+      ? {
+          reducedFrom: swapped
+            ? { width: info.height, height: info.width }
+            : { width: info.width, height: info.height },
+        }
+      : {}),
   }
+}
+
+export function jpegDecodedSize(
+  info: Pick<JpegFileInfo, 'width' | 'height' | 'components' | 'precision' | 'process'>,
+): JpegDecodedSize {
+  const pixelBytes = (info.components === 1 ? 1 : 3) * (info.precision > 8 ? 2 : 1)
+  const whole = info.width * info.height * pixelBytes
+
+  return (info.process === 'baseline' || info.process === 'extended') &&
+    (info.components === 1 || info.components === 3)
+    ? {
+        whole,
+        reduced:
+          Math.ceil(info.width / JPEG_REDUCTION) *
+          Math.ceil(info.height / JPEG_REDUCTION) *
+          pixelBytes,
+      }
+    : { whole }
 }
 
 function browserDecoderAvailable(): boolean {
@@ -191,12 +243,14 @@ function copyRegion(
 }
 
 // The app's decoder: baseline and extended sequential files, at 8 or 12
-// bits. A 12-bit colour file's samples are scaled to 16 bits, since colour
-// is drawn as stored, from the full range of its sample size.
+// bits, whole or (`dcOnly`) at an eighth of their size. A 12-bit colour
+// file's samples are scaled to 16 bits, since colour is drawn as stored,
+// from the full range of its sample size.
 function decodeSequentially(
   stream: Uint8Array,
   info: JpegFileInfo,
   samplesPerPixel: 1 | 3,
+  dcOnly: boolean,
 ): RasterPixels {
   if (info.process !== 'baseline' && info.process !== 'extended') {
     throw new JpegFileError(
@@ -212,7 +266,7 @@ function decodeSequentially(
     )
   }
 
-  const image = decodeSequentialJpeg(stream)
+  const image = decodeSequentialJpeg(stream, undefined, { dcOnly })
   const data = image.data
 
   if (samplesPerPixel === 3 && jpegTileColorSpace({ bytes: stream }) !== 'rgb') {
