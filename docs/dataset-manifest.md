@@ -138,8 +138,9 @@ reported instead of falling back to the standard name.
 ### Paths
 
 Each path is relative, an `http://` / `https://` URL, or an
-[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`), read
-with the settings of the S3 address the manifest was opened by, or else the
+[S3 address](./host-your-own-data.md#s3-addresses) (`s3://bucket/key`, or
+`s3://bucket/key?versionId=<id>` for one version of an object), read with the
+settings of the S3 address the manifest was opened by, or else the
 link's. Relative paths resolve against `root` when it is set, otherwise
 against the folder the manifest is in, as links in a web page do: `../` is
 allowed, and a path starting with `/` starts from the host. In a manifest

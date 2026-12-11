@@ -255,11 +255,13 @@ describe('dataset manifest JSON Schema rules', () => {
       's3://my.dotted-bucket/a b+c/',
       'https://example.test/a',
       'run/a.zarr',
+      's3://bucket/a.h5ad?versionId=3%2F4',
     ]) {
       expect(path.test(value), value).toBe(true)
     }
     for (const value of [
-      's3://bucket/a?versionId=1',
+      's3://bucket/a?partNumber=1',
+      's3://bucket/a/?versionId=1',
       's3://bucket/a#b',
       's3://b/a',
       's3:///a',

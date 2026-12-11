@@ -100,6 +100,14 @@ another key or none: a `?` or `#` (write `%3F` and `%23`), `.` or `..` as a
 folder name, a `%` that starts no escape, control characters, and bucket
 names outside 3 to 255 letters, digits, dots, hyphens and underscores.
 
+One query is taken: `?versionId=<id>` after an object's key reads that version
+of the object, in a bucket with versioning, as
+`s3://bucket/a.h5ad?versionId=3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY` does. The id
+is written as in a URL (`%2F` for a slash). Any other query, or a version of a
+folder, is refused. The version is the object's alone: an `.h5ad` file's
+`.json` reference beside it is read at its current version, while the chunks
+it names are read from the version given.
+
 A changed setting is another place to read from: it applies when the address
 is loaded again, and the settings a link carries apply to its S3 addresses
 only. A link writes one set of settings; an address opened with others is

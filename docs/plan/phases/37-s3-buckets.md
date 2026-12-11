@@ -44,7 +44,8 @@ usable alone: public S3 links (M1) and private access (M2).
   bare `%`, bytes that are not UTF-8, control characters, and bucket names
   outside 3–255 of `[A-Za-z0-9._-]`. Each address is checked to parse back
   unchanged. The viewer's own `#obs.…` fragment (AnnData sections) passes
-  through.
+  through. Since 2026-12-11 one query is taken, `?versionId=<id>` on an
+  object (see Closed Open Items).
 - **D6. Plain http for this computer.** The plan asks for an https
   endpoint. `http://localhost`, `*.localhost`, `127.0.0.1` and `[::1]` are
   accepted too, for a local test store such as MinIO (M2's browser tests),
@@ -248,11 +249,18 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 - [ ] A public bucket's folder listing still guesses virtual or path style
       from the HTTPS address (`zarrFolderLister.ts`); a private one's uses its
       known route.
-- [ ] `versionId` and other S3 queries cannot be given: `?` is refused in an
-      S3 address.
 
 ## Closed Open Items
 
+- [x] `versionId` could not be given, as `?` was refused in an S3 address.
+      Since 2026-12-11 `s3://bucket/key?versionId=<id>` reads that version
+      of an object, from the address form, a link, a manifest or a
+      collection; the HTTPS address carries it, which a grant already signed
+      (D7). An `.h5ad` file's `.json` and `.icechunk` companions are asked
+      for without it. **DECISION** (2026-12-11, Claude): `versionId` is the
+      only query an S3 address takes, on an object, not a folder, since a
+      grant reads only that one; any other query is refused with the
+      `%3F` hint as before.
 - [x] A worker's error lost `S3AccessError.needsCredentials` (only the name
       and message crossed), so such an error was titled "Private bucket read
       failed" though its message asked for credentials. Since 2026-12-11

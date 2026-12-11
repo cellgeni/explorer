@@ -431,8 +431,8 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://|^[Ss]3://[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9](?:/[^?#]*)?$",
-      "description": "A path relative to the manifest folder (or `root`), an http(s) URL, or an S3 address (s3://bucket/key) read with the link's S3 endpoint settings. In a manifest opened by an S3 address, relative paths stay inside its bucket."
+      "pattern": "^(?=[\\s\\S]*\\S)(?![A-Za-z][A-Za-z0-9+.-]*:)|^[Hh][Tt][Tt][Pp][Ss]?://|^[Ss]3://[A-Za-z0-9][A-Za-z0-9._-]{1,253}[A-Za-z0-9](?:/[^?#]*(?:[^?#/]\\?versionId=[^?#&]+)?)?$",
+      "description": "A path relative to the manifest folder (or `root`), an http(s) URL, or an S3 address (s3://bucket/key, or s3://bucket/key?versionId=<id> for one version of an object) read with the link's S3 endpoint settings. In a manifest opened by an S3 address, relative paths stay inside its bucket."
     },
     "absentablePath": {
       "anyOf": [

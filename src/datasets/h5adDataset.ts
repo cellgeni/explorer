@@ -1,6 +1,7 @@
 import { datasetFetch } from '../data/datasetFetch'
 import { H5AD_MAX_FILE_BYTES, H5adRangeOnlyError } from './h5adFormat'
 import { ReferenceStore } from '@zarrita/storage'
+import { unversionedS3Url } from '../utils/s3Address'
 import * as zarr from 'zarrita'
 import {
   IcechunkRepositoryUnavailableError,
@@ -4594,10 +4595,11 @@ function h5adIcechunkUrl(url: string): string {
   return h5adSiblingUrl(url, '.icechunk')
 }
 
-// The H5AD URL's path plus `suffix`, keeping its query string.
+// The H5AD URL's path plus `suffix`, keeping its query string (a presigned
+// URL's), but not the version an S3 address names: the companion has its own.
 function h5adSiblingUrl(url: string, suffix: string): string {
   try {
-    const parsed = new URL(url)
+    const parsed = new URL(unversionedS3Url(url))
     parsed.pathname = `${parsed.pathname}${suffix}`
     return parsed.toString()
   } catch {

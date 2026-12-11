@@ -700,9 +700,11 @@ describe('parseDatasetManifest', () => {
       parseError({
         version: 1,
         platform: 'xenium',
-        files: { cells: 's3://bucket/cells.parquet?versionId=2' },
+        files: { cells: 's3://bucket/cells.parquet?partNumber=2' },
       }),
-    ).toContain('"files.cells": s3://bucket/cells.parquet?versionId=2 holds "?" or "#"')
+    ).toContain(
+      '"files.cells": s3://bucket/cells.parquet?partNumber=2 has a query or fragment other than one versionId',
+    )
   })
 
   it('checks paths as URLs, not as text (EXP-211)', () => {

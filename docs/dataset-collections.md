@@ -206,7 +206,7 @@ Unknown fields are errors, as in a dataset manifest.
 - Paths resolve and are checked like
   [manifest paths](./dataset-manifest.md#paths): against `root` when set
   (keeping a query on the root), otherwise against the collection's folder.
-  Other schemes such as `s3://` are rejected.
+  Other schemes such as `gs://` are rejected.
 - Each dataset may appear once, because the address names the open dataset
   by its URL.
 - The bar lists groups in the order they first appear, each with its
