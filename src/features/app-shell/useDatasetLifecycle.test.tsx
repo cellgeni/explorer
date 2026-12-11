@@ -985,6 +985,158 @@ describe('useDatasetLifecycle', () => {
       expect(updates).toEqual(['image:null', 'load:loading', 'image', 'load:ready'])
     })
 
+    it('shows a SpatialData image at one micrometre per unit until its placed image loads', async () => {
+      const refs = createLifecycleRefs()
+      const startDatasetLoadRef = startLoad()
+      const placed = deferred<{
+        readonly kind: 'pyramid'
+        readonly loader: { readonly url: string; readonly channels: readonly unknown[] }
+      }>()
+      const overview = deferred<[]>()
+      const channel = {
+        id: 'Channel:0:0',
+        index: 0,
+        name: 'DAPI',
+        color: [88, 144, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+      const provisionalLoader = { url: `${NEXT_URL}/images/he`, channels: [channel] }
+      const placedLoader = { url: `${NEXT_URL}/images/he`, channels: [channel] }
+      const dataset = {
+        overview: vi.fn(() => overview.promise),
+        genePanel: vi.fn(async () => []),
+        annotationGroups: vi.fn(async () => []),
+        embeddingOptions: vi.fn(async () => []),
+        metadataTracks: vi.fn(async () => []),
+        provisionalImage: vi.fn(async () => ({
+          kind: 'pyramid' as const,
+          loader: provisionalLoader,
+        })),
+        image: vi.fn(() => placed.promise),
+      }
+      const shown: { readonly loader: unknown; readonly unitsPending?: true }[] = []
+      const setMorphologyImage = vi.fn((image: unknown) => {
+        if (image !== null) {
+          shown.push(image as (typeof shown)[number])
+        }
+      })
+      const setMorphologyChannelSettings = vi.fn()
+      const appendDebugEvent = vi.fn()
+
+      render(
+        <Probe
+          refs={refs}
+          appendDebugEvent={appendDebugEvent}
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'spatialdata' as const,
+            baseUrl: NEXT_URL,
+            spatialDataUrl: NEXT_URL,
+            checked: [],
+          }))}
+          getSpatialDataset={
+            vi.fn(
+              async () => dataset,
+            ) as unknown as LifecycleOptions['loaders']['getSpatialDataset']
+          }
+          startDatasetLoadRef={startDatasetLoadRef}
+          extraSetters={{ setMorphologyImage, setMorphologyChannelSettings }}
+        />,
+      )
+
+      let load: Promise<void> | undefined
+      await act(async () => {
+        load = startDatasetLoadRef.current?.(NEXT_URL, true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      // Shown before the cells, its lengths in units.
+      expect(shown).toEqual([
+        expect.objectContaining({ loader: provisionalLoader, unitsPending: true }),
+      ])
+      const channelSettingsCalls = setMorphologyChannelSettings.mock.calls.length
+      expect(appendDebugEvent).toHaveBeenCalledWith(
+        'Morphology image ready at 1 µm per unit until the units are known',
+      )
+
+      await act(async () => {
+        placed.resolve({ kind: 'pyramid', loader: placedLoader })
+        overview.resolve([])
+        await load
+      })
+
+      // The placed image takes its place and keeps its channel settings.
+      expect(shown).toHaveLength(2)
+      expect(shown[1]?.loader).toBe(placedLoader)
+      expect(shown[1]?.unitsPending).toBeUndefined()
+      expect(setMorphologyChannelSettings).toHaveBeenCalledTimes(channelSettingsCalls)
+      expect(appendDebugEvent).toHaveBeenCalledWith(
+        'Morphology image placed at the dataset units',
+      )
+    })
+
+    it('shows only the placed SpatialData image when it loads first', async () => {
+      const refs = createLifecycleRefs()
+      const startDatasetLoadRef = startLoad()
+      const provisional = deferred<{
+        readonly kind: 'pyramid'
+        readonly loader: { readonly url: string; readonly channels: readonly unknown[] }
+      }>()
+      const channel = {
+        id: 'Channel:0:0',
+        index: 0,
+        name: 'DAPI',
+        color: [88, 144, 255] as const,
+        contrast: { min: 0, max: 255 },
+      }
+      const placedLoader = { url: `${NEXT_URL}/images/he`, channels: [channel] }
+      const dataset = {
+        overview: vi.fn(async () => []),
+        genePanel: vi.fn(async () => []),
+        annotationGroups: vi.fn(async () => []),
+        embeddingOptions: vi.fn(async () => []),
+        metadataTracks: vi.fn(async () => []),
+        provisionalImage: vi.fn(() => provisional.promise),
+        image: vi.fn(async () => ({ kind: 'pyramid' as const, loader: placedLoader })),
+      }
+      const setMorphologyImage = vi.fn()
+
+      render(
+        <Probe
+          refs={refs}
+          detectSpatialDataset={vi.fn(async () => ({
+            platform: 'spatialdata' as const,
+            baseUrl: NEXT_URL,
+            spatialDataUrl: NEXT_URL,
+            checked: [],
+          }))}
+          getSpatialDataset={
+            vi.fn(
+              async () => dataset,
+            ) as unknown as LifecycleOptions['loaders']['getSpatialDataset']
+          }
+          startDatasetLoadRef={startDatasetLoadRef}
+          extraSetters={{ setMorphologyImage }}
+        />,
+      )
+
+      await act(async () => {
+        await startDatasetLoadRef.current?.(NEXT_URL, true)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      await act(async () => {
+        provisional.resolve({
+          kind: 'pyramid',
+          loader: { url: `${NEXT_URL}/images/he`, channels: [channel] },
+        })
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      const images = setMorphologyImage.mock.calls
+        .map(([image]) => image as { readonly loader: unknown } | null)
+        .filter((image) => image !== null)
+      expect(images.map((image) => image.loader)).toEqual([placedLoader])
+    })
+
     it('keeps colours changed while loading, and drops old Visium HD reads', async () => {
       const refs = createLifecycleRefs()
       const startDatasetLoadRef = startLoad()

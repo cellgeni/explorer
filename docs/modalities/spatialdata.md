@@ -532,8 +532,24 @@ start with their first six channels on.
   array and that image is placed in the coordinate system.
 - An override, declared units, or the pixel size are known before the
   table's rows are placed (`presetUnits`), so the image opens without waiting
-  for the region shapes. Estimated units wait for the placement, and the image
-  with them.
+  for the region shapes. Estimated units wait for the placement, so until then
+  the image is shown at 1 µm per unit (`provisionalImage`: the affine to the
+  coordinate system, unscaled), with lengths labelled as units and the log
+  line `Morphology image ready at 1 µm per unit until the units are known`.
+  Once the units are known, `image()` opens it placed, and it takes the
+  provisional image's place with its channel settings (`Morphology image
+placed at the dataset units`). The canvas keys its tile caches by the
+  loader's frame (`channelCacheKey` in `MorphologyCanvas`), so the placed
+  image's tiles are not drawn at the provisional bounds. Checked 2026-12-11:
+  the AU14 ovary Xenium store (0.2181 µm per unit, estimated from label
+  pixels) showed its H&E at 1.5 s and placed it under its 73,579 cells at
+  3.2 s; the CytAssist breast Visium store (estimated from its spot pitch)
+  showed its image at 0.5 s and its spots at 2.2 s.
+- Rows that annotate shapes wait for those shapes even when the table has
+  `obsm/spatial`: the specification places them by their shapes and does not
+  say which frame `obsm` is in, and the LYNX liver sections keep it
+  registered to another section, so placing them from it first would put
+  them in the wrong place until the shapes arrived.
 - `extent` is the union of the table points' bounding box and the image.
 - `capabilities.cellBoundaries` is true when there is a table and at least one
   region shapes or labels element. Boundary loading reads `meta()` first, and
@@ -552,6 +568,8 @@ start with their first six channels on.
    units, not the shapes that place the table's rows. When another dataset is
    open, the image is shown once the new cells replace it. On a first load it
    can show before the cells, and the view fits the image until they arrive.
+   Units estimated from the shapes come with the cells, so the image is first
+   shown at 1 µm per unit, then placed (see [Units And Extent](#units-and-extent)).
 3. Logs `summary()`: coordinate system, image, table, skipped elements.
 4. Runs the shared `loadAnnDataOverview` (cells, gene panel, annotation sets,
    embedding options).
