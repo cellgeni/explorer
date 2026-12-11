@@ -698,7 +698,9 @@ genes`, the genes most abundant in the selection's cells (5 to 50 with
 `Top genes`), and `Read All Genes`, which reads every gene in the selection
 by streaming the whole of each 2,000 µm tile it touches: gigabytes, minutes
 on a fast link, so the button says how many bytes it will read, and
-`Cancel` keeps what was read. The Transcripts section's `Min QV`,
+`Cancel` keeps what was read. The browser keeps the scan, so the same
+selection opened again after a reload shows it at once, or goes on reading
+where it stopped. The Transcripts section's `Min QV`,
 `Gene-only calls` and `Exact budget` apply: a 100 µm square of the Xenium
 demo's brain holds about 76,000 transcripts, which took about 5 seconds to
 open. `2D View` goes back; the link keeps the view open

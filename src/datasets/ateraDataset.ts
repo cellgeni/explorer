@@ -104,8 +104,10 @@ export interface AteraZipStore {
   readonly store: zarr.AsyncReadable
   // Entry paths without a leading slash.
   readonly entryNames: readonly string[]
-  // Where an entry is in the zip, for the transcript scan.
+  // Where an entry is in the zip, and the zip's version, for the transcript
+  // scan.
   readonly entryPlace?: ((name: string) => ZipEntryPlace | undefined) | undefined
+  readonly version?: (() => Promise<string>) | undefined
 }
 
 export type AteraSegmentationKind = 'cell' | 'nucleus'

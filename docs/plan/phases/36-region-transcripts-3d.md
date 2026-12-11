@@ -206,7 +206,7 @@ view.
   selection stops the scan and keeps what it read; `Continue Reading` reads
   the rest. The dataset keeps the scans of the last three selections, so
   the view opened again on one shows its rows at once (until the page is
-  reloaded).
+  reloaded; across reloads since 2026-12-11, see Known Gaps).
 - **Breast run, 2026-12-06** (headless Chromium on the Mac's GPU, from the
   Mac to the mp33 bucket, where curl measured 6–7 MB/s with one or four
   streams): `box:7743.796,4100,7843.796,4200` (tile `3,2`, 2.58 GB) gave
@@ -222,9 +222,6 @@ view.
 - [ ] Nucleus outlines are not drawn, though the readers exist (Xenium
       `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
       would show which transcripts `overlaps_nucleus` marks.
-- [ ] Atera reads every gene only by `Read All Genes`, which reads the
-      whole of each 2,000 µm tile the selection touches (gigabytes); the
-      scans are kept in memory only, so a reload reads again.
 - [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
       with only the Zarr has no cells for its transcripts.
 - [x] Clicking focused a cell but opened no Cell card. Since 2026-12-11 a
@@ -239,3 +236,21 @@ view.
       view adds one word to the link rather than six keys.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.
+- [x] Atera read every gene only by `Read All Genes`, which reads the whole
+      of each 2,000 µm tile the selection touches, and kept its scans in
+      memory only, so a reload read again. Since 2026-12-11 a scan is kept in
+      IndexedDB each time it stops (`cellgeni-transcript-scans`,
+      `transcriptScanCache.ts`), under the zip's URL and version and the
+      selection, and taken up when the same selection's scan is planned the
+      same way. Breast run, `box:7743.796,4100,7843.796,4200`: stopped at
+      11%, then after a reload `Continue Reading (2.28 GB)` read the rest in
+      3 min 31 s, giving the 74,226 transcripts in 157 cells measured on
+      2026-12-06; reloaded again, the finished scan showed 3.8 s after the
+      link opened. **DECISION** (2026-12-11, Claude): the whole-tile read
+      stays. Within each gene the rows come in about five runs, each sorted
+      by x across the tile, and a `location` chunk (87,382 rows) holds
+      several genes' runs, so every chunk spans the tile; neither an index
+      of the chunks nor reading each of the 18,049 genes would read less.
+      A companion file sorted by place would, which is a data contract, not
+      a reader change. Scans stopped part-way are kept too, so one goes on
+      after a reload.

@@ -353,6 +353,63 @@ describe('AteraTranscriptScan', () => {
     expect(read.points({ minQv: 20, geneOnly: true })).toHaveLength(4)
   })
 
+  it('takes up a snapshot of what it read, done or stopped part-way', async () => {
+    const stopped: AteraTranscriptScan[] = []
+    const first = new AteraTranscriptScan({
+      ...scanOptions(),
+      onStopped: (stoppedScan) => stopped.push(stoppedScan),
+    })
+    const controller = new AbortController()
+    expect(first.snapshot()).toBeNull()
+
+    await first.run(controller.signal, () => {
+      if (first.state().phase === 'quality') controller.abort()
+    })
+    expect(stopped).toEqual([first])
+
+    // Stopped after the positions: the next visit goes on from there.
+    const requests: string[] = []
+    const again = scan({ requests })
+    expect(again.restore(first.snapshot()!.slice().buffer)).toBe(true)
+    expect(again.state()).toMatchObject({ phase: 'quality', keptCount: 5 })
+    expect(again.state().bytesDone).toBe(first.state().bytesDone)
+    expect(again.points({ minQv: 0, geneOnly: false })).toHaveLength(5)
+
+    await again.run(new AbortController().signal, () => undefined)
+    // QV, cells and nucleus overlap, not the positions again.
+    expect(requests).toHaveLength(3)
+    expect(again.state().complete).toBe(true)
+
+    // Done: shown at once, with nothing to read.
+    const done = scan({ requests })
+    expect(done.restore(again.snapshot()!.slice().buffer)).toBe(true)
+    expect(done.state()).toMatchObject({ complete: true, keptCount: 5, phase: null })
+    expect(
+      done.points({ minQv: 20, geneOnly: true }).map((point) => [point.id, point.cellId]),
+    ).toEqual(
+      again
+        .points({ minQv: 20, geneOnly: true })
+        .map((point) => [point.id, point.cellId]),
+    )
+    await done.run(new AbortController().signal, () => undefined)
+    expect(requests).toHaveLength(3)
+  })
+
+  it('refuses a snapshot of a scan planned otherwise, or not a snapshot', async () => {
+    const read = scan()
+    await read.run(new AbortController().signal, () => undefined)
+    const snapshot = read.snapshot()!.slice().buffer
+
+    expect(scan({ rowLimit: 3 }).restore(snapshot)).toBe(false)
+    expect(scan().restore(new Uint8Array([1, 2, 3, 4, 5]).buffer)).toBe(false)
+    // Not over what a scan has read itself.
+    expect(read.restore(snapshot)).toBe(false)
+
+    const fresh = scan()
+    expect(fresh.restore(snapshot.slice(0, snapshot.byteLength - 16))).toBe(false)
+    expect(fresh.state()).toMatchObject({ keptCount: 0, phase: 'positions' })
+  })
+
   it('stops over its row limit and cannot go on', async () => {
     const read = scan({ rowLimit: 2 })
     await read.run(new AbortController().signal, () => undefined)

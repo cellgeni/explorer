@@ -357,8 +357,11 @@ until their QV and cells are read, and the status says how far it is
 ("Reading all genes, cells: 70% of 2.58 GB, 6 min 6 s.") and, once done,
 "Every gene read: …". The scan's ranges bypass the byte-range cache; the
 selection's rows are kept instead, for the last three selections scanned, so
-the view opened again on one shows them at once. Closing the view cancels
-the scan, keeping what it read.
+the view opened again on one shows them at once. Each time the scan stops,
+done or not, what it read is also kept in this browser
+(`cellgeni-transcript-scans`), so after a reload the same selection shows a
+finished scan at once, and one stopped part-way offers `Continue Reading`
+for the rest. Closing the view cancels the scan, keeping what it read.
 
 ## Legend
 

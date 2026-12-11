@@ -888,6 +888,15 @@ See [S3/CORS hosting playbook](./s3-cors-playbook.md) for server setup.
   - Limits: 512 MiB, LRU; not for signed URLs, picked folders or hosts without a
     file version
   - File: `src/data/cellMeasurementCache.ts`
+- IndexedDB transcript scans `cellgeni-transcript-scans`
+  - Scope: What Atera's `Read All Genes` read for a selection (plan 36): the
+    runs done and the selection's rows, packed (`packedArrays.ts`), by the
+    zip's URL and version and the selection; written each time a scan
+    stops, taken up when the same selection's scan is planned the same way;
+    persists across reloads
+  - Limits: 256 MiB, 64 MiB per scan, LRU; not for signed URLs or hosts
+    without a file version
+  - File: `src/data/transcriptScanCache.ts`
 - Dataset instances
   - Scope: Per URL
   - Limits: Retained while in use, else last 2 (1 for the Xenium side
