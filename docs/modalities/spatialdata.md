@@ -389,7 +389,8 @@ under them is that one.
 - Nucleus labels are read at the first z plane and time point, are outlines
   only (there is no nucleus raster), and are listed among the skipped
   elements when the store has nucleus shapes. Diagnose Dataset checks one
-  chunk of their coarsest level.
+  chunk of their coarsest level, or every chunk on a host that lists its
+  folders.
 
 ### Labels As A Raster
 
@@ -719,10 +720,22 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
   larger table they take every array's first and last chunk, then the other
   chunks of string arrays (`obs/_index`, `var/_index` and other text columns),
   since the viewer cannot read a table with one of them missing, then the
-  rest spread at even steps over the numeric arrays (`sampleTableChunks`), so
-  a missing chunk between two probed ones can still pass. The message says
-  how many were sampled of the table's total. They check only the
-  first chunk of the coarsest level of the image and of each labels region.
+  rest spread at even steps over the numeric arrays (`sampleTableChunks`).
+  On a host that lists its folders (S3 ListObjectsV2 or index pages,
+  `createZarrFolderLister`), every table chunk is also checked against the
+  listing of its array's folder (`folderListingChunkLister`), at most 400
+  folders of up to 20,000 names each, so a missing chunk between two sampled
+  ones is found (`not in the listing`); the sample is still requested,
+  because a listed chunk can be refused. A requested chunk the listing lacks
+  counts as missing even when the host answers 403, as a bucket that refuses
+  keys it does not hold does, so a skipped numeric chunk warns rather than
+  fails. The message says
+  `3,010 listed (1,999 of them requested)`. Elsewhere a missing chunk between
+  two probed ones can still pass, and the message says how many were sampled
+  of the table's total. For the image and each labels region, a listing host
+  has every chunk of every level checked (of the coarsest level alone when
+  the finer ones have more folders than that), with the first chunk
+  requested; elsewhere only that first chunk of the coarsest level is.
   An Icechunk repository keeps chunks where its manifests say, so its first
   200 table chunks are read through the repository instead. A zipped store has every chunk checked against its
   directory; image and labels chunks absent only from finer levels pass with

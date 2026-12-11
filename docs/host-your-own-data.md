@@ -756,7 +756,12 @@ then string arrays, then the rest spread evenly (200, read through the
 repository, for an Icechunk store), one chunk of the image and of each labels
 region in the view the app loads, and the `shapes.parquet` files drawn as
 cells or nuclei. In a zipped store it checks every table, image, and labels
-chunk against the zip's directory.
+chunk against the zip's directory. A bucket that lets the browser list it
+(S3 ListObjectsV2), or a server with index pages, has every table chunk and
+every image and labels chunk checked against its folder listings as well,
+since a listing shows which chunks are there; the sampled chunks are still
+requested, because a listed chunk can be refused (a Sanger bucket answers
+403 for one uploaded but not yet public).
 
 ## Host Your Own Image-Only Data
 

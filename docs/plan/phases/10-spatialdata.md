@@ -138,14 +138,28 @@ matter on real stores.
       cell card; a single-ring polygon is stored as before (100k cells: same
       memory, packing about 2 ms slower). Imported segmentations and Visium
       HD cells still keep one ring.
-- [ ] Over HTTP, diagnostics send a `HEAD` for at most 2,000 table chunks
+- [ ] Over HTTP, on a host that does not list its folders, diagnostics send
+      a `HEAD` for at most 2,000 table chunks
       (`SPATIALDATA_MAX_CHECKED_CHUNKS`), so beyond that a missing chunk
-      between two probed ones can pass, and they check only the first chunk of
-      the coarsest level of the image and of each labels region. Zipped
-      stores have every chunk checked since 2026-11-17.
+      between two probed ones can pass, and they check only the first chunk
+      of the coarsest level of the image and of each labels region. Zipped
+      stores have every chunk checked since 2026-11-17, and listing hosts
+      since 2026-12-11 (Closed Open Items).
 
 ## Closed Open Items
 
+- [x] Diagnostics on a host that lists its folders (2026-12-11). A bucket
+      that allows ListObjectsV2, or a server with index pages, has every
+      table chunk checked against the listing of its array's folder, and
+      every chunk of every level of the image and of each labels region (the
+      coarsest level alone past 400 folders); the 2,000 sampled table chunks
+      and the first image chunk are still requested, because a listed chunk
+      can be refused (403 for one uploaded but not public). See
+      [Known Limitations](../../modalities/spatialdata.md#known-limitations).
+      **DECISION** (2026-12-11, Claude): listings check presence and the
+      sample checks readability, rather than raising the `HEAD` limit, which
+      would cost a request per chunk: a listing names up to 1,000 keys a
+      request.
 - [x] `points` (transcripts) were not read (2026-12-03): a points element
       of up to 5,000,000 rows is read whole as transcripts
       ([Delivered](#delivered)); larger ones are the open item under Known
