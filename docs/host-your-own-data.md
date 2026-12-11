@@ -787,7 +787,9 @@ out, and a slide-sized image, which has no reduced levels, is better
 converted to pyramidal OME-TIFF or OME-Zarr. PNG and JPEG files can be
 hosted as saved, without `Range` support, since they are read whole; one
 that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
-converting to pyramidal OME-TIFF, and the scale bar shows 1 µm per pixel.
+converting to pyramidal OME-TIFF to be seen at full resolution (a baseline
+JPEG that large is shown at an eighth of its size; a PNG is refused), and
+the scale bar shows 1 µm per pixel.
 BigDataViewer datasets can be hosted as saved, the `.xml` beside its `.h5`;
 an XML that names its HDF5 file by a path on the writing computer is read
 with the file of that name beside it. Datasets stored as N5 or OME-Zarr

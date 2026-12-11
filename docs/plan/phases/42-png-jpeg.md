@@ -29,6 +29,21 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
   decode to more than 256 MiB (a 16,384-pixel square of grey, about 9,400
   pixels square in RGB) is refused before the rest is read, with advice to
   convert it to a pyramidal OME-TIFF.
+- **DECISION (2026-12-11, Claude, asked to build the readers' open
+  items):** Read a JPEG too large to decode whole at an eighth of its size
+  along each axis, from each 8 × 8 block's DC term, with the app's
+  sequential decoder's `dcOnly` mode, as NDPI's DC level is read, rather
+  than refuse it. Any baseline or extended JPEG then fits: 65,535 pixels
+  square in colour, the largest a JPEG can be, takes 201 MB. The browser is
+  not used for it: `createImageBitmap`'s `resizeWidth` may decode the whole
+  image first. The image keeps the file's size and pixels, level 0 being
+  8 of the file's pixels across, so shapes and masks drawn on the file's
+  pixels line up, and a notice says it is reduced. Progressive JPEGs over
+  the limit are still refused.
+- **DECISION (2026-12-11, Claude):** Refuse a file over 1 GiB, from
+  `Content-Length` once the header has passed, or once that much has come.
+  A reduced JPEG's file can be larger than its samples (a 65,535-pixel
+  square at quality 90 is about 1.3 GB), and it is read whole into memory.
 - **DECISION:** Make halved levels in memory (2 × 2 means, down to one
   512-pixel tile), so a large image zoomed out reads a few small tiles
   rather than every tile of full resolution. Tiles are cut from the levels
@@ -94,9 +109,10 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
 
 - [ ] The file is read whole before anything is drawn: PNG and JPEG have
       no tiles to read apart.
-- [ ] Images over 256 MiB decoded are refused: there is no reduced reading
-      (a JPEG's 1/8 DC-only decode, as NDPI uses, would give a large JPEG's
-      overview).
+- [ ] A progressive JPEG over 256 MiB decoded is refused: its first scan
+      holds the DC terms, which a reduced read could take, but the app's
+      decoder reads sequential JPEGs only. A PNG that large is refused, as
+      PNG has no reduced form.
 - PNG and JPEG label masks (Cellpose's `_cp_masks.png`) are not read as
   segmentations.
 - A grey or RGB PNG's transparent colour (tRNS) is not drawn transparent,
@@ -107,6 +123,14 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
   own fallback decoder.
 
 ## Closed Open Items
+
+- [x] Images over 256 MiB decoded were refused (2026-12-11). A baseline or
+      extended JPEG that large is read at an eighth of its size from its DC
+      terms, placed in the file's pixels, with a notice (`jpegDecodedSize`,
+      `src/raster/jpegDecode.ts`; `RasterImage.reduction`). A 20,000 ×
+      15,000 JPEG (88 MB, 858 MB decoded) opened in 2.0 s in headless
+      Chromium from a local server and kept 18.7 MB. Unit tests compare each
+      reduced pixel with the mean of libjpeg-turbo's decode of its block.
 
 - [x] The loading list showed no percentage while the file was read
       (2026-12-11). The image dataset reports the bytes read as its load
