@@ -21,8 +21,12 @@ interface MorphologyTimePointControlProps {
   // False while the canvas still shows another time point (28-D6).
   readonly frameShown?: boolean
   readonly onTimePointChange: (timePoint: number) => void
-  // Left out where Play is not offered: the 3D view (28-D11).
+  // Left out where Play is not offered: the 3D view (28-D11) and custom
+  // layers.
   readonly playback?: TimePointPlaybackControls | null
+  // A custom layer's name: the slider is named for it, as its Z plane
+  // slider is, to tell it from the dataset image's.
+  readonly layerLabel?: string
 }
 
 const SPEED_OPTIONS = TIME_POINT_SPEEDS.map((speed) => ({
@@ -30,15 +34,17 @@ const SPEED_OPTIONS = TIME_POINT_SPEEDS.map((speed) => ({
   label: `${speed.toString()} per second`,
 }))
 
-// The dataset image's time point (plan 28), as the z plane control is.
+// An image's time point (plan 28), as the z plane control is.
 export function MorphologyTimePointControl({
   timeSeries,
   requestedTimePoint,
   frameShown = true,
   onTimePointChange,
   playback = null,
+  layerLabel,
 }: MorphologyTimePointControlProps) {
   const inputId = useId()
+  const name = layerLabel === undefined ? 'Time point' : `${layerLabel} time point`
   const timePoint = requestedTimePoint ?? timeSeries.timePoint
   const label = morphologyTimePointLabel(timeSeries, timePoint)
   const busy = requestedTimePoint !== null || !frameShown
@@ -68,7 +74,8 @@ export function MorphologyTimePointControl({
           step="1"
           value={timePoint}
           aria-valuetext={label}
-          title="Time point"
+          {...(layerLabel === undefined ? {} : { 'aria-label': name })}
+          title={name}
           onChange={(event) => {
             onTimePointChange(event.currentTarget.valueAsNumber)
           }}

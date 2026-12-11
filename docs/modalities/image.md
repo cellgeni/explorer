@@ -379,8 +379,8 @@ fails, tiles are decoded and sampled on the main thread.
 - Only `t = 0` of OME-TIFFs is shown. OME-Zarr, ND2, CZI, LIF and BigDataViewer time
   points play in 2D only ([Phase 28](../plan/phases/28-time-points.md)). Label TIFFs and polygon
   segmentations are the same at every plane.
-- Custom image layers have a `Z plane` slider but no `Time point` or
-  `Position` control: they open at the image's own time point and position.
-  A manifest or collection entry's `customImages` cannot name a plane, and
-  a layer's plane change does not wait for the whole view as the dataset
+- Custom image layers have `Z plane` and `Time point` sliders but no `Play`
+  or `Position` control: they open at the image's own position. A manifest
+  or collection entry's `customImages` cannot name a plane or time point,
+  and a layer's change does not wait for the whole view as the dataset
   image's does.

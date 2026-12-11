@@ -46,8 +46,10 @@ export function customMorphologyLayerLoadFailed<ErrorType>(
 export interface CustomImageToOpen {
   readonly url: string
   readonly opacity?: number
-  // The z plane a link names; the image's own default when left out.
+  // The z plane and time point a link names; the image's own default when
+  // left out.
   readonly zPlane?: number
+  readonly timePoint?: number
 }
 
 // The custom image layers a load opens once its dataset is ready, set when
@@ -60,8 +62,8 @@ export interface CustomImagesToOpen {
 // A link's custom image layers for its dataset, else the manifest's
 // (`defaults.customImages`). A link that lists layers replaces the
 // manifest's, opacities too; one that lists none, because they are the
-// manifest's, may still set their opacities and z planes. The manifest names
-// no plane, so its layers open at their images' defaults.
+// manifest's, may still set their opacities, z planes and time points. The
+// manifest names no plane, so its layers open at their images' defaults.
 export function customImagesToOpen(
   manifestDefaults: ShareableState,
   shared: ShareableState | null,
@@ -75,15 +77,18 @@ export function customImagesToOpen(
     []
 
   const zPlanes = shared?.customImageZPlanes ?? []
+  const timePoints = shared?.customImageTimePoints ?? []
 
   return urls.map((url, index) => {
     const opacity = opacities[index]
     const zPlane = zPlanes[index] ?? undefined
+    const timePoint = timePoints[index] ?? undefined
 
     return {
       url,
       ...(opacity === undefined ? {} : { opacity }),
       ...(zPlane === undefined ? {} : { zPlane }),
+      ...(timePoint === undefined ? {} : { timePoint }),
     }
   })
 }
@@ -124,6 +129,21 @@ export function customMorphologyLayerLinkZPlane(
   }
 
   return zStack.zPlane === defaultMorphologyImageZPlane(opened) ? null : zStack.zPlane
+}
+
+// The layer's time point as a link records it: null for a layer without a
+// time series, or at the time point its image opens on.
+export function customMorphologyLayerLinkTimePoint(
+  layer: CustomMorphologyLayer,
+): number | null {
+  const { timeSeries } = layer.image
+  const opened = layer.image.loader.timeSeries
+
+  if (timeSeries === undefined || opened === undefined) {
+    return null
+  }
+
+  return timeSeries.timePoint === opened.defaultTimePoint ? null : timeSeries.timePoint
 }
 
 export function customMorphologyLayerChannels(

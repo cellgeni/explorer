@@ -398,6 +398,7 @@ import { morphologyVolumeLevels } from './features/morphology/useMorphologyVolum
 import type { VolumeOverlaySources } from './features/morphology/volumeOverlaySources'
 import {
   customMorphologyLayerChannels,
+  customMorphologyLayerLinkTimePoint,
   customMorphologyLayerLinkZPlane,
   type CustomImagesToOpen,
 } from './features/morphology/customMorphologyLayers'
@@ -4860,16 +4861,20 @@ export function App({ dependencies }: AppProps = {}) {
         setMorphologyChannelSettings,
       },
     })
-  const { requestedZPlanes: requestedCustomLayerZPlanes, selectCustomLayerZPlane } =
-    useCustomLayerPlaneWorkflow({
-      callbacks: { appendDebugEvent },
-      data: { customLayers: customMorphologyLayers },
-      refs: { loadRequestIdRef: loadRequestId },
-      setters: {
-        setCustomLayers: setCustomMorphologyLayers,
-        setCustomLayerLoadState: setCustomMorphologyLayerState,
-      },
-    })
+  const {
+    requestedZPlanes: requestedCustomLayerZPlanes,
+    selectCustomLayerZPlane,
+    requestedTimePoints: requestedCustomLayerTimePoints,
+    selectCustomLayerTimePoint,
+  } = useCustomLayerPlaneWorkflow({
+    callbacks: { appendDebugEvent },
+    data: { customLayers: customMorphologyLayers },
+    refs: { loadRequestIdRef: loadRequestId },
+    setters: {
+      setCustomLayers: setCustomMorphologyLayers,
+      setCustomLayerLoadState: setCustomMorphologyLayerState,
+    },
+  })
   const handleCustomImageLayerOpacityChange = useCallback(
     (imageUrl: string, opacity: number) => {
       setCustomImageLayerOpacities((current) => ({
@@ -4911,6 +4916,7 @@ export function App({ dependencies }: AppProps = {}) {
       url: layer.image.url,
       opacity: normalizeLayerOpacity(customImageLayerOpacities[layer.image.url] ?? 1),
       zPlane: customMorphologyLayerLinkZPlane(layer),
+      timePoint: customMorphologyLayerLinkTimePoint(layer),
     }))
     const opening = customImagesStillToOpen
       .filter((image) => !open.some((layer) => layer.url === image.url))
@@ -4918,6 +4924,7 @@ export function App({ dependencies }: AppProps = {}) {
         url: image.url,
         opacity: image.opacity ?? 1,
         zPlane: image.zPlane ?? null,
+        timePoint: image.timePoint ?? null,
       }))
 
     return [...open, ...opening]
@@ -4931,11 +4938,17 @@ export function App({ dependencies }: AppProps = {}) {
 
     return opacities.some((opacity) => opacity !== 1) ? opacities : undefined
   }, [customImageLayersForLink])
-  // Written only while a layer is off the plane its image opens on.
+  // Written only while a layer is off the plane or time point its image
+  // opens on.
   const customImageZPlanes = useMemo(() => {
     const planes = customImageLayersForLink.map((layer) => layer.zPlane)
 
     return planes.some((plane) => plane !== null) ? planes : undefined
+  }, [customImageLayersForLink])
+  const customImageTimePoints = useMemo(() => {
+    const timePoints = customImageLayersForLink.map((layer) => layer.timePoint)
+
+    return timePoints.some((timePoint) => timePoint !== null) ? timePoints : undefined
   }, [customImageLayersForLink])
 
   // A segmentation the link names opens over the link's image; otherwise one
@@ -5650,6 +5663,7 @@ export function App({ dependencies }: AppProps = {}) {
       customImageOpacities,
       customImageUrls,
       customImageZPlanes,
+      customImageTimePoints,
       segmentation:
         platformAdapter.kind === 'image-cells' && imageCellsState.status === 'ready'
           ? withCellsLevel(
@@ -6462,6 +6476,8 @@ export function App({ dependencies }: AppProps = {}) {
     selectMorphologyZPlane,
     requestedCustomLayerZPlanes,
     selectCustomLayerZPlane,
+    requestedCustomLayerTimePoints,
+    selectCustomLayerTimePoint,
     morphologyTimeSeries: morphologyImage?.timeSeries,
     requestedMorphologyTimePoint,
     selectMorphologyTimePoint,

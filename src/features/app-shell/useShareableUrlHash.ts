@@ -30,6 +30,8 @@ interface ShareableDatasetHashOptions {
   readonly customImageUrls: readonly string[]
   // Each layer's z plane, null at its default (customImageZ=).
   readonly customImageZPlanes?: readonly (number | null)[] | undefined
+  // Each layer's time point, null at its default (customImageT=).
+  readonly customImageTimePoints?: readonly (number | null)[] | undefined
   // An image's imported segmentation, when it was opened from a URL.
   readonly segmentation?:
     | {
@@ -294,6 +296,7 @@ export function useShareableUrlHash({
     customImageOpacities,
     customImageUrls,
     customImageZPlanes,
+    customImageTimePoints,
     datasetDefaults,
     datasetReader,
     datasetUrl,
@@ -537,6 +540,7 @@ export function useShareableUrlHash({
           customImageUrls,
           ...(customImageOpacities === undefined ? {} : { customImageOpacities }),
           ...(customImageZPlanes === undefined ? {} : { customImageZPlanes }),
+          ...(customImageTimePoints === undefined ? {} : { customImageTimePoints }),
           ...(segmentationUrl === undefined
             ? {}
             : {
@@ -694,6 +698,7 @@ export function useShareableUrlHash({
     customImageOpacities,
     customImageUrls,
     customImageZPlanes,
+    customImageTimePoints,
     datasetDefaults,
     datasetReader,
     datasetUrl,

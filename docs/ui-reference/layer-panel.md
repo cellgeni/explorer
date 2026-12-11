@@ -117,10 +117,12 @@ Enter on the checkbox, the keyboard's route.
   - Notes: Once a dataset is ready
 - Custom layer rows
   - Type: Name, channel count, `x` remove, opacity slider (100%), `Z plane`
-    slider
-  - Range / default: Middle plane or `defaultZ`
+    and `Time point` sliders
+  - Range / default: Middle plane or `defaultZ`; the time point the image
+    opens on
   - Notes: Per loaded custom layer; `Z plane` only for an OME-TIFF, OME-Zarr or
-    ND2 z-stack, and moves that layer alone
+    ND2 z-stack, `Time point` only for an image with time points, and each
+    moves that layer alone
 
 A custom layer's `Z plane` works as the dataset image's does, on that
 layer's image alone. It shows "plane / count", with the depth from the first
@@ -129,9 +131,14 @@ or the `defaultZ` an OME-Zarr names. The dataset image and the other layers
 keep their planes. A screen reader names the slider for its layer
 ("he.ome.tif Z plane"), because several can be open. The new plane fills in
 tile by tile, where the dataset image's waits until the view is whole.
-`Time point` and `Position` have no custom layer control: a layer opens at
-its image's own time point and position. The share link records the plane as
-`customImageZ`; a manifest or collection entry cannot name one.
+A layer's `Time point` works the same way, without `Play`, on an image
+with time points (OME-Zarr, ND2, CZI, LIF, BigDataViewer); it opens at the
+image's own time point and is named for its layer ("cells.ome.zarr time
+point"). A plane and a time point asked for together open together.
+`Position` has no custom layer control: a layer opens at its image's own
+position. The share link records the plane as `customImageZ` and the time
+point as `customImageT`; a manifest or collection entry cannot name
+either.
 
 ### Image Channel Controls
 

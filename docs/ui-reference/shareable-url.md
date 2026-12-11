@@ -109,6 +109,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   in the order of `customImageUrl`): empty for a layer on the plane its image
   opens on, and left out when every layer is. Without `customImageUrl` it sets
   the planes of the manifest's or collection entry's layers, by position
+- `customImageT`: A custom image layer's zero-based time point, as
+  `customImageZ` is: empty for a layer at the time point its image opens on
+  ([plan 28](../plan/phases/28-time-points.md))
 - `segmentation`, `segmentationFormat`, `segmentationUnits`: An image's
   [imported segmentation](../image-only-and-geojson.md#imported-segmentations),
   by URL (a picked file is not written), including an `.npz` or pickled

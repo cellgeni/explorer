@@ -332,6 +332,25 @@ describe('shareableState', () => {
     ).toEqual([0])
   })
 
+  it('round-trips each custom image layer’s time point as its z plane (plan 28)', () => {
+    const hash = formatShareableState({
+      customImageUrls: ['https://example.test/a.ome.zarr', 'https://example.test/b.nd2'],
+      customImageZPlanes: [3, null],
+      customImageTimePoints: [null, 0],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.getAll('customImageZ')).toEqual(['3'])
+    expect(params.getAll('customImageT')).toEqual(['', '0'])
+    expect(parseShareableState(hash)).toMatchObject({
+      customImageZPlanes: [3],
+      customImageTimePoints: [null, 0],
+    })
+    expect(
+      formatShareableState({ customImageUrls: ['x'], customImageTimePoints: [null] }),
+    ).not.toContain('customImageT')
+  })
+
   it('writes no z plane for custom image layers that are all at their defaults', () => {
     const hash = formatShareableState({
       customImageUrls: ['https://example.test/images/he.ome.tif'],

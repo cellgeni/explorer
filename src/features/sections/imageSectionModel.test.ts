@@ -40,6 +40,8 @@ function input(overrides: Partial<ImageSectionModelInput> = {}): ImageSectionMod
     selectMorphologyZPlane: vi.fn(),
     requestedCustomLayerZPlanes: {},
     selectCustomLayerZPlane: vi.fn(),
+    requestedCustomLayerTimePoints: {},
+    selectCustomLayerTimePoint: vi.fn(),
     morphologyTimeSeries: undefined,
     requestedMorphologyTimePoint: null,
     selectMorphologyTimePoint: vi.fn(),
@@ -94,6 +96,7 @@ describe('useImageSectionModel', () => {
     result.current.customLayers.onRemove('custom-layer:1')
     result.current.onZPlaneChange(3)
     result.current.customLayers.onZPlaneChange('custom-layer:1', 5)
+    result.current.customLayers.onTimePointChange('custom-layer:1', 2)
     result.current.onUpdateChannel('channel:0', { enabled: false })
 
     expect(result.current.customLayers.loadEnabled).toBe(false)
@@ -105,6 +108,8 @@ describe('useImageSectionModel', () => {
     // A layer's plane goes to its own workflow, not the dataset image's.
     expect(options.selectCustomLayerZPlane).toHaveBeenCalledWith('custom-layer:1', 5)
     expect(options.selectMorphologyZPlane).toHaveBeenCalledTimes(1)
+    expect(options.selectCustomLayerTimePoint).toHaveBeenCalledWith('custom-layer:1', 2)
+    expect(options.selectMorphologyTimePoint).not.toHaveBeenCalled()
     expect(options.updateMorphologyChannel).toHaveBeenCalledWith('channel:0', {
       enabled: false,
     })

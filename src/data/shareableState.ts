@@ -110,6 +110,9 @@ export interface ShareableState {
   // (`customImageZ=`): null, written empty, for a layer at the plane its
   // image opens on or without a z-stack.
   readonly customImageZPlanes?: readonly (number | null)[]
+  // Each custom image layer's zero-based time point, as `customImageZ=` is
+  // (`customImageT=`, plan 28).
+  readonly customImageTimePoints?: readonly (number | null)[]
   // A segmentation imported onto an image (plan 25): `segmentation=` its URL,
   // `segmentationFormat=` when the name does not tell it, and
   // `segmentationUnits=micrometers` for polygons in micrometres.
@@ -323,6 +326,7 @@ export function parseShareableState(hash: string): ShareableState {
     : undefined
   const customImageOpacities = readUnitNumbers(params, 'customImageOpacity')
   const customImageZPlanes = readOptionalIndices(params, 'customImageZ')
+  const customImageTimePoints = readOptionalIndices(params, 'customImageT')
   const segmentationUrl = readAddress(params, 'segmentation', s3)
   const segmentationFormat = readString(params, 'segmentationFormat')
   const segmentationUnits = readString(params, 'segmentationUnits')
@@ -525,6 +529,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (customImageZPlanes !== undefined) {
     state.customImageZPlanes = customImageZPlanes
+  }
+
+  if (customImageTimePoints !== undefined) {
+    state.customImageTimePoints = customImageTimePoints
   }
 
   if (segmentationUrl !== undefined) {
@@ -985,20 +993,8 @@ export function formatShareableState(state: ShareableState): string {
     }
   }
 
-  if (state.customImageZPlanes !== undefined) {
-    const planes = state.customImageZPlanes.map((plane) =>
-      plane !== null && Number.isFinite(plane) ? Math.max(0, Math.floor(plane)) : null,
-    )
-
-    // Layers after the last one off its default need no entry.
-    while (planes.at(-1) === null) {
-      planes.pop()
-    }
-
-    for (const plane of planes) {
-      params.append('customImageZ', plane === null ? '' : plane.toString())
-    }
-  }
+  appendLayerIndices(params, 'customImageZ', state.customImageZPlanes)
+  appendLayerIndices(params, 'customImageT', state.customImageTimePoints)
 
   if (state.segmentationUrl !== undefined && state.segmentationUrl.trim() !== '') {
     params.set('segmentation', linkAddress(state.segmentationUrl) ?? '')
@@ -1469,6 +1465,30 @@ function readUnitNumbers(
     .filter((value): value is number => value !== undefined)
 
   return values.length === 0 ? undefined : values
+}
+
+// A custom image layer index per layer, such as its z plane: empty for a
+// layer at its image's default, and none after the last that is not.
+function appendLayerIndices(
+  params: URLSearchParams,
+  key: string,
+  values: readonly (number | null)[] | undefined,
+): void {
+  if (values === undefined) {
+    return
+  }
+
+  const indices = values.map((value) =>
+    value !== null && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : null,
+  )
+
+  while (indices.at(-1) === null) {
+    indices.pop()
+  }
+
+  for (const index of indices) {
+    params.append(key, index === null ? '' : index.toString())
+  }
 }
 
 // One entry for each time `name` repeats: a non-negative integer, or null

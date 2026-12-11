@@ -727,11 +727,15 @@ Answered by the user on 2026-11-25 and folded into the decisions.
 
 ## Known Gaps
 
-- [ ] A `Time point` control for custom image layers: they open at the
-      dataset image's own time point. Dataset images in OME-Zarr, ND2, CZI,
-      LIF and BigDataViewer have one. (The 3D view's camera in the link is
-      [Phase 9](09-ome-zarr.md)'s item; what is left of M4 is tasks J and L,
-      see [M4 Status](#m4-status-2026-11-25).)
+- [x] A `Time point` control for custom image layers: they opened at the
+      image's own time point. Since 2026-12-11 a layer with time points has
+      its own `Time point` slider, without `Play`, and the link keeps it as
+      `customImageT=`, as `customImageZ=` keeps its plane; a plane and a time
+      point asked for together open together (`useCustomLayerPlaneWorkflow`).
+      DECISION (Claude, 2026-12-11): the dataset image's `Play` does not
+      move a layer, as their time axes need not match.
+      (What is left of M4 is tasks J and L, see
+      [M4 Status](#m4-status-2026-11-25).)
 
 ## Later
 

@@ -71,10 +71,11 @@ interface UseCustomMorphologyLayerWorkflowOptions {
 }
 
 interface UseCustomMorphologyLayerWorkflowResult {
-  // `zPlane` opens a z-stack at that plane, as a link's layer names it.
+  // `zPlane` and `timePoint` open the image at that plane and time point, as
+  // a link's layer names them.
   readonly handleLoadCustomLayer: (
     url: string,
-    options?: { readonly zPlane?: number },
+    options?: { readonly zPlane?: number; readonly timePoint?: number },
   ) => Promise<boolean>
   readonly handleRemoveCustomLayer: (layerId: string) => void
 }
@@ -99,7 +100,10 @@ export function useCustomMorphologyLayerWorkflow({
     setters
 
   const handleLoadCustomLayer = useCallback(
-    async (url: string, options: { readonly zPlane?: number } = {}) => {
+    async (
+      url: string,
+      options: { readonly zPlane?: number; readonly timePoint?: number } = {},
+    ) => {
       let normalizedUrl: string
 
       try {
@@ -135,6 +139,7 @@ export function useCustomMorphologyLayerWorkflow({
         const image = await loadCustomMorphologyLayer(normalizedUrl, {
           signal: request.signal,
           ...(options.zPlane === undefined ? {} : { zPlane: options.zPlane }),
+          ...(options.timePoint === undefined ? {} : { timePoint: options.timePoint }),
           ...(appendFallbackNotice === undefined
             ? {}
             : { onFallback: appendFallbackNotice }),

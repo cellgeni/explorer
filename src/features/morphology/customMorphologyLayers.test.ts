@@ -10,6 +10,7 @@ import {
   createCustomMorphologyLayer,
   customMorphologyLayerAtPlane,
   customMorphologyLayerChannels,
+  customMorphologyLayerLinkTimePoint,
   customMorphologyLayerLinkZPlane,
   customMorphologyLayerDefaultEnabledChannelIds,
   customMorphologyLayerLabel,
@@ -269,6 +270,25 @@ describe('a custom layer’s z plane', () => {
   })
 })
 
+describe('a custom layer’s time point (plan 28)', () => {
+  // A layer of a time series that opens at time point 1.
+  async function seriesLayer(timePoint: number) {
+    const image = await stackMorphologyImage()
+    return createCustomMorphologyLayer('custom-layer:1', {
+      ...image,
+      loader: { ...image.loader, timeSeries: { sizeT: 6, defaultTimePoint: 1 } },
+      timeSeries: { sizeT: 6, timePoint },
+    })
+  }
+
+  it('is written to a link only off the time point the image opens on', async () => {
+    expect(customMorphologyLayerLinkTimePoint(await seriesLayer(1))).toBeNull()
+    expect(customMorphologyLayerLinkTimePoint(await seriesLayer(0))).toBe(0)
+    expect(customMorphologyLayerLinkTimePoint(await seriesLayer(5))).toBe(5)
+    expect(customMorphologyLayerLinkTimePoint(await stackLayer())).toBeNull()
+  })
+})
+
 describe('customImagesToOpen', () => {
   const manifest = {
     customImageUrls: ['https://example.test/he.ome.tif', 'https://example.test/if.zarr'],
@@ -313,6 +333,19 @@ describe('customImagesToOpen', () => {
     ).toEqual([
       { url: 'https://example.test/a.zarr', zPlane: 0 },
       { url: 'https://example.test/b.zarr' },
+    ])
+  })
+
+  it('opens the layers at the time points the link names, by position (plan 28)', () => {
+    expect(
+      customImagesToOpen(manifest, {
+        datasetUrl: 'https://example.test/run',
+        customImageZPlanes: [2],
+        customImageTimePoints: [null, 0],
+      }),
+    ).toEqual([
+      { url: 'https://example.test/he.ome.tif', opacity: 1, zPlane: 2 },
+      { url: 'https://example.test/if.zarr', opacity: 0.6, timePoint: 0 },
     ])
   })
 
