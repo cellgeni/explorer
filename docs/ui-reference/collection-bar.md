@@ -155,7 +155,8 @@ does: its image under the cells while the main view shows its image, and its
 cell and nucleus boundaries while the main view draws them, so two sections
 compare like with like; its own buttons change it after:
 `Show the image of {label}` (picture, `aria-pressed`; not on a section without
-cells, which shows its image at once), `Channels of {label}` (three sliders,
+cells, which shows its image at once; disabled, its tooltip saying why, for a
+section a transform moves), `Channels of {label}` (three sliders,
 once the image is read: a popover named `Image of {label}`, centred under the
 pill and kept inside the panel, with `Cells`, the image's `{label} Z plane`,
 `Time point` and `Position` controls where it has them, and the Image section's
@@ -221,7 +222,11 @@ panel leaves its tool for Pan, else clears its cell. Each reads the
 section's dataset, opened as its preview opens it (`previewDatasetOptions`),
 by the main view's own reads (`platformRoiLoaders.ts`), with genes from the
 matrix the main view colours by; a section a transform moves has what is
-drawn over it taken back into its own coordinates first.
+drawn over it taken back into its own coordinates first. Such a section's
+cells, cell and nucleus boundaries and transcripts are drawn through the
+transform (`linkedSectionLayers.ts`), and its boundaries and transcripts are
+read in its own coordinates for the part of it under the view
+(`panelSectionBbox`), at the zoom those coordinates take (`sectionZoom`).
 
 A panel coloured by an annotation set of its own (plan 30-D10: niche in the
 main view, cell state beside it, in one section or two) draws its cells in

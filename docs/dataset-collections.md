@@ -850,9 +850,12 @@ Limits:
   A warp, or any other non-affine registration, must be done before the
   coordinates are written. A matrix that flattens the plane (its determinant
   `a·d − b·c` is 0) is refused.
-- A panel draws the cells of a section a transform moves, but not its image
-  or cell boundaries, which are placed in the section's own coordinates: those
-  buttons are off, saying why. The stack does draw them, through the
+- A panel draws a section a transform moves through the transform: its
+  cells, cell and nucleus boundaries and transcripts, each read in the
+  section's own coordinates for the part of it under the panel's view (for a
+  turned section, the box around that part). Its image is not drawn, as a
+  panel draws its image on a canvas that cannot follow a transform: that
+  button is off, saying why. The stack draws the image too, through the
   transform, as it draws the cells (see [3D Stack](#3d-stack)).
 - The viewer does not read a SpatialData store's own transformations for the
   collection. A manifest's `coordinateSystem` option already opens a section
@@ -1292,7 +1295,7 @@ the entry.
 
 - A panel's selection cannot be saved, renamed or exported, and a panel has
   no embedding of its own (the open dataset's can be docked beside the
-  view). A section a transform moves draws only its cells. Sections that are
+  view). A section a transform moves draws no image in a panel. Sections that are
   not registered are lined up by hand, by moving and zooming only.
 - A panel's transcripts are Xenium's and Atera's only, read where the
   panels' share of the exact point limit allows. Its tool, selection, cell

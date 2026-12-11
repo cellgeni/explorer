@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LinkedViewState } from '../../components/linkedView'
 import { micrometers, type BBox } from '../../data/coords'
 import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
-import { cellsInBox, panelViewBbox, type PanelBoundaryLoaders } from './panelBoundaries'
+import {
+  cellsInBox,
+  panelBoundaryCandidate,
+  panelSectionBbox,
+  panelViewBbox,
+  type PanelBoundaryLoaders,
+} from './panelBoundaries'
 import { usePanelBoundaries } from './usePanelBoundaries'
 
 const URL = 'https://example.test/s2.zarr'
@@ -64,6 +70,25 @@ describe('panel view boxes', () => {
       bbox(-40, 60, -5, 45),
     )
     expect(cellsInBox(POSITIONS, panelViewBbox(VIEW, SIZE))).toBe(2)
+  })
+
+  it('finds the part of a placed section a panel shows in the section’s own coordinates', () => {
+    expect(panelSectionBbox(VIEW, SIZE, null)).toEqual(panelViewBbox(VIEW, SIZE))
+    // Twice the size and a shift of (100, 0): the view's x -50 to 50 and y
+    // -25 to 25 are the section's x -75 to -25 and y -12.5 to 12.5.
+    const doubled = { a: 2, b: 0, c: 100, d: 0, e: 2, f: 0 }
+    expect(panelSectionBbox(VIEW, SIZE, doubled)).toEqual(bbox(-75, -25, -12.5, 12.5))
+    // A quarter of a turn (x' = -y, y' = x): the view's 100 µm wide and 50
+    // tall are 50 wide and 100 tall of the section.
+    const turned = { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 }
+    expect(panelSectionBbox(VIEW, SIZE, turned)).toEqual(bbox(-25, 25, -50, 50))
+
+    // The boundary rules take the section's box and zoom, and count its
+    // cells there: (0, 0) and (10, 20), not (30, 40).
+    const candidate = panelBoundaryCandidate(VIEW, SIZE, POSITIONS, turned)
+    expect(candidate.bbox).toEqual(bbox(-25, 25, -50, 50))
+    expect(candidate.visibleCellCount).toBe(2)
+    expect(panelBoundaryCandidate(VIEW, SIZE, POSITIONS, doubled).viewState.zoom).toBe(2)
   })
 })
 
