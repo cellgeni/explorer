@@ -6,6 +6,7 @@ import {
   visiumControlReady,
   visiumControlRestored,
   visiumImageForLoad,
+  visiumImageLabel,
   visiumSelectionToShareable,
   visiumViewFromShareable,
 } from './visiumModel'
@@ -58,6 +59,8 @@ describe('Visium share-link fields', () => {
     expect(visiumImageForLoad(['lowres'], 'hires')).toBe('lowres')
     expect(visiumImageForLoad(['hires'], 'none')).toBeNull()
     expect(visiumImageForLoad([], undefined)).toBeNull()
+    expect(visiumImageForLoad(['hires', 'fullres'], 'fullres')).toBe('fullres')
+    expect(visiumImageLabel('fullres')).toBe('Full resolution')
   })
 })
 

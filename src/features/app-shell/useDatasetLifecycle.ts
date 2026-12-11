@@ -2039,6 +2039,16 @@ export function useDatasetLifecycle({
           }
 
           setMorphologyState(morphologyLoadStarted(requestedUrl))
+
+          // The full-resolution image is a pyramid image, opened as other
+          // datasets' images are; the others are flat pictures.
+          if (image === 'fullres') {
+            loadPyramidImageInBackground({
+              image: () => dataset.tissueImage('fullres'),
+            })
+            return
+          }
+
           void Promise.all([dataset.tissueImage(image), dataset.meta()])
             .then(([imageSource, meta]) => {
               if (!isCurrentDatasetLoad()) {

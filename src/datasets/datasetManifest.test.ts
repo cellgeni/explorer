@@ -247,6 +247,7 @@ describe('parseDatasetManifest', () => {
         filteredMatrixBarcodes: 'GSM1_barcodes.tsv_s1.tsv.gz',
         filteredMatrixFeatures: 'GSM1_features.tsv_s1.tsv.gz',
         hiresImage: 'https://images.example.test/GSM1_hires.png',
+        fullresImage: 'GSM1_image.ome.tif',
         clusters: 'GSM1_clusters.csv',
       },
     })
@@ -263,6 +264,9 @@ describe('parseDatasetManifest', () => {
           url: 'https://ftp.example.test/geo/GSM1/suppl/GSM1_barcodes.tsv_s1.tsv.gz',
         },
         hiresImage: { url: 'https://images.example.test/GSM1_hires.png' },
+        fullresImage: {
+          url: 'https://ftp.example.test/geo/GSM1/suppl/GSM1_image.ome.tif',
+        },
         clusters: { url: 'https://ftp.example.test/geo/GSM1/suppl/GSM1_clusters.csv' },
       },
     })

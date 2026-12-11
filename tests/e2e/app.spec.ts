@@ -203,8 +203,13 @@ async function routeH5adBytes(page: Page, path: string, bytes: Uint8Array) {
 }
 
 // Space Ranger `outs/` with 36 spots on the Visium lattice at 0.5 µm per
-// pixel. Other paths answer 404, so detection falls through to Visium.
-async function routeVisiumSpaceRangerFixture(page: Page, folder = '/visium-smoke') {
+// pixel, and any `extraFiles` (a manifest). Other paths answer 404, so
+// detection falls through to Visium.
+async function routeVisiumSpaceRangerFixture(
+  page: Page,
+  folder = '/visium-smoke',
+  extraFiles: Readonly<Record<string, { body: Buffer; type: string }>> = {},
+) {
   const spots = Array.from({ length: 6 }, (_row, row) =>
     Array.from({ length: 6 }, (_col, index) => {
       const col = (row % 2) + index * 2
@@ -249,6 +254,7 @@ async function routeVisiumSpaceRangerFixture(page: Page, folder = '/visium-smoke
         await createTinySpaceRangerMatrix(spots.map((spot) => spot.barcode)),
       ),
     },
+    ...extraFiles,
   }
 
   await page.route(`**${folder}/**`, async (route) => {
@@ -5339,6 +5345,61 @@ test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @s
     /18 of 36 spots have Gad1/,
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
+})
+
+test('shows the full-resolution image a Visium manifest names, in the spots’ pixels @smoke', async ({
+  page,
+}) => {
+  // The microscope image Space Ranger was given: a plain TIFF that states
+  // no pixel size, drawn at the spots' 0.5 µm per pixel.
+  await routeRangeFiles(page, '/visium-fullres-image', {
+    'image.tif': tinyTiff(1600, 1300, 8, (x, y) => (x + y) % 256),
+  })
+  await page.goto('/')
+  const imageUrl = new URL('/visium-fullres-image/image.tif', page.url()).toString()
+  await routeVisiumSpaceRangerFixture(page, '/visium-fullres', {
+    'explorer.json': {
+      type: 'application/json',
+      body: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          platform: 'visium',
+          files: { fullresImage: imageUrl },
+        }),
+      ),
+    },
+  })
+
+  const datasetUrl = new URL('/visium-fullres/explorer.json', page.url()).toString()
+  await openControls(page, 'open-dataset')
+  await page.getByLabel('Dataset or image URL').fill(datasetUrl)
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+
+  const image = await openControls(page, 'tissue-image')
+  const choice = image.getByTitle('Visium tissue image to show')
+  await expect(choice).toHaveValue('hires', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(choice.locator('option')).toHaveText([
+    'None',
+    'High-res',
+    'Full resolution',
+  ])
+
+  await choice.selectOption('fullres')
+  await expectLogEntry(page, /Morphology image ready/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(choice).toHaveValue('fullres')
+  await expect(page).toHaveURL(/vimg=fullres/)
+
+  // Back to the high-res picture: a second reload, which reads it again.
+  await choice.selectOption('hires')
+  await expect(
+    page
+      .getByRole('region', { name: 'Activity log' })
+      .getByText(/Visium hires tissue image ready/),
+  ).toHaveCount(2, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(choice).toHaveValue('hires')
 })
 
 // A MERSCOPE region folder as the instrument writes it: three cells with

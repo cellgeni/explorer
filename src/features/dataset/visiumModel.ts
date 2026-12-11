@@ -43,7 +43,11 @@ export function visiumSourceLabel(source: VisiumSource): string {
 }
 
 export function visiumImageLabel(kind: VisiumImageKind): string {
-  return kind === 'hires' ? 'High-res' : 'Low-res'
+  return kind === 'fullres'
+    ? 'Full resolution'
+    : kind === 'hires'
+      ? 'High-res'
+      : 'Low-res'
 }
 
 // Estimates that can be noticeably off: the nominal spot diameter is a 60-70

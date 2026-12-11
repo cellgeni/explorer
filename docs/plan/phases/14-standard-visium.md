@@ -35,6 +35,21 @@ a manifest) and the CELLxGENE Census `.h5ad` of the same sample. See
 - **DECISION:** Read the Space Ranger matrix whole (300 MiB limit, as `.h5ad`),
   not through the Visium HD lazy-range worker: selected-gene overlays scan
   every spot, and standard Visium matrices are small (1-50 MB typically).
+- **DECISION (2026-12-11, Claude):** Show the full-resolution microscope
+  image when a Space Ranger manifest names it (`files.fullresImage`): Space
+  Ranger takes it as an input and writes no copy, so no folder has it and it
+  has no default name. It is the image the spots' `pxl_*_in_fullres`
+  coordinates are in, so it is placed at the dataset's micrometres per pixel
+  from the top-left (scale factor 1), whatever pixel size the file states:
+  that is the file's own pixel grid, not a guess. Only the TIFF reader takes
+  a given pixel size, so another format is refused with a message rather
+  than drawn at its own scale. It is a pyramid image, opened as other
+  datasets' images are; `High-res` stays the default, since a large
+  full-resolution TIFF without levels would read whole when zoomed out.
+  Switching to or from it reloads the view, as a library change does.
+  CELLxGENE's full-resolution `uns` arrays are left unread: encoding one
+  whole as the other `uns` images are would mean reading hundreds of
+  megabytes.
 
 ## Delivered
 
@@ -61,7 +76,9 @@ a manifest) and the CELLxGENE Census `.h5ad` of the same sample. See
 
 - [ ] `spaceranger aggr` output (per-library `spatial/<library>/`) is not
       detected.
-- [ ] The full-resolution microscope image is not shown.
+- [ ] A Visium `.h5ad` cannot name a full-resolution image, and a
+      full-resolution array in `uns/spatial/<library>/images` (CELLxGENE
+      writes one) is not read.
 - [x] k-means clusterings were not read. Since 2026-12-11 the
       `kmeans_{k}_clusters` files beside graphclust are listed as sets by
       their heads and each is read when its set is chosen
@@ -122,3 +139,9 @@ Features:
 
 - [x] Standard Visium (spots) from the original Phase 6
       ([Phase 14](#phase-14--standard-visium-spots), 2026-11-10).
+
+- 2026-12-11: the full-resolution microscope image, when a Space Ranger
+  manifest names it (`fullresImage`, a TIFF): `Full resolution` under
+  `Tissue image` and `vimg=fullres`, collection panels, Diagnose Dataset's
+  range check; unit tests and a smoke test with a routed folder and TIFF.
+  An `.h5ad`'s full-resolution image remains.

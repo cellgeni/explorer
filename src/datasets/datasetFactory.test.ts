@@ -2235,6 +2235,7 @@ describe('standard Visium manifests', () => {
         tissuePositions: 'GSM1_tissue_positions_list.csv.gz',
         filteredMatrix: 'GSM1_filtered_feature_bc_matrix.h5',
         hiresImage: 'GSM1_tissue_hires_image.png',
+        fullresImage: 'GSM1_image.tif',
         clusters: 'GSM1_clusters.csv',
       },
     }
@@ -2243,6 +2244,7 @@ describe('standard Visium manifests', () => {
       '/geo/suppl/GSM1_tissue_positions_list.csv.gz': () => new Response(null),
       '/geo/suppl/GSM1_filtered_feature_bc_matrix.h5': () => new Response(null),
       '/geo/suppl/GSM1_tissue_hires_image.png': () => new Response(null),
+      '/geo/suppl/GSM1_image.tif': () => new Response(null),
       '/geo/suppl/spatial/scalefactors_json.json': () => new Response(null),
     })
 
@@ -2254,6 +2256,7 @@ describe('standard Visium manifests', () => {
           scalefactors: 'spatial/scalefactors_json.json',
           filteredMatrix: 'GSM1_filtered_feature_bc_matrix.h5',
           hiresImage: 'GSM1_tissue_hires_image.png',
+          fullresImage: 'GSM1_image.tif',
           analysis: { clusters: 'GSM1_clusters.csv' },
         },
       })
@@ -2266,6 +2269,7 @@ describe('standard Visium manifests', () => {
       expect(dataset).toMatchObject({
         visiumImageUrls: {
           hires: 'https://example.test/geo/suppl/GSM1_tissue_hires_image.png',
+          fullres: 'https://example.test/geo/suppl/GSM1_image.tif',
         },
       })
 
@@ -2273,8 +2277,21 @@ describe('standard Visium manifests', () => {
         '/geo/explorer.json': () => Response.json(manifest),
         '/geo/suppl/GSM1_tissue_positions_list.csv.gz': () => new Response(null),
         '/geo/suppl/GSM1_filtered_feature_bc_matrix.h5': () => new Response(null),
+        '/geo/suppl/GSM1_image.tif': () => new Response(null),
         '/geo/suppl/spatial/scalefactors_json.json': () => new Response(null),
       })
+      const missingFullres = fetcherForResponses({
+        '/geo/explorer.json': () => Response.json(manifest),
+        '/geo/suppl/GSM1_tissue_positions_list.csv.gz': () => new Response(null),
+        '/geo/suppl/GSM1_filtered_feature_bc_matrix.h5': () => new Response(null),
+        '/geo/suppl/GSM1_tissue_hires_image.png': () => new Response(null),
+        '/geo/suppl/spatial/scalefactors_json.json': () => new Response(null),
+      })
+      await expect(
+        detectSpatialDataset(baseUrl, { fetcher: missingFullres }),
+      ).rejects.toThrow(
+        /"files.fullresImage" \(.*GSM1_image.tif\) is not readable \(HTTP 404\)/,
+      )
       await expect(
         detectSpatialDataset(baseUrl, { fetcher: missingImage }),
       ).rejects.toThrow(

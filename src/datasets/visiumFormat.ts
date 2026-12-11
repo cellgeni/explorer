@@ -32,6 +32,10 @@ export const VISIUM_FILE_DEFAULTS = {
 
 export type VisiumFileRole = keyof typeof VISIUM_FILE_DEFAULTS
 
+// The full-resolution microscope image the spots' pixel coordinates are in:
+// a Space Ranger input, not an output, so only a manifest names it.
+export const VISIUM_FULLRES_IMAGE_FILE = 'fullresImage'
+
 // Space Ranger's Market Exchange (MEX) copy of the filtered matrix, read when
 // the .h5 is missing; GEO samples often have only this. A manifest names the
 // barcode and feature lists when they are not named like its `matrix.mtx`.
@@ -139,7 +143,10 @@ export const VISIUM_OPTIONAL_FILES = Object.keys(
   VISIUM_ANALYSIS_FILE_CANDIDATES,
 ) as readonly VisiumAnalysisFileKey[]
 
-export type VisiumImageKind = 'hires' | 'lowres'
+// The tissue images: `fullres` is the microscope image itself, a pyramid
+// image in the spots' own pixels; `hires` and `lowres` are Space Ranger's
+// downsampled PNGs.
+export type VisiumImageKind = 'fullres' | 'hires' | 'lowres'
 
 export interface VisiumScalefactors {
   readonly spotDiameterFullres?: number
@@ -183,9 +190,11 @@ export function visiumImageScalefactor(
   scalefactors: VisiumScalefactors,
   kind: VisiumImageKind,
 ): number | undefined {
-  return kind === 'hires'
-    ? scalefactors.tissueHiresScalef
-    : scalefactors.tissueLowresScalef
+  return kind === 'fullres'
+    ? 1
+    : kind === 'hires'
+      ? scalefactors.tissueHiresScalef
+      : scalefactors.tissueLowresScalef
 }
 
 export interface VisiumTissuePositions {

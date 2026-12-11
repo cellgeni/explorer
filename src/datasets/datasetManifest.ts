@@ -40,6 +40,7 @@ import {
 } from './merscopeFormat'
 import {
   VISIUM_FILE_DEFAULTS,
+  VISIUM_FULLRES_IMAGE_FILE,
   VISIUM_MEX_LIST_FILES,
   VISIUM_OPTIONAL_FILES,
   type VisiumAnalysisFileKey,
@@ -319,7 +320,10 @@ export interface VisiumDatasetManifest extends DatasetManifestBase {
   readonly files: Readonly<
     Partial<
       Record<
-        VisiumFileRole | VisiumMexListFile | VisiumAnalysisFileKey,
+        | VisiumFileRole
+        | VisiumMexListFile
+        | VisiumAnalysisFileKey
+        | typeof VISIUM_FULLRES_IMAGE_FILE,
         DatasetManifestFile
       >
     >
@@ -665,6 +669,7 @@ export function parseDatasetManifest(
         ...Object.keys(VISIUM_FILE_DEFAULTS),
         ...VISIUM_MEX_LIST_FILES,
         ...VISIUM_OPTIONAL_FILES,
+        VISIUM_FULLRES_IMAGE_FILE,
       ],
       'files.',
       fail,

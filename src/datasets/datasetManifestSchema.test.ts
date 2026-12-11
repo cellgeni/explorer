@@ -32,6 +32,7 @@ import { MERSCOPE_FILE_DEFAULTS, MERSCOPE_OPTIONAL_FILES } from './merscopeForma
 import { COSMX_FILE_SUFFIXES } from './cosmxFiles'
 import {
   VISIUM_FILE_DEFAULTS,
+  VISIUM_FULLRES_IMAGE_FILE,
   VISIUM_MEX_LIST_FILES,
   VISIUM_OPTIONAL_FILES,
 } from './visiumFormat'
@@ -118,6 +119,7 @@ describe('dataset manifest JSON Schema', () => {
         ...Object.keys(VISIUM_FILE_DEFAULTS),
         ...VISIUM_MEX_LIST_FILES,
         ...VISIUM_OPTIONAL_FILES,
+        VISIUM_FULLRES_IMAGE_FILE,
       ].sort(),
     )
     expect(keys(definition('merscopeFiles'))).toEqual(

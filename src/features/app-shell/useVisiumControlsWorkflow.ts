@@ -51,9 +51,11 @@ export interface UseVisiumControlsWorkflowOptions {
   readonly visiumControlState: VisiumControlState
 }
 
-// The Visium controls. The tissue image switches in place; a
-// library or off-tissue change reloads the dataset (the file is not read
-// again) and restores genes, colours, and layers from the shareable state.
+// The Visium controls. A flat tissue image (high- or low-res) switches in
+// place; a library or off-tissue change, or a change to or from the
+// full-resolution image (a pyramid image, with channels of its own), reloads
+// the dataset (the file is not read again) and restores genes, colours, and
+// layers from the shareable state.
 export function useVisiumControlsWorkflow({
   appendDebugEvent,
   datasetUrl,
@@ -78,6 +80,25 @@ export function useVisiumControlsWorkflow({
   const handleVisiumImageChange = useCallback(
     (kind: VisiumImageKind | null) => {
       if (datasetUrl === null) {
+        return
+      }
+
+      const shown = visiumControlState.status === 'idle' ? null : visiumControlState.image
+
+      if (kind === 'fullres' || shown === 'fullres') {
+        requestIdRef.current += 1
+        setVisiumControlState((state) => visiumControlImage(state, kind, 'loading'))
+        appendDebugEvent(`Visium tissue image change to ${kind ?? 'none'}: reloading`)
+        void startDatasetLoadRef.current?.(datasetUrl, shouldLoadMorphology, {
+          shareableState: {
+            ...readShareableState(),
+            datasetUrl,
+            visiumImage: kind ?? 'none',
+          },
+          restoreControl: () => {
+            setVisiumControlState((state) => visiumControlImage(state, shown, 'ready'))
+          },
+        })
         return
       }
 
@@ -141,9 +162,13 @@ export function useVisiumControlsWorkflow({
       appendDebugEvent,
       datasetUrl,
       getSpatialDataset,
+      readShareableState,
       setFlatMorphologyImage,
       setMorphologyState,
       setVisiumControlState,
+      shouldLoadMorphology,
+      startDatasetLoadRef,
+      visiumControlState,
     ],
   )
 

@@ -271,6 +271,20 @@ async function visiumImage(
 
   const [source, meta] = await Promise.all([dataset.tissueImage(kind), dataset.meta()])
 
+  // The full-resolution image is a pyramid image, drawn in its own colours
+  // when it is RGB.
+  if (source?.kind === 'pyramid') {
+    const image = await imageFromSource(source.loader.url, source, signal)
+    const native = isNativeRgb(image)
+
+    return pyramid(
+      image,
+      defaultEnabledChannelIds(image.channelLoaders),
+      !native,
+      undefined,
+    )
+  }
+
   return flatPanelImage(flatMorphologyImageFromSource(source, meta))
 }
 

@@ -4,6 +4,7 @@ import { micrometers } from '../../data/coords'
 import type { ShareableState } from '../../data/shareableState'
 import type { AnnDataVisiumSummary } from '../../datasets/h5adDataset'
 import {
+  visiumControlImage,
   visiumControlLoading,
   visiumControlReady,
   type VisiumControlState,
@@ -120,6 +121,39 @@ describe('useVisiumControlsWorkflow', () => {
     expect(
       restore(visiumControlLoading(ready, { libraryId: 'lib-B', showOffTissue: false })),
     ).toEqual(ready)
+  })
+
+  it('reloads to show or leave the full-resolution image, keeping the rest of the view', () => {
+    const summary = { ...SUMMARY, images: ['hires', 'fullres'] as const }
+    const hires = visiumControlReady('h5ad', summary, 'hires')
+    const toFullres = renderControls(hires)
+
+    act(() => {
+      toFullres.result.current.handleVisiumImageChange('fullres')
+    })
+
+    expect(toFullres.startDatasetLoad).toHaveBeenCalledWith(DATASET_URL, true, {
+      shareableState: { ...SHARED, visiumImage: 'fullres' },
+      restoreControl: expect.any(Function),
+    })
+
+    const fullres = visiumControlReady('h5ad', summary, 'fullres')
+    const toNone = renderControls(fullres)
+
+    act(() => {
+      toNone.result.current.handleVisiumImageChange(null)
+    })
+    const [, , change] = toNone.startDatasetLoad.mock.calls[0] ?? []
+    act(() => {
+      change?.restoreControl()
+    })
+
+    expect(change?.shareableState).toMatchObject({ visiumImage: 'none' })
+    // A cancelled reload shows the full-resolution image as chosen again.
+    const restore = toNone.setVisiumControlState.mock.calls.at(-1)?.[0] as (
+      state: VisiumControlState,
+    ) => VisiumControlState
+    expect(restore(visiumControlImage(fullres, null, 'loading'))).toEqual(fullres)
   })
 
   it('drops a tissue image read once another dataset is on screen', async () => {
