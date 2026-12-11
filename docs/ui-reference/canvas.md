@@ -267,6 +267,12 @@ GB)` beside it reads every gene instead (see below).
   transcript drawn or lying in the selection, and draws each as two rings,
   at the bottom and the top of the transcripts' z range, so a cell reads as
   a column.
+- With `Nuclei` on, the nuclei of the same box as the 2D view reads them
+  (`nucleus_boundaries.parquet` on Xenium, the nucleus polygon set of
+  `cells.zarr.zip` on Atera, a SpatialData store's nucleus shapes), under
+  the same `Boundary limit`. The view keeps the nuclei whose source names
+  a cell in view, and draws each as its cell's outline is drawn, a column,
+  narrower and in the 2D view's nucleus blue.
 
 - `Colour by`
   - Type: Segmented: Cell, Gene
@@ -296,6 +302,13 @@ GB)` beside it reads every gene instead (see below).
   - Type: Switch
   - Default: On
   - Notes: The outline rings; not offered where the dataset has no cell outlines
+- `Nuclei`
+  - Type: Switch
+  - Default: Off
+  - Notes: The nuclei of the cells in view, read when first turned on; offered
+    where the 2D view offers `Nucleus boundaries`. Hovering one names its cell
+    and counts the cell's transcripts in view and those the source marks as
+    over the nucleus (`overlaps_nucleus`); clicking it focuses the cell
 - `Unassigned`
   - Type: Switch
   - Default: On

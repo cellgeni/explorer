@@ -687,8 +687,10 @@ selection's transcripts in 3D: each at its own z, with the outlines of their
 cells drawn as columns around them (a ring at the bottom and the top of the
 transcripts' depth). `Colour by` › `Cell` gives every cell its own colour and
 the unassigned transcripts grey, so a transcript assigned to a neighbour
-stands out; `Gene` uses the 2D view's gene colours. Click a transcript or an
-outline to bring that cell to the front, look along z (`Z`) with
+stands out; `Gene` uses the 2D view's gene colours. `Nuclei` draws the
+cells' nuclei as narrower blue columns inside them, so the transcripts over a
+nucleus show, and hovering one counts those the run marks as over it. Click
+a transcript or an outline to bring that cell to the front, look along z (`Z`) with
 `Perspective` off to check each cell's transcripts against its outline from
 above, or along y for their depth, which `Depth` stretches. Xenium reads
 every gene in the selection from `transcripts.parquet` (or the selected ones,

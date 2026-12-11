@@ -20,6 +20,7 @@ describe('regionViewLink', () => {
         depthScaleLog2: 2,
         topGeneCount: 20,
         showBoundaries: false,
+        showNuclei: true,
         showUnassigned: false,
         perspective: false,
       },
@@ -28,7 +29,7 @@ describe('regionViewLink', () => {
 
     expect(link).toEqual({
       roiCamera: '1,-2,3,2.5,40,-10',
-      roi3d: 'gene,depth:4,top:20,outlines:0,unassigned:0,flat',
+      roi3d: 'gene,depth:4,top:20,outlines:0,nuclei,unassigned:0,flat',
     })
     expect(regionViewFromLink(link)).toEqual(view)
   })
@@ -46,7 +47,8 @@ describe('regionViewLink', () => {
     expect(
       regionViewFromLink({
         roiCamera: '1,2,3',
-        roi3d: 'gene:1,depth:1000,top:7,outlines:1,unassigned,flat:0,depth:x,cell',
+        roi3d:
+          'gene:1,depth:1000,top:7,outlines:1,nuclei:1,unassigned,flat:0,depth:x,cell',
       }),
     ).toEqual(OPENING_REGION_VIEW)
     expect(regionViewFromLink({ roi3d: ' flat , top:50 ' }).settings).toEqual({

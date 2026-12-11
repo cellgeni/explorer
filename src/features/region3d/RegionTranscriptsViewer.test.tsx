@@ -8,9 +8,10 @@ import type {
   TranscriptPoint,
   TranscriptRegionResult,
 } from '../../data/transcriptOverlay'
-import type { ElementBatch } from '../../datasets/spatialDataset'
+import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
 import {
   REGION_FAINT_TRANSCRIPTS_LAYER_ID,
+  REGION_NUCLEI_LAYER_ID,
   REGION_OUTLINES_LAYER_ID,
   REGION_TRANSCRIPTS_LAYER_ID,
 } from './regionTranscriptsLayers'
@@ -400,6 +401,7 @@ describe('RegionTranscriptsViewer', () => {
           depthScaleLog2: 1,
           topGeneCount: null,
           showBoundaries: true,
+          showNuclei: false,
           showUnassigned: false,
           perspective: false,
         },
@@ -498,6 +500,103 @@ describe('RegionTranscriptsViewer', () => {
       })
     })
     expect(screen.getByText('Cell cell-b')).toBeTruthy()
+  })
+
+  it('draws the nuclei of the cells in view once asked, and names one’s cell on hover and click', async () => {
+    const nucleus = (cell: string, x: number): SpatialElement => ({
+      id: cell as CellId,
+      geometry: {
+        kind: 'polygon',
+        rings: [square(x).map((p) => ({ ...p, x: micrometers(p.x + 2) }))],
+      },
+      metadata: { segmentation: { kind: 'nucleus', cellId: cell } },
+    })
+    const loadNucleusOutlines = vi.fn(() =>
+      Promise.resolve([nucleus('cell-a', 0), nucleus('cell-z', 20)]),
+    )
+    const points = [
+      { ...point(2, 10, 'cell-a'), overlapsNucleus: true },
+      { ...point(4, 12, 'cell-a', 'KRT19'), overlapsNucleus: false },
+      point(12, 14, 'cell-b'),
+    ]
+    const onViewChange = vi.fn()
+    await renderViewer({
+      loaders: loaders({
+        loadTranscripts: vi.fn(() =>
+          Promise.resolve<TranscriptRegionResult>({ points, hitPointLimit: false }),
+        ),
+        loadNucleusOutlines,
+      }),
+      hasNuclei: true,
+      onViewChange,
+    })
+
+    // Off as the view opens, and read only once asked for.
+    const nuclei = screen.getByRole('switch', { name: 'Nuclei' })
+    expect(nuclei).not.toBeChecked()
+    expect(loadNucleusOutlines).not.toHaveBeenCalled()
+    expect(layerIds()).not.toContain(REGION_NUCLEI_LAYER_ID)
+
+    fireEvent.click(nuclei)
+    expect(screen.getByText('Reading nucleus outlines…')).toBeTruthy()
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(loadNucleusOutlines).toHaveBeenCalledWith(
+      'https://example.org/run',
+      { minX: -10, minY: -10, maxX: 50, maxY: 50 },
+      expect.objectContaining({ signal: expect.any(AbortSignal) as AbortSignal }),
+    )
+    expect(layerIds()).toEqual([
+      REGION_OUTLINES_LAYER_ID,
+      REGION_NUCLEI_LAYER_ID,
+      REGION_TRANSCRIPTS_LAYER_ID,
+    ])
+    // cell-z is not in view: only cell-a's nucleus, as two rings.
+    const paths = layer(REGION_NUCLEI_LAYER_ID)?.props.data as readonly unknown[]
+    expect(paths).toHaveLength(2)
+
+    act(() => {
+      deckGlMock.props.onHover?.({
+        layer: { id: REGION_NUCLEI_LAYER_ID },
+        index: 0,
+        object: paths[0],
+        x: 5,
+        y: 5,
+      })
+    })
+    expect(screen.getByText('Nucleus of cell cell-a')).toBeTruthy()
+    expect(screen.getByText('1 over the nucleus')).toBeTruthy()
+
+    act(() => {
+      deckGlMock.props.onClick?.({
+        layer: { id: REGION_NUCLEI_LAYER_ID },
+        index: 0,
+        object: paths[0],
+        x: 1,
+        y: 1,
+      })
+    })
+    expect(screen.getByText('Cell cell-a')).toBeTruthy()
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    })
+    expect(onViewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({ showNuclei: true }) as unknown,
+      }),
+    )
+  })
+
+  it('offers no Nuclei where the dataset has none', async () => {
+    await renderViewer({
+      loaders: loaders({ loadNucleusOutlines: vi.fn(() => Promise.resolve([])) }),
+      hasNuclei: false,
+    })
+
+    expect(screen.queryByRole('switch', { name: 'Nuclei' })).toBeNull()
   })
 
   it('hides the tooltip on Escape until the pointer reaches another transcript', async () => {

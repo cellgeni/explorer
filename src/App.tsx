@@ -4733,7 +4733,7 @@ export function App({ dependencies }: AppProps = {}) {
     [loadedDatasetUrl, setCellViewDatasetUrl, setRegionViewDatasetUrl],
   )
   // The view reads its selection's transcripts as Export Transcripts does,
-  // and its cells' outlines as the 2D view does.
+  // and its cells' outlines and nuclei as the 2D view does.
   const regionTranscriptLoaders = useMemo(
     (): RegionTranscriptLoaders => ({
       loadTranscripts: (url, selection, options) =>
@@ -4757,10 +4757,15 @@ export function App({ dependencies }: AppProps = {}) {
           ? loadActiveBoundaryElements(url, bbox, options)
           : null
       },
+      loadNucleusOutlines: platformAdapter.capabilities.nucleusBoundaries
+        ? async (url, bbox, options) =>
+            (await loadActiveNucleusBoundaryElements(url, bbox, options)).elements
+        : null,
     }),
     [
       getSpatialDataset,
       loadActiveBoundaryElements,
+      loadActiveNucleusBoundaryElements,
       loadRegionTranscripts,
       platformAdapter,
     ],
@@ -7708,6 +7713,13 @@ export function App({ dependencies }: AppProps = {}) {
               initialView={shownRegionView}
               onViewChange={changeRegionView}
               onOpenCell={handleRegionCellOpen}
+              hasNuclei={nucleusBoundaryControlsVisibleFor(
+                platformAdapter,
+                spatialDataControlState.status === 'idle'
+                  ? undefined
+                  : spatialDataControlState.nuclei,
+                nucleusSegmentation,
+              )}
               onClose={() => {
                 setRegionViewOpen(false)
               }}
