@@ -170,6 +170,17 @@ const COLOR_BY_OPTIONS = [
     title: 'Colour each transcript by its gene, as the 2D view does',
   },
 ] as const
+// While the transcripts' cells are not known (a Xenium run without
+// transcripts.parquet), they are coloured by gene.
+const COLOR_BY_OPTIONS_WITHOUT_CELLS = COLOR_BY_OPTIONS.map((option) =>
+  option.value === 'cell'
+    ? {
+        ...option,
+        disabled: true,
+        title: "This run's transcripts have no cells to colour them by",
+      }
+    : option,
+)
 
 export function RegionTranscriptsViewer({
   loaders,
@@ -391,17 +402,29 @@ export function RegionTranscriptsViewer({
   const cellKey = useMemo(() => regionCellKey(cells, cellPalette), [cellPalette, cells])
   const focusCellId = focused?.key === read.key ? focused.cellId : null
   const focus = focusCellId === null ? null : (cells.slotById.get(focusCellId) ?? null)
+  const cellsUnavailable = result?.cellsUnavailable !== undefined
+  const shownColorBy: RegionColorBy = cellsUnavailable ? 'gene' : colorBy
   const style = useMemo(
     (): RegionStyle => ({
-      colorBy,
+      colorBy: shownColorBy,
       cellPalette,
       geneColor: shownGeneColor,
       hiddenGenes,
-      showUnassigned,
+      // With no cells known, none is unassigned.
+      showUnassigned: showUnassigned || cellsUnavailable,
       focus,
       opacity,
     }),
-    [cellPalette, colorBy, focus, hiddenGenes, opacity, shownGeneColor, showUnassigned],
+    [
+      cellPalette,
+      cellsUnavailable,
+      focus,
+      hiddenGenes,
+      opacity,
+      shownColorBy,
+      shownGeneColor,
+      showUnassigned,
+    ],
   )
   const transcripts = useMemo(
     () => packRegionTranscripts(points, cells, frame, style),
@@ -513,8 +536,8 @@ export function RegionTranscriptsViewer({
   }, [])
 
   const geneLegend = useMemo(
-    () => (colorBy === 'gene' ? regionGeneLegend(points, style) : []),
-    [colorBy, points, style],
+    () => (shownColorBy === 'gene' ? regionGeneLegend(points, style) : []),
+    [points, shownColorBy, style],
   )
   const focusCount = focus === null ? null : (cells.transcriptCounts[focus] ?? 0)
   const statusLines = regionStatusLines({
@@ -554,7 +577,7 @@ export function RegionTranscriptsViewer({
         description: [
           "3D view of the selection's transcripts",
           `${drawn.toLocaleString('en')} ${drawn === 1 ? 'transcript' : 'transcripts'}`,
-          `coloured by ${colorBy}`,
+          `coloured by ${shownColorBy}`,
           ...(focusCellId === null ? [] : [`cell ${focusCellId} in front`]),
           `depth ${formatDepthScale(depthScale)}`,
           ...(perspective ? [] : ['orthographic']),
@@ -629,8 +652,8 @@ export function RegionTranscriptsViewer({
         <Segmented
           title="What colours the transcripts"
           label="Colour by"
-          value={colorBy}
-          options={COLOR_BY_OPTIONS}
+          value={shownColorBy}
+          options={cellsUnavailable ? COLOR_BY_OPTIONS_WITHOUT_CELLS : COLOR_BY_OPTIONS}
           onChange={setColorBy}
         />
         {scanState !== null &&
@@ -675,9 +698,14 @@ export function RegionTranscriptsViewer({
           />
         )}
         <Switch
-          title="Show the transcripts that are not assigned to a cell"
+          title={
+            cellsUnavailable
+              ? "This run's transcripts have no cells, so none is unassigned"
+              : 'Show the transcripts that are not assigned to a cell'
+          }
           label="Unassigned"
-          checked={showUnassigned}
+          checked={showUnassigned || cellsUnavailable}
+          disabled={cellsUnavailable}
           onChange={setShowUnassigned}
         />
         <Switch
@@ -686,7 +714,7 @@ export function RegionTranscriptsViewer({
           checked={perspective}
           onChange={setPerspective}
         />
-        {colorBy === 'gene' && geneLegend.length > 0 ? (
+        {shownColorBy === 'gene' && geneLegend.length > 0 ? (
           <p
             className="section-stack-summary section-stack-transcripts"
             title="The genes drawn, most transcripts first, each in its colour"
@@ -702,7 +730,7 @@ export function RegionTranscriptsViewer({
               : null}
           </p>
         ) : null}
-        {colorBy === 'cell' &&
+        {shownColorBy === 'cell' &&
         (result !== null || scanPoints !== null) &&
         cells.unassignedCount > 0 ? (
           <p
@@ -721,7 +749,7 @@ export function RegionTranscriptsViewer({
             </span>
           </p>
         ) : null}
-        {colorBy === 'cell' && cellKey.items.length > 0 ? (
+        {shownColorBy === 'cell' && cellKey.items.length > 0 ? (
           <div className="section-stack-classes">
             <span className="section-stack-scale-genes">Cells</span>
             {/* Each cell's colour by its ID; pressing one shows it in front,
@@ -942,7 +970,11 @@ function regionStatusLines({
   const summary =
     scanStarted && !scan.complete
       ? `${points.length.toLocaleString()} ${points.length === 1 ? 'transcript' : 'transcripts'} drawn so far.`
-      : regionSummaryText(points, cells, frame, request.minQv)
+      : regionSummaryText(points, cells, frame, request.minQv, {
+          cellsKnown:
+            transcripts.status !== 'ready' ||
+            transcripts.result.cellsUnavailable === undefined,
+        })
 
   if (transcripts.status === 'idle') {
     // The genes prompt says why, unless a scan holds the transcripts.
@@ -964,6 +996,13 @@ function regionStatusLines({
 
     if (transcripts.result.hitPointLimit) {
       lines.push({ text: regionLimitText(request.pointLimit), error: false })
+    }
+
+    if (transcripts.result.cellsUnavailable !== undefined) {
+      lines.push({
+        text: `${transcripts.result.cellsUnavailable} They are coloured by gene.`,
+        error: false,
+      })
     }
 
     if (perGene && request.featureNames.length > 0) {

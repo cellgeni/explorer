@@ -456,6 +456,16 @@ describe('regionSummaryText', () => {
     )
   })
 
+  it('leaves the cells out where they are not known', () => {
+    const points = [point(110, 205, 10, null), point(112, 206, 14, null)]
+
+    expect(
+      regionSummaryText(points, regionCells(points), regionFrame(BOX, points), 20, {
+        cellsKnown: false,
+      }),
+    ).toBe('2 transcripts at QV ≥ 20, z 10 to 14 µm.')
+  })
+
   it('says when there are none', () => {
     expect(regionSummaryText([], regionCells([]), regionFrame(BOX, []), 30)).toBe(
       'No transcripts at QV ≥ 30 in the selection.',

@@ -692,7 +692,9 @@ outline to bring that cell to the front, look along z (`Z`) with
 `Perspective` off to check each cell's transcripts against its outline from
 above, or along y for their depth, which `Depth` stretches. Xenium reads
 every gene in the selection from `transcripts.parquet` (or the selected ones,
-with the Feature filter on Selected genes); Atera reads the selected genes,
+with the Feature filter on Selected genes), or from `transcripts.zarr.zip`
+in a run without the Parquet, whose transcripts have no cells, so the view
+colours them by gene; Atera reads the selected genes,
 as its transcript layer does, and with none selected offers `Show the top 10
 genes`, the genes most abundant in the selection's cells (5 to 50 with
 `Top genes`), and `Read All Genes`, which reads every gene in the selection

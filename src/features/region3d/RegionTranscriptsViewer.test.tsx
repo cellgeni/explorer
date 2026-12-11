@@ -500,6 +500,40 @@ describe('RegionTranscriptsViewer', () => {
     expect(screen.getByText('Cell cell-b')).toBeTruthy()
   })
 
+  it('colours by gene and says why when the transcripts have no cells', async () => {
+    const reason =
+      "This run has no transcripts.parquet, so the transcripts come from transcripts.zarr.zip, which holds no cells: each one's cell is not known."
+    const points = POINTS.map((transcript) => ({
+      ...transcript,
+      cellId: null,
+      cellAssignment: 'unavailable' as const,
+    }))
+    await renderViewer({
+      loaders: loaders({
+        loadTranscripts: vi.fn(() =>
+          Promise.resolve<TranscriptRegionResult>({
+            points,
+            hitPointLimit: false,
+            cellsUnavailable: reason,
+          }),
+        ),
+      }),
+    })
+
+    expect(screen.getByText('4 transcripts at QV ≥ 20, z 10 to 16 µm.')).toBeTruthy()
+    expect(screen.getByText(`${reason} They are coloured by gene.`)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Gene' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Cell' })).toBeDisabled()
+    const unassigned = screen.getByRole('switch', { name: 'Unassigned' })
+    expect(unassigned).toBeChecked()
+    expect(unassigned).toBeDisabled()
+    // Every transcript drawn, none faint.
+    expect(layer(REGION_TRANSCRIPTS_LAYER_ID)?.props.data).toMatchObject({ length: 4 })
+  })
+
   it('hides the tooltip on Escape until the pointer reaches another transcript', async () => {
     await renderViewer()
     const hover = (index: number) => {

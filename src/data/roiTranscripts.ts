@@ -1,6 +1,11 @@
-import { datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { datasetFetch } from './datasetFetch'
+import { datasetFileAbsent, datasetFileLabelFor, datasetFileUrlFor } from './datasetFiles'
+import { releaseWithDatasets } from './datasetResources'
+import { isListedAsMissing } from './folderListing'
+import { fetchHead } from './hostResponses'
 import { assertHttpRangeSupport } from './rangeSupport'
 import { normalizeRoiSelection, roiSelectionContains } from './roiSelection'
+import { loadTranscriptZarrViewport } from './transcriptZarr'
 import { cachedXeniumTranscriptDataset } from './xeniumDatasetCache'
 import type { BBox, DataPoint } from './coords'
 import type { DatasetRangeValidator } from './datasetOverview'
@@ -68,15 +73,33 @@ export interface LoadRegionTranscriptsOptions {
   readonly featureNames?: readonly string[]
 }
 
+export const ZARR_REGION_CELLS_UNAVAILABLE =
+  "This run has no transcripts.parquet, so the transcripts come from transcripts.zarr.zip, which holds no cells: each one's cell is not known."
+
+// Whether each run has transcripts.parquet, by its address.
+const transcriptsParquetAbsence = new Map<string, Promise<boolean>>()
+releaseWithDatasets(transcriptsParquetAbsence)
+
 // The transcripts in a selection with each one's cell and z, for its 3D view
-// (plan 36), from transcripts.parquet: the Zarr has no cells.
+// (plan 36), from transcripts.parquet. A run without it has them read from
+// transcripts.zarr.zip, which holds each one's z but no cell, and says so.
 export async function loadDatasetRegionTranscripts(
   baseUrl: string,
   selectionInput: RoiSelectionInput,
   options: LoadRegionTranscriptsOptions &
-    Pick<LoadDatasetRoiTranscriptsOptions, 'getDataset' | 'validateRangeSupport'> = {},
+    Pick<LoadDatasetRoiTranscriptsOptions, 'getDataset' | 'validateRangeSupport'> & {
+      // For the HEAD that tells whether transcripts.parquet is there.
+      readonly fetcher?: typeof fetch
+    } = {},
 ): Promise<TranscriptRegionResult> {
   const validateRangeSupport = options.validateRangeSupport ?? assertHttpRangeSupport
+
+  if (await transcriptsParquetAbsent(baseUrl, options)) {
+    return loadZarrRegionTranscripts(baseUrl, selectionInput, {
+      ...options,
+      validateRangeSupport,
+    })
+  }
 
   await validateRangeSupport(datasetFileUrlFor(baseUrl, 'transcripts'), {
     label: datasetFileLabelFor(baseUrl, 'transcripts'),
@@ -102,6 +125,75 @@ export async function loadDatasetRegionTranscripts(
   throwIfAborted(options.signal)
 
   return result
+}
+
+// Whether a run has no transcripts.parquet: its manifest says so, its
+// folder's listing leaves it out, or a HEAD for it is answered 404 or 403 (a
+// bucket's answer for a missing key). Any other answer, or none, keeps the
+// Parquet read, which says what went wrong; so does a run whose manifest
+// declares transcripts.zarr.zip absent too.
+async function transcriptsParquetAbsent(
+  baseUrl: string,
+  options: { readonly fetcher?: typeof fetch; readonly signal?: AbortSignal },
+): Promise<boolean> {
+  if (datasetFileAbsent(baseUrl, 'transcriptsZarr')) return false
+  if (datasetFileAbsent(baseUrl, 'transcripts')) return true
+
+  const url = datasetFileUrlFor(baseUrl, 'transcripts')
+  if (isListedAsMissing(url)) return true
+
+  let absence = transcriptsParquetAbsence.get(url)
+  if (absence === undefined) {
+    absence = fetchHead(options.fetcher ?? datasetFetch, url).then(
+      (response) => {
+        response.body?.cancel().catch(() => undefined)
+        return response.status === 404 || response.status === 403
+      },
+      () => false,
+    )
+    transcriptsParquetAbsence.set(url, absence)
+  }
+
+  const absent = await absence
+  throwIfAborted(options.signal)
+  return absent
+}
+
+async function loadZarrRegionTranscripts(
+  baseUrl: string,
+  selectionInput: RoiSelectionInput,
+  options: LoadRegionTranscriptsOptions & {
+    readonly validateRangeSupport: DatasetRangeValidator
+  },
+): Promise<TranscriptRegionResult> {
+  const url = datasetFileUrlFor(baseUrl, 'transcriptsZarr')
+  const signal = options.signal === undefined ? {} : { signal: options.signal }
+
+  await options.validateRangeSupport(url, {
+    label: datasetFileLabelFor(baseUrl, 'transcriptsZarr'),
+    ...signal,
+  })
+  throwIfAborted(options.signal)
+
+  const selection = normalizeRoiSelection(selectionInput)
+  const result = await loadTranscriptZarrViewport(url, selection.bbox, {
+    pointLimit: options.pointLimit ?? ROI_TRANSCRIPT_EXPORT_LIMIT,
+    groupLimit: 1,
+    minQv: options.minQv ?? DEFAULT_ROI_TRANSCRIPT_MIN_QV,
+    geneOnly: options.geneOnly ?? true,
+    featureNames: options.featureNames ?? [],
+    ...(selection.kind === 'box'
+      ? {}
+      : { contains: (point: DataPoint) => roiSelectionContains(selection, point) }),
+    ...signal,
+  })
+  throwIfAborted(options.signal)
+
+  return {
+    points: result.points,
+    hitPointLimit: result.hitPointLimit,
+    cellsUnavailable: ZARR_REGION_CELLS_UNAVAILABLE,
+  }
 }
 
 // Reads the named genes' transcripts in a box, as Atera's per-gene reader

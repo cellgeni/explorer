@@ -3,7 +3,7 @@ import { uncachedZipFileStore } from '../zarr/cachedZipStore'
 import type { ZipFileStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
 import { micrometers } from './coords'
-import type { BBox } from './coords'
+import type { BBox, DataPoint } from './coords'
 import { notifyFallback, type FallbackNotifier } from './fallbackNotice'
 import { releaseWithDatasets } from './datasetResources'
 import { isGeneFeature } from './geneFeatures'
@@ -65,6 +65,9 @@ export interface TranscriptZarrViewportOptions {
   readonly minQv?: number
   readonly geneOnly?: boolean
   readonly featureNames?: readonly string[]
+  // Keeps only the points in a shape within the box (a lasso), before the
+  // point limit counts them.
+  readonly contains?: (point: DataPoint) => boolean
   // The share of the view's tiles read, 0 to 1, after each tile (15.3-D).
   readonly onProgress?: (fraction: number) => void
 }
@@ -245,6 +248,13 @@ export async function loadTranscriptZarrViewport(
       }
 
       if (geneOnly && !isGene) {
+        continue
+      }
+
+      if (
+        options.contains !== undefined &&
+        !options.contains({ x: micrometers(x), y: micrometers(y) })
+      ) {
         continue
       }
 

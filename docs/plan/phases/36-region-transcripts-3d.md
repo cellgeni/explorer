@@ -225,8 +225,6 @@ view.
 - [ ] Atera reads every gene only by `Read All Genes`, which reads the
       whole of each 2,000 µm tile the selection touches (gigabytes); the
       scans are kept in memory only, so a reload reads again.
-- [ ] Xenium needs `transcripts.parquet`, as `Export Transcripts` does; a run
-      with only the Zarr has no cells for its transcripts.
 - [x] Clicking focused a cell but opened no Cell card. Since 2026-12-11 a
       click on a cell's transcript or outline opens its card too, through
       App's 2D cell click, for a cell the overview holds.
@@ -239,3 +237,14 @@ view.
       view adds one word to the link rather than six keys.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.
+- [x] Xenium needed `transcripts.parquet`, as `Export Transcripts` does. Since
+      2026-12-11 a run without it (declared `null`, not in its folder's
+      listing, or answered 404 or 403) has the selection read from
+      `transcripts.zarr.zip`, with each transcript's z and QV but no cell;
+      the view colours by gene, turns off `Cell` and `Unassigned`, and says
+      why. Demo with the Parquet declared `null`, the 100 µm box: 76,511
+      transcripts in 9.3 s, 54 requests for 22.6 MB. **DECISION**
+      (2026-12-11, Claude): the cells stay unknown rather than taken from
+      the outlines each transcript lies in: the Zarr has no `cell_id`, and
+      the outlines are simplified polygons, so a cell found that way would
+      be the viewer's guess drawn as if the file said it.
