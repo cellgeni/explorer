@@ -1874,6 +1874,25 @@ async function checkH5adWithSchema(
 ): Promise<readonly DatasetDiagnosticCheck[]> {
   const file = await checkH5adFile(url, options)
 
+  if (file.status === 'fail') {
+    const reference = await checkH5adReference(url, options)
+
+    if (reference === null) {
+      return [file]
+    }
+
+    return reference.status === 'pass'
+      ? [
+          {
+            ...file,
+            status: 'warning',
+            message: `${file.message} It is read through its reference instead.`,
+          },
+          reference,
+        ]
+      : [file, reference]
+  }
+
   if (file.status !== 'pass') {
     return [file]
   }
@@ -1889,6 +1908,67 @@ async function checkH5adWithSchema(
       }),
     )),
   ]
+}
+
+// An .h5ad file the reader cannot read by range, and does not download whole,
+// is read through its `.h5ad.json` Kerchunk reference (plan 7). Reading the
+// first chunk of `/X` through it is a Range request to the file, so a host
+// that sends the bytes but hides Content-Range passes here. Null when there is
+// no reference; the schema rows, which read by range, are not run over it.
+async function checkH5adReference(
+  url: string,
+  options: DatasetDiagnosticsOptions,
+): Promise<DatasetDiagnosticCheck | null> {
+  const startedAt = Date.now()
+  const [{ h5adReferenceUrl, openH5adReference }, zarr] = await Promise.all([
+    import('../datasets/h5adDataset'),
+    import('zarrita'),
+  ])
+  const referenceUrl = h5adReferenceUrl(url)
+  const fetcher = options.fetcher ?? datasetFetch
+  const check = (status: 'pass' | 'fail', message: string) =>
+    diagnosticCheck({
+      id: 'h5ad-reference',
+      label: 'H5AD reference',
+      url: referenceUrl,
+      required: true,
+      status,
+      message,
+      startedAt,
+    })
+
+  try {
+    const reference = await openH5adReference(
+      url,
+      options.signal === undefined ? fetcher : fetcherWithSignal(fetcher, options.signal),
+    )
+    options.signal?.throwIfAborted()
+
+    if (reference === null) {
+      return null
+    }
+
+    const matrixPath =
+      reference.index.nodeKinds.get('X/data') === 'array' ? 'X/data' : 'X'
+    const matrix = await zarr.open.v2(zarr.root(reference.store).resolve(matrixPath), {
+      kind: 'array',
+    })
+    await matrix.getChunk(
+      matrix.shape.map(() => 0),
+      options.signal === undefined ? undefined : { signal: options.signal },
+    )
+
+    return check(
+      'pass',
+      `${reference.index.nodeKinds.size.toLocaleString()} groups and arrays; read the first chunk of /${matrixPath} from the H5AD file`,
+    )
+  } catch (cause) {
+    if (isAbortError(cause)) {
+      throw cause
+    }
+
+    return check('fail', errorMessage(cause))
+  }
 }
 
 // The schema rows, as checks of the dataset at `url`. Failing to run them is a

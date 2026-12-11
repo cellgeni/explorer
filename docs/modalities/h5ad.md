@@ -664,8 +664,13 @@ several: the rows whose obs `column` holds `value`
 checks an AnnData table in rows of their own. The first is the file or store:
 `h5ad-file` (the host answers Range requests; a warning, not a failure, for a
 file of up to 300 MiB, which is downloaded whole), `anndata-zarr-store` or
-`icechunk-repository` (the store opens and the first chunk of `/X` reads). The
-schema rows follow (`src/data/annDataDiagnostics.ts`). A row that did not pass
+`icechunk-repository` (the store opens and the first chunk of `/X` reads). A
+larger `.h5ad` file the range check refuses gets an `h5ad-reference` row when
+it has an `.h5ad.json` reference: the first chunk of `/X` is read through it,
+by range from the file, and when that passes the `h5ad-file` row warns instead
+of failing. A host that sends the bytes but hides `Content-Range` passes this
+way. The schema rows follow (`src/data/annDataDiagnostics.ts`), except after
+the `h5ad-reference` row, since they read the file by range. A row that did not pass
 shows its message in the Diagnostics panel, and every row's is in the
 downloaded report. A row that could not be made says "Not checked": it passes
 where the host had nothing to read (no folder listing), and warns where an error
@@ -823,7 +828,8 @@ costs, and warns where it is out of line with the files measured.
 
 - `Clear Annotations`, or a metadata track's `x`, also drops the tracks read
   from `obs`; reload the dataset to get them back.
-- Diagnostics do not check the `.h5ad.json` reference, and read an `.h5ad`
-  file's schema only by range, so not on a host without Range support.
+- Diagnostics read an `.h5ad` file's schema only by range, so not on a host
+  without Range support, nor through an `.h5ad.json` reference, and do not
+  check an `.h5ad.icechunk` companion beside an `.h5ad` file.
 - A file up to 64 MiB, or on a host without Range support, is downloaded
   whole before anything renders.

@@ -3243,24 +3243,18 @@ async function readH5adReferenceOrThrow(
 ): Promise<H5adCache> {
   const referenceUrl = h5adReferenceUrl(url)
   reportH5adProgress(onProgress, `Looking for H5AD reference ${referenceUrl}`)
-  const response = await fetchH5adReferenceFile(referenceUrl, fetcher).catch(() => null)
+  const reference = await openH5adReference(url, fetcher, () => {
+    reportH5adProgress(onProgress, `Loading H5AD reference ${referenceUrl}`)
+  })
 
-  if (response?.ok !== true) {
+  if (reference === null) {
     return readH5adIcechunkOrThrow(url, fetcher, referenceUrl, byteLength, onProgress)
   }
 
-  reportH5adProgress(onProgress, `Loading H5AD reference ${referenceUrl}`)
-  const spec = h5adReferenceSpecWithTarget(
-    objectRecord(await response.json(), 'H5AD reference spec'),
-    url,
-  )
   reportH5adProgress(onProgress, 'H5AD reference loaded; opening referenced arrays')
-  const store = ReferenceStore.fromSpec(h5adReferenceStoreSpec(spec), {
-    fetch: referenceStoreFetch(fetcher),
-  })
   const root = await hydrateZarrAnnDataGroup(
-    { store, zarrFormat: 2, rootPath: '' },
-    h5adReferenceIndexFromSpec(spec),
+    { store: reference.store, zarrFormat: 2, rootPath: '' },
+    reference.index,
     '',
   )
   const cache = await readH5adCacheFromGroup(url, root)
@@ -3269,6 +3263,43 @@ async function readH5adReferenceOrThrow(
     `H5AD reference ready: ${cache.cellIds.length.toLocaleString()} cells, ${cache.geneNames.length.toLocaleString()} genes`,
   )
   return cache
+}
+
+export interface OpenedH5adReference {
+  readonly referenceUrl: string
+  // A Zarr v2 store whose chunks are byte ranges of the H5AD URL.
+  readonly store: ReferenceStore
+  readonly index: H5adReferenceIndex
+}
+
+// The H5AD's Kerchunk reference, `<h5ad URL>.json`, opened as the reader opens
+// it; diagnostics read through it too. Null when the host answers it with no
+// file. `onLoading` runs once the file answers, before its body is read.
+export async function openH5adReference(
+  url: string,
+  fetcher: typeof fetch,
+  onLoading?: () => void,
+): Promise<OpenedH5adReference | null> {
+  const referenceUrl = h5adReferenceUrl(url)
+  const response = await fetchH5adReferenceFile(referenceUrl, fetcher).catch(() => null)
+
+  if (response?.ok !== true) {
+    return null
+  }
+
+  onLoading?.()
+  const spec = h5adReferenceSpecWithTarget(
+    objectRecord(await response.json(), 'H5AD reference spec'),
+    url,
+  )
+
+  return {
+    referenceUrl,
+    store: ReferenceStore.fromSpec(h5adReferenceStoreSpec(spec), {
+      fetch: referenceStoreFetch(fetcher),
+    }),
+    index: h5adReferenceIndexFromSpec(spec),
+  }
 }
 
 // The H5AD's companion Icechunk repository: virtual references to the H5AD's
@@ -4257,7 +4288,7 @@ function hydratedH5adGroupGet(
   return current
 }
 
-interface H5adReferenceIndex {
+export interface H5adReferenceIndex {
   readonly nodeKinds: ReadonlyMap<string, 'array' | 'group'>
   readonly childrenByPath: ReadonlyMap<string, readonly string[]>
 }
@@ -4555,7 +4586,7 @@ function joinZarrPath(parent: string, child: string): string {
   return parent.length === 0 ? child : `${parent}/${child}`
 }
 
-function h5adReferenceUrl(url: string): string {
+export function h5adReferenceUrl(url: string): string {
   return h5adSiblingUrl(url, '.json')
 }
 
