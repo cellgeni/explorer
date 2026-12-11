@@ -3,7 +3,9 @@ import { micrometers, type BBox } from '../data/coords'
 import { estimateTranscriptZarrViewportCount } from '../data/transcriptZarr'
 import {
   readSpatialDataPoints,
+  readSpatialDataPointsRowGroups,
   spatialDataPointsLayout,
+  surveySpatialDataPoints,
   type SpatialDataPoints,
 } from './spatialDataPoints'
 import {
@@ -112,7 +114,159 @@ describe('readSpatialDataPoints', () => {
   })
 })
 
+describe('surveySpatialDataPoints', () => {
+  it("lists every part's row groups with the x and y range they record", async () => {
+    const survey = await surveySpatialDataPoints({
+      label: 'points/transcripts',
+      parts: spatialDataPointsFixtureParts(FOLDER, 'points_row_groups.parquet'),
+      layout: LAYOUT,
+    })
+
+    expect(survey.rows).toBe(7)
+    expect(survey.footers).toHaveLength(2)
+    expect(
+      survey.rowGroups.map((group) => ({
+        ...group,
+        // Row 6's x is written as -0.
+        bounds:
+          group.bounds === null
+            ? null
+            : Object.fromEntries(
+                Object.entries(group.bounds).map(([key, value]) => [key, value + 0]),
+              ),
+      })),
+    ).toEqual([
+      {
+        part: 0,
+        index: 0,
+        rowStart: 0,
+        rows: 2,
+        tableRowStart: 0,
+        bounds: { minX: 1, minY: 1, maxX: 2, maxY: 3 },
+      },
+      // Row 2 has no x, so the range is row 3's alone.
+      {
+        part: 0,
+        index: 1,
+        rowStart: 2,
+        rows: 2,
+        tableRowStart: 2,
+        bounds: { minX: 8, minY: 5, maxX: 8, maxY: 9 },
+      },
+      {
+        part: 1,
+        index: 0,
+        rowStart: 0,
+        rows: 2,
+        tableRowStart: 4,
+        bounds: { minX: 9, minY: 9, maxX: 50, maxY: 40 },
+      },
+      {
+        part: 1,
+        index: 1,
+        rowStart: 2,
+        rows: 1,
+        tableRowStart: 6,
+        bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+      },
+    ])
+  })
+
+  it('gives no range for a row group written without statistics', async () => {
+    const survey = await surveySpatialDataPoints({
+      label: 'points/transcripts',
+      parts: spatialDataPointsFixtureParts(FOLDER, 'points_no_statistics.parquet'),
+      layout: LAYOUT,
+    })
+
+    expect(survey.rowGroups).toMatchObject([{ rows: 7, bounds: null }])
+  })
+})
+
+describe('readSpatialDataPointsRowGroups', () => {
+  it('reads only the row groups asked for, numbering rows across the parts', async () => {
+    const parts = spatialDataPointsFixtureParts(FOLDER, 'points_row_groups.parquet')
+    const survey = await surveySpatialDataPoints({
+      label: 'points/transcripts',
+      parts,
+      layout: LAYOUT,
+    })
+
+    const read = await readSpatialDataPointsRowGroups({
+      label: 'points/transcripts',
+      parts,
+      layout: LAYOUT,
+      affine: { a: 2, b: 0, c: 100, d: 0, e: 2, f: 10 },
+      footers: survey.footers,
+      rowGroups: survey.rowGroups.slice(1, 3),
+    })
+
+    expect(read).toHaveLength(2)
+    expect(read[0]?.skippedRows).toBe(1)
+    expect(byRow(read[0] as SpatialDataPoints)).toEqual([
+      { row: 3, x: 116, y: 28, z: undefined, feature: 'Sst', instance: null },
+    ])
+    expect(byRow(read[1] as SpatialDataPoints)).toEqual([
+      { row: 4, x: 118, y: 28, z: undefined, feature: 'Actb', instance: '11' },
+      { row: 5, x: 200, y: 90, z: undefined, feature: 'Gad1', instance: '12' },
+    ])
+  })
+})
+
 describe('SpatialData points queries', () => {
+  it('reads several sets of points together, counting features by name', async () => {
+    const parts = spatialDataPointsFixtureParts(FOLDER, 'points_row_groups.parquet')
+    const survey = await surveySpatialDataPoints({
+      label: 'points/transcripts',
+      parts,
+      layout: LAYOUT,
+    })
+    const sets = await readSpatialDataPointsRowGroups({
+      label: 'points/transcripts',
+      parts,
+      layout: LAYOUT,
+      affine: IDENTITY_AFFINE,
+      footers: survey.footers,
+      rowGroups: survey.rowGroups,
+    })
+    const box = bbox(0, 0, 60, 60)
+
+    const viewport = spatialDataPointsViewport(sets, box, {
+      featureNames: [],
+      pointLimit: 100,
+      groupLimit: 10,
+    })
+    expect(viewport.points.map((point) => point.id).sort()).toEqual([
+      '0',
+      '1',
+      '3',
+      '4',
+      '5',
+      '6',
+    ])
+    expect(viewport.groups).toEqual([
+      { featureName: 'Actb', fovName: null, count: 2 },
+      { featureName: 'Gad1', fovName: null, count: 2 },
+      { featureName: '(missing)', fovName: null, count: 1 },
+      { featureName: 'Sst', fovName: null, count: 1 },
+    ])
+    // The limit counts across the sets.
+    expect(
+      spatialDataPointsViewport(sets, box, {
+        featureNames: ['gad1'],
+        pointLimit: 1,
+        groupLimit: 10,
+      }),
+    ).toMatchObject({ hitPointLimit: true, points: [{ featureName: 'Gad1' }] })
+    expect(
+      spatialDataPointsDensity(sets, box, {
+        featureNames: ['Actb'],
+        maxBins: 1,
+        sourceFile: 'points/transcripts',
+      }),
+    ).toMatchObject({ visibleTranscriptCount: 2, bins: [{ count: 2 }] })
+  })
+
   it('lists the points in a box, of the named features', async () => {
     const points = await read()
     const box = bbox(0, 0, 10, 10)

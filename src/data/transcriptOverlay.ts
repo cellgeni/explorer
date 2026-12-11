@@ -126,10 +126,25 @@ export type TranscriptLayerDataState =
       readonly level: TranscriptLodLevel
     }
 
+// Set, with no points or squares, when a view of a points element read by
+// row group touches more of its rows than one view reads (plan 10).
+export interface TranscriptRowsOverBudget {
+  readonly rowCount: number
+  readonly rowGroupCount: number
+  readonly rowLimit: number
+  // The element, as `points/<name>`.
+  readonly sourceFile: string
+}
+
+export function transcriptRowsOverBudgetMessage(over: TranscriptRowsOverBudget): string {
+  return `The view touches ${over.rowGroupCount.toLocaleString()} row groups of ${over.sourceFile} holding ${over.rowCount.toLocaleString()} points, more than the ${over.rowLimit.toLocaleString()} one view reads. Zoom in to show them.`
+}
+
 export interface TranscriptViewportResult {
   readonly points: readonly TranscriptPoint[]
   readonly groups: readonly TranscriptGroupSummary[]
   readonly hitPointLimit: boolean
+  readonly rowOverBudget?: TranscriptRowsOverBudget
 }
 
 // The transcripts in a selection, for its 3D view (plan 36): each with its
@@ -156,6 +171,7 @@ export interface TranscriptAggregateResult {
     readonly chunkCount: number
     readonly chunkLimit: number
   }
+  readonly rowOverBudget?: TranscriptRowsOverBudget
   // The QV the bins count from, when they filter by QV (Atera).
   readonly minQv?: number
   // Set when the bins count from a lower QV than asked, because the asked

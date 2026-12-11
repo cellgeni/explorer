@@ -19,7 +19,9 @@ import type { SpatialDataPoints } from './spatialDataPoints'
 // Reads of a SpatialData points element held whole (spatialDataPoints.ts):
 // the points in a box, density squares, and the per-cell counts behind the
 // visible-point estimate. Each read visits only the grid cells the box
-// touches.
+// touches. The points and density reads also take several sets of points,
+// each sorted into a grid of its own: the row groups a view of a large
+// element read.
 
 export interface SpatialDataPointsViewportOptions {
   // Features to keep, matched without regard to case; every feature when
@@ -47,27 +49,32 @@ export const DEFAULT_TRANSCRIPT_GROUP_LIMIT = 18
 export const DEFAULT_TRANSCRIPT_MAX_BINS = 1_500
 
 export function spatialDataPointsViewport(
-  points: SpatialDataPoints,
+  points: SpatialDataPoints | readonly SpatialDataPoints[],
   bbox: BBox,
   options: SpatialDataPointsViewportOptions,
 ): TranscriptViewportResult {
-  const keep = featureMask(points, options.featureNames)
   const result: TranscriptPoint[] = []
-  const counts = new Map<number, number>()
+  const counts = new Map<string, number>()
   const limit = Math.max(0, Math.floor(options.pointLimit))
   let hitPointLimit = false
 
-  if (keep !== null || options.featureNames.length === 0) {
-    forEachPointIn(points, bbox, (index) => {
-      const feature = points.features[index] ?? 0
+  for (const source of pointsList(points)) {
+    const keep = featureMask(source, options.featureNames)
+
+    if (keep === null && options.featureNames.length > 0) {
+      continue
+    }
+
+    forEachPointIn(source, bbox, (index) => {
+      const feature = source.features[index] ?? 0
 
       if (keep !== null && keep[feature] !== 1) {
         return true
       }
 
       const position = {
-        x: micrometers(points.x[index] ?? 0),
-        y: micrometers(points.y[index] ?? 0),
+        x: micrometers(source.x[index] ?? 0),
+        y: micrometers(source.y[index] ?? 0),
       }
 
       if (options.contains !== undefined && !options.contains(position)) {
@@ -79,15 +86,20 @@ export function spatialDataPointsViewport(
         return false
       }
 
-      result.push(transcriptPoint(points, index, position))
-      counts.set(feature, (counts.get(feature) ?? 0) + 1)
+      const featureName = source.featureNames[feature] ?? ''
+      result.push(transcriptPoint(source, index, position))
+      counts.set(featureName, (counts.get(featureName) ?? 0) + 1)
       return true
     })
+
+    if (hitPointLimit) {
+      break
+    }
   }
 
   return {
     points: result,
-    groups: featureGroups(points, counts, options.groupLimit),
+    groups: featureGroups(counts, options.groupLimit),
     hitPointLimit,
   }
 }
@@ -96,7 +108,7 @@ export function spatialDataPointsViewport(
 // aligned to the origin so they stay put while the view pans. They count
 // every point, or the named features' with a marker per feature.
 export function spatialDataPointsDensity(
-  points: SpatialDataPoints,
+  points: SpatialDataPoints | readonly SpatialDataPoints[],
   bbox: BBox,
   options: SpatialDataPointsDensityOptions,
 ): TranscriptAggregateResult {
@@ -113,7 +125,6 @@ export function spatialDataPointsDensity(
     maxY: micrometers((Math.floor(bbox.maxY / binSize) + 1) * binSize),
   }
   const byFeature = options.featureNames.length > 0
-  const keep = featureMask(points, options.featureNames)
   const bins = new Map<
     string,
     {
@@ -125,16 +136,22 @@ export function spatialDataPointsDensity(
   >()
   let visibleCount = 0
 
-  if (!byFeature || keep !== null) {
-    forEachPointIn(points, covered, (index) => {
-      const feature = points.features[index] ?? 0
+  for (const source of pointsList(points)) {
+    const keep = featureMask(source, options.featureNames)
+
+    if (byFeature && keep === null) {
+      continue
+    }
+
+    forEachPointIn(source, covered, (index) => {
+      const feature = source.features[index] ?? 0
 
       if (keep !== null && keep[feature] !== 1) {
         return true
       }
 
-      const px = points.x[index] ?? 0
-      const py = points.y[index] ?? 0
+      const px = source.x[index] ?? 0
+      const py = source.y[index] ?? 0
       const binX = Math.floor(px / binSize)
       const binY = Math.floor(py / binSize)
       const key = `${binX},${binY}`
@@ -150,7 +167,7 @@ export function spatialDataPointsDensity(
       if (byFeature) {
         addTranscriptFeatureTally(
           bin.features,
-          points.featureNames[feature] ?? '',
+          source.featureNames[feature] ?? '',
           1,
           px,
           py,
@@ -281,6 +298,12 @@ function forEachPointIn(
   }
 }
 
+function pointsList(
+  points: SpatialDataPoints | readonly SpatialDataPoints[],
+): readonly SpatialDataPoints[] {
+  return 'grid' in points ? [points] : points
+}
+
 // 1 for each feature named, or null when none of the names is a feature.
 // Without names there is no mask: every feature is kept.
 function featureMask(
@@ -335,16 +358,11 @@ function transcriptPoint(
 }
 
 function featureGroups(
-  points: SpatialDataPoints,
-  counts: ReadonlyMap<number, number>,
+  counts: ReadonlyMap<string, number>,
   limit: number,
 ): readonly TranscriptGroupSummary[] {
   return [...counts.entries()]
-    .map(([feature, count]) => ({
-      featureName: points.featureNames[feature] ?? '',
-      fovName: null,
-      count,
-    }))
+    .map(([featureName, count]) => ({ featureName, fovName: null, count }))
     .sort(
       (left, right) =>
         right.count - left.count || left.featureName.localeCompare(right.featureName),

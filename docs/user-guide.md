@@ -1014,7 +1014,8 @@ Images that are flipped or have x and y swapped (such as the H&E in the
 STHELAR stores), or that their transformation rotates or shears, are shown in
 place under the cells; the activity log says by how much a rotated or sheared
 image is turned. A store with a `points` element offers it in the
-Transcripts section: its points are read whole, up to 5,000,000, and drawn as
+Transcripts section: its points are read whole up to 5,000,000, and a larger
+element by the parts each view touches when you zoom in, and drawn as
 exact points or density squares, coloured by the element's `feature_key`
 column. SpatialData defines no quality score or gene-only calls, so there is
 no `Min QV`, QV colour or `Gene-only calls`. See

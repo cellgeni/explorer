@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ViewerViewportDetail } from '../../components/ViewerCore'
@@ -364,6 +364,50 @@ describe('useTranscriptWorkflow', () => {
         /^Transcript density for EPCAM needs 96 density\/gene data chunks/,
       ),
     })
+  })
+
+  it('says to zoom in when the view touches more rows of a points element than one read', async () => {
+    const rowOverBudget = {
+      rowCount: 9_437_184,
+      rowGroupCount: 9,
+      rowLimit: 5_000_000,
+      sourceFile: 'points/transcripts',
+    }
+    const message =
+      'The view touches 9 row groups of points/transcripts holding 9,437,184 points, more than the 5,000,000 one view reads. Zoom in to show them.'
+
+    renderWorkflow({
+      capabilities: { rawParquet: true, nativeZarr: true },
+      detailMode: 'density',
+      showTranscriptOverlay: true,
+      loaders: {
+        loadTranscriptAggregates: vi.fn(async () => ({
+          ...emptyAggregate(),
+          rowOverBudget,
+        })),
+      },
+    })
+
+    await waitFor(() => expect(snapshot.layerState.status).toBe('waiting'))
+    expect(snapshot.layerState).toMatchObject({ message })
+    cleanup()
+
+    renderWorkflow({
+      capabilities: { rawParquet: true, nativeZarr: true },
+      detailMode: 'exact',
+      showTranscriptOverlay: true,
+      loaders: {
+        loadTranscriptViewport: vi.fn(async () => ({
+          points: [],
+          groups: [],
+          hitPointLimit: true,
+          rowOverBudget,
+        })),
+      },
+    })
+
+    await waitFor(() => expect(snapshot.layerState.status).toBe('waiting'))
+    expect(snapshot.layerState).toMatchObject({ message })
   })
 
   it('says so when an output without density/gene counts all transcripts', async () => {
