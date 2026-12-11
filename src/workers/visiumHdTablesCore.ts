@@ -6,6 +6,7 @@ import type {
   VisiumHdTablesWorkerRequest,
   VisiumHdTablesWorkerResponse,
 } from './visiumHdTablesMessages'
+import { workerErrorFields } from './workerError'
 
 export type VisiumHdTablesResponder = (
   response: VisiumHdTablesWorkerResponse,
@@ -25,10 +26,7 @@ export function visiumHdTablesHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

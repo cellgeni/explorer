@@ -13,6 +13,7 @@ import type {
   VisiumHdSegmentationIndexWorkerResponse,
 } from '../workers/visiumHdSegmentationIndexMessages'
 import { abortError, throwIfAborted } from '../utils/abort'
+import { errorFromWorker } from '../workers/workerError'
 
 // Reads a Visium HD segmentation GeoJSON into a segmentation index. This
 // thread fetches the file, so custom fetchers and the full-file budget apply,
@@ -178,9 +179,7 @@ function parseInWorker(
         return
       }
 
-      const error = new Error(response.error)
-      error.name = response.errorName ?? 'VisiumHdSegmentationIndexWorkerError'
-      reject(error)
+      reject(errorFromWorker(response, 'VisiumHdSegmentationIndexWorkerError'))
     }
     // The worker did not load or crashed: read on this thread instead.
     worker.onerror = (event) => {

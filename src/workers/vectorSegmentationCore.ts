@@ -4,6 +4,7 @@ import type {
   VectorSegmentationWorkerRequest,
   VectorSegmentationWorkerResponse,
 } from './vectorSegmentationMessages'
+import { workerErrorFields } from './workerError'
 
 export type VectorSegmentationResponder = (
   response: VectorSegmentationWorkerResponse,
@@ -47,10 +48,7 @@ export function vectorSegmentationHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

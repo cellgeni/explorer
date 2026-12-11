@@ -6,6 +6,7 @@ import type {
   VisiumHdFileHead,
 } from '../datasets/visiumHdDataset'
 import type { VisiumHdTissuePositions } from '../datasets/visiumHdOverview'
+import type { WorkerErrorFields } from './workerError'
 
 // A Visium HD tables worker reads one table and exits: a tier's tissue
 // positions, the bins' rows of barcode_mappings.parquet, or the 2 µm tier's
@@ -41,4 +42,4 @@ export type VisiumHdTablesWorkerResponse =
       readonly type: 'filtered-barcodes'
       readonly barcodes: VisiumHdSquareBarcodeColumns
     }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | ({ readonly type: 'error' } & WorkerErrorFields)

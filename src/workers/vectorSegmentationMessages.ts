@@ -3,6 +3,7 @@ import type {
   VectorSegmentationFormat,
   VectorSegmentationShapes,
 } from '../datasets/vectorSegmentation'
+import type { WorkerErrorFields } from './workerError'
 
 // A vector segmentation worker reads one polygon file (fetching a URL itself,
 // or reading a picked file), reports progress, sends the shapes back as
@@ -19,4 +20,4 @@ export interface VectorSegmentationWorkerRequest {
 export type VectorSegmentationWorkerResponse =
   | { readonly type: 'progress'; readonly shapeCount: number }
   | { readonly type: 'shapes'; readonly shapes: VectorSegmentationShapes }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | ({ readonly type: 'error' } & WorkerErrorFields)

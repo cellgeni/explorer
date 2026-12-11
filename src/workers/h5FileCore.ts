@@ -47,6 +47,7 @@ import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { CsrRowSums, sumCsrRows, type CsrArrays } from '../data/csrRowSums'
 import { geneValuesFromCsr } from '../data/geneValues'
 import { isNumericTypedArray, type NumericTypedArray } from '../data/numericArray'
+import { workerErrorFields } from './workerError'
 
 // The H5 file worker's handler. It also runs on the main thread where there is
 // no Worker (Vitest's jsdom), through `createInProcessH5FileWorker`.
@@ -444,10 +445,7 @@ export function createH5FileHandler(
         {
           id: request.id,
           ok: false,
-          error: cause instanceof Error ? cause.message : String(cause),
-          ...(cause instanceof Error && cause.name.length > 0
-            ? { errorName: cause.name }
-            : {}),
+          ...workerErrorFields(cause),
         },
         [],
       )

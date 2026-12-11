@@ -6,6 +6,7 @@ import type {
   FeatureBarcodeMexWorkerRequest,
   FeatureBarcodeMexWorkerResponse,
 } from './featureBarcodeMexMessages'
+import { workerErrorFields } from './workerError'
 
 export type FeatureBarcodeMexResponder = (
   response: FeatureBarcodeMexWorkerResponse,
@@ -31,10 +32,7 @@ export function featureBarcodeMexHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

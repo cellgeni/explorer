@@ -7,6 +7,7 @@ import type {
   SpatialDataPointsWorkerRequest,
   SpatialDataPointsWorkerResponse,
 } from './spatialDataPointsMessages'
+import { workerErrorFields } from './workerError'
 
 export type SpatialDataPointsResponder = (
   response: SpatialDataPointsWorkerResponse,
@@ -75,10 +76,7 @@ export function spatialDataPointsHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

@@ -242,9 +242,6 @@ on another origin with a 110 MB, 24-row-group Parquet file:
       Sanger bucket.
 - [ ] CI does not run the `@private-s3` tests: it would need a store (MinIO)
       started in the job.
-- [ ] A worker's error loses `S3AccessError.needsCredentials` (only the name
-      and message cross), so such an error is titled "Private bucket read
-      failed" though its message asks for credentials.
 - [ ] A manifest or collection cannot give its own endpoint settings: its
       absolute S3 entries take those of the S3 address it was opened by, or the
       link's.
@@ -253,3 +250,12 @@ on another origin with a 110 MB, 24-row-group Parquet file:
       known route.
 - [ ] `versionId` and other S3 queries cannot be given: `?` is refused in an
       S3 address.
+
+## Closed Open Items
+
+- [x] A worker's error lost `S3AccessError.needsCredentials` (only the name
+      and message crossed), so such an error was titled "Private bucket read
+      failed" though its message asked for credentials. Since 2026-12-11
+      every worker reports errors through `workerErrorFields`, which carries
+      the flag, and the page rebuilds them with `errorFromWorker`
+      (`src/workers/workerError.ts`).

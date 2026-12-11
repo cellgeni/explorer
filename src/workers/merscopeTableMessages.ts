@@ -1,5 +1,6 @@
 import type { MerscopeTable } from '../datasets/merscopeFormat'
 import type { MerscopeTableFiles } from '../datasets/merscopeTableReader'
+import type { WorkerErrorFields } from './workerError'
 
 // A MERSCOPE table worker reads one region's cell_by_gene.csv and
 // cell_metadata.csv and exits: it fetches both, parses them into columns,
@@ -13,4 +14,4 @@ export interface MerscopeTableWorkerRequest {
 export type MerscopeTableWorkerResponse =
   | { readonly type: 'progress'; readonly message: string }
   | { readonly type: 'table'; readonly table: MerscopeTable }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | ({ readonly type: 'error' } & WorkerErrorFields)

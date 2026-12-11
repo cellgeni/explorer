@@ -7,6 +7,7 @@ import type {
   CellsOverviewWorkerRequest,
   CellsOverviewWorkerResponse,
 } from './cellsOverviewMessages'
+import { workerErrorFields } from './workerError'
 
 export type CellsOverviewResponder = (
   response: CellsOverviewWorkerResponse,
@@ -33,10 +34,7 @@ export async function handleCellsOverviewRequest(
     respond(
       {
         ok: false,
-        error: cause instanceof Error ? cause.message : String(cause),
-        ...(cause instanceof Error && cause.name.length > 0
-          ? { errorName: cause.name }
-          : {}),
+        ...workerErrorFields(cause),
       },
       [],
     )

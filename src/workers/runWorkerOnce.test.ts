@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { S3AccessError } from '../data/s3Access'
 import {
   runWorkerOnce,
   type OneShotWorker,
@@ -10,7 +11,12 @@ type Response =
   | { readonly type: 'progress'; readonly percent: number }
   | { readonly type: 'more' }
   | { readonly type: 'done'; readonly value: number }
-  | { readonly type: 'error'; readonly error: string; readonly errorName?: string }
+  | {
+      readonly type: 'error'
+      readonly error: string
+      readonly errorName?: string
+      readonly needsCredentials?: true
+    }
 
 const READ: Request = { type: 'read' }
 
@@ -122,6 +128,22 @@ describe('runWorkerOnce', () => {
     })
     expect(reported.terminations).toBe(1)
     expect(named.terminations).toBe(1)
+  })
+
+  it('rejects with an S3AccessError that keeps whether credentials are the fix', async () => {
+    const worker = new FakeWorker()
+    const read = runWorkerOnce(worker, READ, options())
+
+    worker.reply({
+      type: 'error',
+      error: 'The credentials for s3://lab have expired (HTTP 403).',
+      errorName: 'S3AccessError',
+      needsCredentials: true,
+    })
+
+    const error: unknown = await read.catch((cause: unknown) => cause)
+    expect(error).toBeInstanceOf(S3AccessError)
+    expect(error).toMatchObject({ needsCredentials: true })
   })
 
   it('rejects at once, without posting, when the signal is already aborted', async () => {

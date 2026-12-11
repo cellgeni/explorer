@@ -3,6 +3,7 @@ import type {
   RasterDecodeWorkerRequest,
   RasterDecodeWorkerResponse,
 } from './rasterDecodeMessages'
+import { workerErrorFields } from './workerError'
 
 export type RasterDecodeResponder = (
   response: RasterDecodeWorkerResponse,
@@ -44,10 +45,7 @@ export function rasterDecodeHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

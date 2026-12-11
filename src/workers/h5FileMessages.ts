@@ -1,5 +1,6 @@
 import type { H5StructureWalk, H5ValuePreview } from '../data/h5StructureTypes'
 import type { VisiumFeatureSliceMetadata } from '../data/visiumFeatureSliceH5'
+import type { WorkerErrorFields } from './workerError'
 
 // An H5 file worker holds one HDF5 file, opened with h5wasm from bytes the main
 // thread downloaded or from a URL it reads itself. The main thread reads
@@ -316,11 +317,9 @@ export interface H5FileFeatureSliceMetadataResponse {
   readonly metadata: VisiumFeatureSliceMetadata
 }
 
-export interface H5FileWorkerFailure {
+export interface H5FileWorkerFailure extends WorkerErrorFields {
   readonly id: number
   readonly ok: false
-  readonly error: string
-  readonly errorName?: string
 }
 
 // A `GexResult` packed into typed arrays, so an ROI of many cells is

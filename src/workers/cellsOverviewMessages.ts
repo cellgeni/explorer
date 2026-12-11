@@ -1,4 +1,5 @@
 import type { CellsOverviewColumns } from '../data/hyparquetCells'
+import type { WorkerErrorFields } from './workerError'
 
 // A cells overview worker reads one cells.parquet overview and exits: it
 // fetches and decodes the columns with hyparquet and sends them back as
@@ -12,7 +13,7 @@ export interface CellsOverviewWorkerRequest {
 
 export type CellsOverviewWorkerAnswer =
   | { readonly ok: true; readonly columns: CellsOverviewColumns }
-  | { readonly ok: false; readonly error: string; readonly errorName?: string }
+  | ({ readonly ok: false } & WorkerErrorFields)
 
 export type CellsOverviewWorkerResponse =
   | CellsOverviewWorkerAnswer

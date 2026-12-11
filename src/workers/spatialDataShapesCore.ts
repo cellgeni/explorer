@@ -7,6 +7,7 @@ import type {
   SpatialDataShapesWorkerRequest,
   SpatialDataShapesWorkerResponse,
 } from './spatialDataShapesMessages'
+import { workerErrorFields } from './workerError'
 
 export type SpatialDataShapesResponder = (
   response: SpatialDataShapesWorkerResponse,
@@ -66,10 +67,7 @@ export function spatialDataShapesHandler(
         respond(
           {
             type: 'error',
-            error: cause instanceof Error ? cause.message : String(cause),
-            ...(cause instanceof Error && cause.name.length > 0
-              ? { errorName: cause.name }
-              : {}),
+            ...workerErrorFields(cause),
           },
           [],
         )

@@ -2,6 +2,7 @@ import { abortError } from '../utils/abort'
 import { workerFailureError } from './workerStartError'
 import { workerTally } from '../data/memoryTelemetry'
 import { connectS3Access } from '../data/s3Access'
+import { errorFromWorker, type WorkerErrorFields } from './workerError'
 
 // Runs one request in a worker of its own and settles with its answer. The
 // worker is terminated once it has answered, failed to run or been aborted.
@@ -19,8 +20,7 @@ export interface OneShotWorker<Request, Response> {
 
 // How a message ends the read: with a value, or with the error the worker
 // reports (the same shape as the error responses the workers send).
-export type WorkerOutcome<Result> =
-  { readonly value: Result } | { readonly error: string; readonly errorName?: string }
+export type WorkerOutcome<Result> = { readonly value: Result } | WorkerErrorFields
 
 export interface RunWorkerOnceOptions<Request, Response, Result> {
   readonly signal?: AbortSignal | undefined
@@ -93,9 +93,7 @@ export function runWorkerOnce<Request, Response, Result>(
       finish()
 
       if ('error' in outcome) {
-        const error = new Error(outcome.error)
-        error.name = outcome.errorName ?? options.errorName
-        reject(error)
+        reject(errorFromWorker(outcome, options.errorName))
         return
       }
 
