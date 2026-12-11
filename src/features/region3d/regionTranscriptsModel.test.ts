@@ -8,6 +8,7 @@ import type { SpatialElement } from '../../datasets/spatialDataset'
 import { orbitAxisDirections } from '../../components/orbitAxesModel'
 import {
   fittedRegionViewState,
+  NUCLEUS_OUTLINE_COLOR,
   openingRegionDepthScaleLog2,
   packRegionTranscripts,
   REGION_CELL_PALETTE,
@@ -19,6 +20,9 @@ import {
   regionFrame,
   regionGeneLegend,
   regionLimitText,
+  regionNucleusOverlapCount,
+  regionNucleusPaths,
+  regionNucleusRings,
   regionOutlinePaths,
   regionOutlineRings,
   regionOutlines,
@@ -420,6 +424,102 @@ describe('regionOutlinePaths', () => {
     expect(focused.front.map((path) => path.outline)).toEqual([1, 1])
     expect(focused.faint.map((path) => path.outline)).toEqual([0, 0])
     expect(focused.faint[0]?.color[3]).toBeLessThan(focused.front[0]?.color[3] ?? 0)
+  })
+})
+
+describe('regionNucleusRings', () => {
+  function nucleus(
+    id: string,
+    cell: string | undefined,
+    ring: DataPoint[],
+  ): SpatialElement {
+    return {
+      id: cellId(id),
+      geometry: { kind: 'polygon', rings: [ring] },
+      metadata: {
+        segmentation: {
+          kind: 'nucleus',
+          ...(cell === undefined ? {} : { cellId: cell }),
+        },
+      },
+    }
+  }
+
+  it('keeps the nuclei of the cells in view, by the cell their source names', () => {
+    const cells = regionCells([point(110, 205, 12, 'a')], ['b'])
+    const elements: SpatialElement[] = [
+      nucleus('a', 'a', square(110, 205, 2)),
+      // A second nucleus of b (Atera numbers them after the first).
+      nucleus('b#nucleus-2', 'b', square(120, 210, 2)),
+      // A cell not in view.
+      nucleus('c', 'c', square(130, 210, 2)),
+      // No cell named.
+      nucleus('d', undefined, square(130, 212, 2)),
+      // A cell outline, not a nucleus.
+      outline('a', square(108, 204, 5)),
+      // Too few vertices.
+      nucleus('e', 'a', square(110, 205, 2).slice(0, 2)),
+    ]
+
+    expect(regionNucleusRings(elements, cells).map((ring) => ring.cellId)).toEqual([
+      'a',
+      'b',
+    ])
+  })
+})
+
+describe('regionNucleusPaths', () => {
+  const points = [point(110, 205, 10, 'a'), point(112, 206, 14, 'b')]
+  const cells = regionCells(points)
+  const frame = regionFrame(BOX, points)
+  const nuclei = regionOutlines(
+    [
+      { cellId: 'a', ring: square(109, 204, 2) },
+      { cellId: 'b', ring: square(111, 205, 2) },
+    ],
+    cells,
+  )
+
+  it('draws each nucleus as a column in the 2D view’s nucleus colour, by cell or gene', () => {
+    const { front, faint } = regionNucleusPaths(nuclei, frame, style())
+
+    expect(faint).toEqual([])
+    expect(front.map((path) => [path.outline, path.path[2]])).toEqual([
+      [0, -2],
+      [0, 2],
+      [1, -2],
+      [1, 2],
+    ])
+    expect(front.every((path) => path.color.slice(0, 3).join() === '128,188,255')).toBe(
+      true,
+    )
+    expect(NUCLEUS_OUTLINE_COLOR).toEqual([128, 188, 255])
+  })
+
+  it('fades the nuclei of the cells not focused', () => {
+    const { front, faint } = regionNucleusPaths(nuclei, frame, style({ focus: 1 }))
+
+    expect(front.map((path) => path.outline)).toEqual([1, 1])
+    expect(faint.map((path) => path.outline)).toEqual([0, 0])
+    expect(faint[0]?.color[3]).toBeLessThan(front[0]?.color[3] ?? 0)
+  })
+})
+
+describe('regionNucleusOverlapCount', () => {
+  it('counts a cell’s transcripts its source marks as over the nucleus', () => {
+    const points: TranscriptPoint[] = [
+      { ...point(110, 205, 10, 'a'), overlapsNucleus: true },
+      { ...point(111, 205, 11, 'a'), overlapsNucleus: false },
+      { ...point(112, 205, 12, 'a'), overlapsNucleus: true },
+      { ...point(113, 205, 13, 'b'), overlapsNucleus: true },
+      point(114, 205, 14, 'c'),
+    ]
+    const cells = regionCells(points)
+
+    expect(regionNucleusOverlapCount(points, cells, 0)).toBe(2)
+    expect(regionNucleusOverlapCount(points, cells, 1)).toBe(1)
+    // None of c's transcripts carries the mark.
+    expect(regionNucleusOverlapCount(points, cells, 2)).toBeNull()
   })
 })
 

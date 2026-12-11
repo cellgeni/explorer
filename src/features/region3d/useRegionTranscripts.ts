@@ -6,7 +6,8 @@ import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset
 import { isAbortError } from '../../utils/abort'
 import type { RegionScanOpener } from './useRegionScan'
 
-// Reads a selection's transcripts and its cells' outlines for its 3D view
+// Reads a selection's transcripts, its cells' outlines and, when asked, their
+// nuclei for its 3D view
 // (plan 36), again whenever the selection or the Transcripts section's
 // settings change, cancelling the read before.
 
@@ -34,6 +35,16 @@ export interface RegionTranscriptLoaders {
         options: { readonly signal: AbortSignal; readonly cellLimit: number },
       ) => Promise<ElementBatch | null>)
     | null
+  // The nuclei read for a box, as the 2D view reads them. Left out where the
+  // platform has none; resolves to null where the dataset has none.
+  readonly loadNucleusOutlines?:
+    | ((
+        url: string,
+        bbox: BBox,
+        options: { readonly signal: AbortSignal },
+      ) => Promise<readonly SpatialElement[] | null>)
+    | null
+    | undefined
 }
 
 export interface RegionReadRequest {
@@ -74,6 +85,8 @@ export interface RegionReadState {
   readonly key: string
   readonly transcripts: RegionTranscriptsState
   readonly outlines: RegionOutlinesState
+  // 'none' until the view asks for them, and where there are none.
+  readonly nuclei: RegionOutlinesState
 }
 
 // Outlines are read for the selection's box and this much around it, so the
@@ -98,11 +111,13 @@ interface Keyed<State> {
 
 // The transcripts and the outlines are read apart: the selection's cell count
 // arrives after its selection does, and only refuses the outlines. With
-// `readTranscripts` false only the outlines are read.
+// `readTranscripts` false only the outlines are read. The nuclei are read
+// with `readNuclei`, under the outlines' Boundary limit.
 export function useRegionTranscripts(
   loaders: RegionTranscriptLoaders,
   request: RegionReadRequest,
   readTranscripts = true,
+  readNuclei = false,
 ): RegionReadState {
   const { selectionCellCount, boundaryCellLimit } = request
   const overLimit = selectionCellCount !== null && selectionCellCount > boundaryCellLimit
@@ -117,6 +132,8 @@ export function useRegionTranscripts(
     null,
   )
   const [outlines, setOutlines] = useState<Keyed<RegionOutlinesState> | null>(null)
+  const [nuclei, setNuclei] = useState<Keyed<RegionOutlinesState> | null>(null)
+  const loadNuclei = readNuclei ? (loaders.loadNucleusOutlines ?? null) : null
 
   useEffect(() => {
     if (!readTranscripts) return undefined
@@ -197,6 +214,36 @@ export function useRegionTranscripts(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outlineKey, loaders])
 
+  useEffect(() => {
+    if (loadNuclei === null || overLimit) return undefined
+
+    const controller = new AbortController()
+    const { signal } = controller
+
+    loadNuclei(request.url, paddedBox(request.selection.bbox), { signal }).then(
+      (elements) => {
+        if (signal.aborted) return
+        setNuclei({
+          key: outlineKey,
+          state: elements === null ? { status: 'none' } : { status: 'ready', elements },
+        })
+      },
+      (error: unknown) => {
+        if (signal.aborted || isAbortError(error)) return
+        setNuclei({
+          key: outlineKey,
+          state: { status: 'error', message: errorMessage(error) },
+        })
+      },
+    )
+
+    return () => {
+      controller.abort()
+    }
+    // As above: the key holds the read's inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlineKey, loadNuclei])
+
   return {
     key: transcriptKey,
     transcripts: !readTranscripts
@@ -211,6 +258,14 @@ export function useRegionTranscripts(
           ? { status: 'over-limit', count: selectionCellCount, limit: boundaryCellLimit }
           : outlines?.key === outlineKey
             ? outlines.state
+            : { status: 'loading' },
+    nuclei:
+      loadNuclei === null
+        ? { status: 'none' }
+        : overLimit
+          ? { status: 'over-limit', count: selectionCellCount, limit: boundaryCellLimit }
+          : nuclei?.key === outlineKey
+            ? nuclei.state
             : { status: 'loading' },
   }
 }

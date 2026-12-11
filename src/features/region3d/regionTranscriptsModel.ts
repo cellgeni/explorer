@@ -377,6 +377,26 @@ export function regionOutlineRings(
   })
 }
 
+// The outer rings of the nuclei read for the selection's box, for the cells in
+// view: a nucleus whose source names no cell, or names one not in view, is
+// left out.
+export function regionNucleusRings(
+  elements: readonly SpatialElement[],
+  cells: RegionCells,
+): readonly { readonly cellId: string; readonly ring: readonly DataPoint[] }[] {
+  return elements.flatMap((element) => {
+    const segmentation = element.metadata?.segmentation
+    if (element.geometry.kind !== 'polygon' || segmentation?.kind !== 'nucleus') return []
+
+    const cellId = segmentation.cellId
+    const ring = element.geometry.rings[0]
+    if (cellId === undefined || !cells.slotById.has(cellId)) return []
+    if (ring === undefined || ring.length < 3) return []
+
+    return [{ cellId, ring }]
+  })
+}
+
 // The outlines with their cells' slots.
 export function regionOutlines(
   rings: readonly { readonly cellId: string; readonly ring: readonly DataPoint[] }[],
@@ -519,6 +539,9 @@ export interface RegionOutlinePath {
 }
 
 const OUTLINE_ALPHA = 220
+// The 2D view's nucleus outline colour (useViewerLayerData), in either
+// colouring, so a nucleus is told from its cell as it is in 2D.
+export const NUCLEUS_OUTLINE_COLOR: Color = [128, 188, 255]
 
 // Each outline as rings at the bottom and the top of the transcripts' z
 // range, so a cell reads as a column; one ring when the range is flat. In
@@ -529,6 +552,30 @@ export function regionOutlinePaths(
   frame: RegionFrame,
   style: Pick<RegionStyle, 'colorBy' | 'cellPalette' | 'focus'>,
 ): { readonly front: RegionOutlinePath[]; readonly faint: RegionOutlinePath[] } {
+  return outlineColumns(outlines, frame, style.focus, (outline) =>
+    style.colorBy === 'cell'
+      ? (REGION_CELL_PALETTE[style.cellPalette[outline.cell] ?? 0] ?? UNASSIGNED_COLOR)
+      : GENE_MODE_OUTLINE_COLOR,
+  )
+}
+
+// Each nucleus as its cell's outline is drawn, a column over the
+// transcripts' z range (the source's nuclei, like its cells, have no depth),
+// in the nucleus colour; the nuclei of cells not focused are faint.
+export function regionNucleusPaths(
+  nuclei: readonly RegionOutline[],
+  frame: RegionFrame,
+  style: Pick<RegionStyle, 'focus'>,
+): { readonly front: RegionOutlinePath[]; readonly faint: RegionOutlinePath[] } {
+  return outlineColumns(nuclei, frame, style.focus, () => NUCLEUS_OUTLINE_COLOR)
+}
+
+function outlineColumns(
+  outlines: readonly RegionOutline[],
+  frame: RegionFrame,
+  focus: number | null,
+  colorOf: (outline: RegionOutline) => Color,
+): { readonly front: RegionOutlinePath[]; readonly faint: RegionOutlinePath[] } {
   const zMiddle = middleZ(frame)
   const depths =
     frame.zMax > frame.zMin ? [frame.zMin - zMiddle, frame.zMax - zMiddle] : [0]
@@ -536,11 +583,8 @@ export function regionOutlinePaths(
   const faint: RegionOutlinePath[] = []
 
   outlines.forEach((outline, index) => {
-    const base =
-      style.colorBy === 'cell'
-        ? (REGION_CELL_PALETTE[style.cellPalette[outline.cell] ?? 0] ?? UNASSIGNED_COLOR)
-        : GENE_MODE_OUTLINE_COLOR
-    const focused = style.focus === null || style.focus === outline.cell
+    const base = colorOf(outline)
+    const focused = focus === null || focus === outline.cell
     const color: Color = [
       base[0] ?? 0,
       base[1] ?? 0,
@@ -578,6 +622,27 @@ function closedRing(
   }
 
   return path
+}
+
+// How many of a cell's transcripts in view its source marks as over its
+// nucleus (overlaps_nucleus), or null when none of them carries the mark.
+export function regionNucleusOverlapCount(
+  points: readonly TranscriptPoint[],
+  cells: RegionCells,
+  cell: number,
+): number | null {
+  let marked = 0
+  let overlapping = 0
+
+  points.forEach((point, index) => {
+    if (cells.transcriptCell[index] !== cell || point.overlapsNucleus === undefined) {
+      return
+    }
+    marked += 1
+    if (point.overlapsNucleus) overlapping += 1
+  })
+
+  return marked === 0 ? null : overlapping
 }
 
 // The genes drawn, most transcripts first, each with its colour.

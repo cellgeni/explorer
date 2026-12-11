@@ -520,7 +520,10 @@ reader's own DuckDB client as `Export Transcripts` does: the box's
 `BETWEEN` bounds (cast to FLOAT, so row groups are skipped), `ST_Within` for
 a lasso, `qv >=`, `is_gene` and the gene filter, `LIMIT` one over the
 budget and no `ORDER BY`. The cells' outlines come from the boundary reader
-the 2D view uses.
+the 2D view uses, and with `Nuclei` on their nuclei from
+`nucleus_boundaries.parquet`, each kept by its `cell_id` (a cell with two
+nuclei has both drawn). On the 100 µm box below, the nuclei took 2.6 s and
+18 requests for 14.2 MB.
 
 Measured 2026-12-02 on the demo, headless Chromium on the Mac's GPU: a 100 ×
 100 µm box in the brain (`roi=box:1253,1870,1353,1970`) held 76,378
