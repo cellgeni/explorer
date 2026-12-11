@@ -278,6 +278,60 @@ describe('SpatialDataDataset', () => {
     )
   })
 
+  it('opens the image at one micrometre per unit before the shapes that estimate the units', async () => {
+    const openImage = imageOpenerFixture()
+    const readCells = shapesReaderFixture({ cells: polygonRows() })
+    let releaseShapes = () => {}
+    const shapesHeld = new Promise<void>((resolve) => {
+      releaseShapes = resolve
+    })
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: async (request) => {
+        await shapesHeld
+        return readCells(request)
+      },
+      openImage,
+    })
+    let placedImage: unknown = null
+    const placed = dataset.image().then((image) => {
+      placedImage = image
+      return image
+    })
+
+    const provisional = await dataset.provisionalImage()
+
+    expect(provisional?.kind).toBe('pyramid')
+    // The affine to the coordinate system, unscaled.
+    expect(openImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        url: `${STORE_URL}/images/he`,
+        transform: { scaleX: 0.5, scaleY: 0.5, translateX: 20, translateY: 10 },
+      }),
+    )
+    expect(placedImage).toBeNull()
+
+    releaseShapes()
+    await expect(placed).resolves.toMatchObject({ kind: 'pyramid' })
+    // The units are known now, and image() answers as soon.
+    await expect(dataset.provisionalImage()).resolves.toBeNull()
+  })
+
+  it('has no provisional image when the units are known without the shapes', async () => {
+    const openImage = imageOpenerFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture()),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      openImage,
+      micrometersPerUnit: 0.25,
+    })
+
+    await expect(dataset.provisionalImage()).resolves.toBeNull()
+    expect(openImage).not.toHaveBeenCalled()
+  })
+
   it('opens an image with swapped and flipped axes through a frame placement', async () => {
     const openImage = imageOpenerFixture()
     const dataset = new SpatialDataDataset({

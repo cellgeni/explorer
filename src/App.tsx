@@ -1586,10 +1586,12 @@ export function App({ dependencies }: AppProps = {}) {
     getSpatialDataset,
   )
   // The data's length unit: "units" for a SpatialData dataset whose units
-  // are unknown (EXP-052) and for a UMAP, t-SNE or PCA drawn as the main
-  // view, else µm.
+  // are unknown (EXP-052) or not yet estimated (its image shown at one
+  // micrometre per unit meanwhile, plan 10) and for a UMAP, t-SNE or PCA
+  // drawn as the main view, else µm.
   const dataUnitLabel =
     coordinateEmbedding !== null ||
+    morphologyImage?.unitsPending === true ||
     (spatialDataControlState.status !== 'idle' &&
       spatialDataControlState.units.source === 'unknown')
       ? 'units'

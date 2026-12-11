@@ -662,6 +662,53 @@ describe('MorphologyCanvas', () => {
     expect(tileCacheMock.requests).toHaveLength(6)
   })
 
+  it('reads the tiles of an image placed at another scale again, not the bounds it had (plan 10)', async () => {
+    mockCanvasContext()
+    // A SpatialData image shown at one micrometre per unit, then placed at the
+    // units estimated: the same URL and channel, tiles a quarter the size.
+    const provisional = mockLoader()
+    const placed = {
+      ...mockLoader(),
+      tileBounds: (_level: number, col: number): BBox => ({
+        minX: micrometers(col * 16),
+        maxX: micrometers((col + 1) * 16),
+        minY: micrometers(0),
+        maxY: micrometers(16),
+      }),
+    } as unknown as TiffPyramidLoader
+    const channels = (loader: TiffPyramidLoader) => [
+      { id: 'Channel:0', loader, enabled: true, color: [0, 0, 255] as const },
+    ]
+    const { rerender } = render(
+      <MorphologyCanvas
+        channels={channels(provisional)}
+        viewState={viewState}
+        maxConcurrentTileRequests={4}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(tileCacheMock.requests).toHaveLength(2)
+    })
+    await act(async () => {
+      for (const request of tileCacheMock.requests) request.resolve()
+      await Promise.all(tileCacheMock.requests.map((request) => request.promise))
+    })
+
+    rerender(
+      <MorphologyCanvas
+        channels={channels(placed)}
+        viewState={viewState}
+        maxConcurrentTileRequests={4}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(tileCacheMock.requests).toHaveLength(4)
+    })
+    expect(tileCacheMock.caches).toHaveLength(2)
+  })
+
   describe('at the planes of an image (plan 28)', () => {
     const channelsAt = (loader: TiffPyramidLoader) => [
       { id: 'DNA', loader, enabled: true, color: [0, 0, 255] as const },
