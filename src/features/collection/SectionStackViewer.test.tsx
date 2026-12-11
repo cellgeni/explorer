@@ -275,10 +275,8 @@ describe('SectionStackViewer', () => {
       deck.renders.filter(({ viewId }) => viewId === 'section-stack').at(-1)?.props
         .layers ?? []
 
-    expect(layers.map((layer) => layer.id)).toEqual([
-      'section-stack-0-colors',
-      'section-stack-0-context',
-    ])
+    // cell-1 has no colour of its own, so is drawn plain among them.
+    expect(layers.map((layer) => layer.id)).toEqual(['section-stack-0-colors'])
   })
 
   // A new view state on each render redrew every cell on each hover

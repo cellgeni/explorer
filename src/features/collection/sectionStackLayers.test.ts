@@ -250,17 +250,37 @@ describe('sectionStackLayers', () => {
     const input = section({ overlay })
     const { layers, targets } = sectionStackLayers([input], OPTIONS)
 
-    expect(layers.map((layer) => props(layer).id)).toEqual([
-      'section-stack-0-colors',
-      'section-stack-0-context',
-    ])
+    // cell-1 has no colour in the main view, so is drawn plain.
+    expect(layers.map((layer) => props(layer).id)).toEqual(['section-stack-0-colors'])
     expect([...props(layers[0]).data.attributes.getFillColor!.value]).toEqual([
-      1, 2, 3, 255, 10, 20, 30, 200,
+      1, 2, 3, 255, 72, 68, 58, 220, 10, 20, 30, 200,
     ])
-    // cell-1 has no colour in the main view, so is the outline.
-    expect([...props(layers[1]).data.attributes.getPosition!.value]).toEqual([10, -20])
-    const picked = stackPick(pick('section-stack-0-colors', 1), targets)
+    const picked = stackPick(pick('section-stack-0-colors', 2), targets)
     expect(stackPickText(picked!, 'S1', input, [])).toBe('S1 · cell-2')
+  })
+
+  // A cell without a transcript count has alpha NaN under Transcript count;
+  // drawn as alpha 0 it would vanish from the 3D view.
+  it('draws cells the main view gives no usable colour plain, and none coloured when no cell has one', () => {
+    const overlay = stackCellColors(
+      CELLS,
+      new Map([
+        ['cell-0', [72, 68, 58, Number.NaN]],
+        ['cell-1', [5, 6, 7, 255]],
+      ]),
+    )
+
+    expect([...(overlay?.colors ?? [])]).toEqual([
+      72, 68, 58, 220, 5, 6, 7, 255, 72, 68, 58, 220,
+    ])
+    expect(
+      stackCellColors(
+        CELLS,
+        new Map(
+          ['cell-0', 'cell-1', 'cell-2'].map((id) => [id, [72, 68, 58, Number.NaN]]),
+        ),
+      ),
+    ).toBeNull()
   })
 
   it('hands deck.gl the same data while only the depth changes', () => {

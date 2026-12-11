@@ -176,7 +176,8 @@ score, are in a shown class, or have a value of the track are solid; the
 others are a faint outline. Under `Transcript count`, `Cell area` and
 `Distinct` each cell takes the colour the 2D view gives it, matched by cell
 ID, so it keeps its colour from one view to the other; Distinct's colours
-are found on x and y, as in 2D. While the [Python console](python-panel.md) has drawn colour layers
+are found on x and y, as in 2D. A cell the 2D view gives no colour, such as
+one without a transcript count, is drawn grey. While the [Python console](python-panel.md) has drawn colour layers
 or hidden cells, they colour the view instead: cells in a colour layer solid
 in its colour, the others faint (`Other cells`), hidden cells not drawn; with
 `show()` alone the shown cells are grey. Highlights ring their cells, and the

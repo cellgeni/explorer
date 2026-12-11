@@ -87,15 +87,17 @@ export type StackOverlay = PreviewOverlay | StackCellColors
 
 const cellColorsCache = new WeakMap<
   ReadonlyMap<string, Color>,
-  WeakMap<PreviewCells, StackCellColors>
+  WeakMap<PreviewCells, StackCellColors | null>
 >()
 
-// The main view's colours on the preview's cells, by ID; a cell the main
-// view does not have gets none.
+// The main view's colours on the preview's cells, by ID. A cell the main view
+// gives no colour, as one without a transcript count (alpha NaN) under
+// Transcript count, is drawn plain; null when no cell has a colour, so the
+// stack draws its plain cells.
 export function stackCellColors(
   cells: PreviewCells,
   colorById: ReadonlyMap<string, Color>,
-): StackCellColors {
+): StackCellColors | null {
   let byCells = cellColorsCache.get(colorById)
   if (byCells === undefined) {
     byCells = new WeakMap()
@@ -105,13 +107,23 @@ export function stackCellColors(
   if (cached !== undefined) return cached
 
   const colors = new Uint8Array(cells.cellIds.length * 4)
+  let colored = 0
   cells.cellIds.forEach((cellId, cell) => {
     const color = colorById.get(cellId)
-    if (color === undefined) return
-    colors.set([color[0] ?? 0, color[1] ?? 0, color[2] ?? 0, color[3] ?? 255], cell * 4)
+    const rgba =
+      color === undefined ? undefined : [color[0], color[1], color[2], color[3] ?? 255]
+
+    if (rgba === undefined || !rgba.every((channel) => Number.isFinite(channel))) {
+      colors.set(CELL_RGBA, cell * 4)
+      return
+    }
+
+    colors.set(rgba as number[], cell * 4)
+    colored += 1
   })
 
-  const overlay: StackCellColors = { kind: 'colors', colors }
+  const overlay: StackCellColors | null =
+    colored === 0 ? null : { kind: 'colors', colors }
   byCells.set(cells, overlay)
   return overlay
 }
