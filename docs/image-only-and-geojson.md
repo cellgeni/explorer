@@ -398,10 +398,16 @@ the view, the others 1–3 MB, and a pan drew in 0.5 s for each.
 ### Masks For Whole Slides
 
 Cellpose writes `_cp_masks.tif` in compressed strips of whole rows, without a
-pyramid. It opens, but every view decodes whole rows across the slide, and
-only views up to 16 million mask pixels (about 4,000 pixels square) are
-traced. For a whole slide, save the mask tiled with a pyramid, downsampling
-by taking every other pixel so labels stay whole:
+pyramid. It opens, but every view decodes whole rows across the slide. Views
+of up to 16 million mask pixels (about 4,000 pixels square) are traced from
+the mask itself; a mask of up to 256 MiB decoded (8,192 pixels square at
+32 bits) also gets levels 2 and 4 times smaller, taking every other or
+fourth label of every other or fourth row, so a view of all of it is
+traced, reading all of it (a 6,000-pixel mask of 81,796 cells, 4.1 MB, in
+about 1.6 s with 100 ms of latency). A larger mask, or a single-level one
+in compressed tiles, is traced only in views of up to 16 million pixels.
+For a whole slide, save the mask tiled with a pyramid, downsampling by
+taking every other pixel so labels stay whole:
 
 ```python
 import tifffile
