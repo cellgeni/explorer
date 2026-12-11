@@ -341,6 +341,14 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
     }
   }
 
+  // The file the run's transcripts are read from, without reading it; null
+  // for a run without detected_transcripts.csv.
+  transcriptSourceName(): Promise<string | null> {
+    const url = this.files.detectedTranscripts
+
+    return Promise.resolve(url === undefined ? null : fileName(url))
+  }
+
   // Transcripts come from detected_transcripts.csv, read whole on the first
   // call; a run without the file has none.
   async transcriptCapabilities(

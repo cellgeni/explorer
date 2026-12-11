@@ -146,7 +146,10 @@ boundaries from `dataset.elements(bbox)`, and the Magic Lens; nucleus
 boundaries are off. A run with `detected_transcripts.csv` gets
 `MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER` instead, which adds the Transcripts
 section (see [Transcripts](#transcripts)); `appPlatformAdapterFor` picks it
-from the file name the load noted.
+from the file name the load noted. A run shown beside the open dataset, in a
+collection panel or the 3D stack, gets it from `loadDatasetPlatformAdapter`,
+which asks the dataset's `transcriptSourceName()` for the file without
+reading it.
 
 ## Image
 

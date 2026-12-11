@@ -422,6 +422,11 @@ describe('MerscopeDataset', () => {
       byteLength: 1_000,
     })
     expect(requested).not.toContain('detected_transcripts.csv')
+    // Named for a panel or the stack without reading it.
+    await expect(merscope.transcriptSourceName()).resolves.toBe(
+      'detected_transcripts.csv',
+    )
+    expect(requested).not.toContain('detected_transcripts.csv')
 
     const capabilities = await merscope.transcriptCapabilities()
     expect(capabilities).toMatchObject({
@@ -475,6 +480,7 @@ describe('MerscopeDataset', () => {
   it('has no transcripts without detected_transcripts.csv', async () => {
     const merscope = dataset()
 
+    await expect(merscope.transcriptSourceName()).resolves.toBeNull()
     await expect(merscope.transcriptCapabilities()).resolves.toEqual({
       rawParquet: false,
       nativeZarr: false,

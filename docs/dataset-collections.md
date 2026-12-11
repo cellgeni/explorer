@@ -912,7 +912,9 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   panel's view by the same rules and limit as its cell boundaries and drawn
   as the main view draws them; `Transcripts` draws the selected genes'
   transcripts in the panel's view, as exact points in each gene's colour,
-  for Xenium and Atera sections (others say they have none). Transcripts are
+  for a section with transcripts: Xenium, Atera, a MERSCOPE run with
+  `detected_transcripts.csv` and a SpatialData store with a points element
+  (others say why they have none). Transcripts are
   read as the [3D stack](#3d-stack) reads a section's: once the view rests,
   where the tiles in view hold fewer transcripts than the panel's share of
   the exact point limit (Settings › Transcripts), which the panels drawing
@@ -1078,15 +1080,19 @@ the button again, returns to them.
   cells' balls cross.
 - **Transcripts.** `Transcripts` draws the selected genes' transcripts in
   view, as small balls in each gene's colour (the genes are named beside the
-  switch), over each section whose platform has transcripts to read, Xenium
-  and Atera; the others are named with why. They are exact points, as the
+  switch), over each section with transcripts to read: Xenium, Atera, a
+  MERSCOPE run with `detected_transcripts.csv` and a SpatialData store with a
+  points element, which are told from the dataset's files and metadata
+  without reading the transcripts (`loadDatasetPlatformAdapter`); the others
+  are named with why. They are exact points, as the
   main view's exact mode reads them, for the part of each section in view,
   and only where that is cheap. The Transcripts section's `Exact budget`
   (100,000) is the stack's budget, for the points drawn and for the
   transcripts of every gene in the tiles in view that a read goes through (a
   Xenium tile is read whole), divided among the sections shown. A platform
   whose tiles' counts are not known is held to 5,000 cells in view over the
-  stack. Past a budget the stack names the sections and says to zoom in; a
+  stack, as are MERSCOPE and SpatialData, whose transcripts are read whole
+  with the first points asked for. Past a budget the stack names the sections and says to zoom in; a
   read that stops at its share of points says so, and without genes selected
   the stack asks for them.
 
@@ -1306,7 +1312,9 @@ the entry.
 - The 3D stack draws cells, and images, outlines and transcripts on request:
   the images from a coarse level that fits a shared budget, the outlines and
   transcripts only for the part in view within budgets the sections share,
-  and transcripts only for Xenium and Atera. It places sections by depth and
+  and transcripts only for Xenium, Atera, MERSCOPE runs with
+  `detected_transcripts.csv` and SpatialData stores with a points element. It
+  places sections by depth and
   by an affine [`transform`](#transforms) each (turn, flip, scale, shift),
   not by a warp: that must be done before the coordinates are written. The
   image, outlines and transcripts of a section a `transform` moves are drawn

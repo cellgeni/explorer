@@ -275,6 +275,7 @@ import {
   loadPlatformBoundaryElements,
   loadPlatformCellOutlines,
   loadPlatformCellTranscriptDistribution,
+  loadDatasetPlatformAdapter,
   loadPlatformGeneExpression,
   loadPlatformNucleusBoundaryElements,
   loadPlatformRegionTranscripts,
@@ -293,6 +294,7 @@ import {
   platformRoiElementIds,
   platformRoiSelection,
   platformSelectedEmbeddingElementId,
+  transcriptsUnavailableReason,
 } from './features/app-shell/platformAdapter'
 import {
   resolveAppDependencies,
@@ -1392,20 +1394,26 @@ export function App({ dependencies }: AppProps = {}) {
     }),
     [getSpatialDataset, loadBoundaryElements, retainDataset],
   )
-  // The stack reads a section's transcripts as the main view reads its own,
-  // for the platforms that have them (Xenium, Atera).
+  // The stack and the panels read a section's transcripts as the main view
+  // reads its own, for the datasets that have them: Xenium, Atera, a MERSCOPE
+  // run with detected_transcripts.csv and a SpatialData store with a points
+  // element. The last two hold theirs whole, read with the first points
+  // asked for, so they are not read to tell and their tiles' counts are not
+  // known.
   const stackTranscriptLoaders = useMemo(
     (): StackTranscriptLoaders => ({
       transcriptSupport: async (url, signal) => {
         const dataset = await getSpatialDataset(url, { signal })
         const meta = await dataset.meta()
-        const adapter = platformAdapterForPlatform(meta.platform)
+        const adapter = await loadDatasetPlatformAdapter(dataset, meta.platform, {
+          signal,
+        })
 
         if (!adapter.capabilities.transcripts) {
-          return {
-            available: false,
-            reason: `${PLATFORM_NAMES[adapter.kind]} datasets have no transcripts to read`,
-          }
+          return { available: false, reason: transcriptsUnavailableReason(adapter) }
+        }
+        if (adapter.kind === 'spatialdata' || adapter.kind === 'merscope') {
+          return { available: true }
         }
 
         const capabilities = await loadPlatformTranscriptCapabilities(
@@ -1429,7 +1437,9 @@ export function App({ dependencies }: AppProps = {}) {
         const meta = await dataset.meta()
 
         return loadPlatformTranscriptViewport(
-          platformAdapterForPlatform(meta.platform),
+          await loadDatasetPlatformAdapter(dataset, meta.platform, {
+            signal: options.signal,
+          }),
           { getSpatialDataset, loadTranscriptViewport },
           url,
           bbox,
