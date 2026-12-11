@@ -764,7 +764,7 @@ Display settings applied each time the dataset loads.
 - `imageView`
   - Control: Image `View`
   - Value: `2d` / `3d`: `3d` opens a z-stack (OME-Zarr, OME-TIFF,
-    BigDataViewer, CZI or LIF) in the 3D view
+    BigDataViewer, CZI, LIF or ND2) in the 3D view
 - `cellView`
   - Control: Cells `View`
   - Value: `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view

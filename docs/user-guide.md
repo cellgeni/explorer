@@ -488,8 +488,8 @@ is unknown; `2D View` returns to the plane. It draws the first six enabled
 channels and says so when more are on. In 3D, `Time point` loads that time
 point's volume and keeps showing the last one until it is ready; `Play` is
 2D only. `Planes` reads every 2nd, 4th… plane instead of every one, which is
-faster. It matters most for a CZI or LIF file, which keeps no smaller copies
-of its planes, so 3D reads each plane whole; their planes already read are
+faster. It matters most for a CZI, LIF or ND2 file, which keeps no smaller
+copies of its planes, so 3D reads each plane whole; their planes already read are
 kept in the browser for next time. Xenium, H5AD,
 and cell-like views expose cell fill and boundary opacity under Cells ›
 Appearance when cells are available. `Nucleus boundaries` there draws Xenium
