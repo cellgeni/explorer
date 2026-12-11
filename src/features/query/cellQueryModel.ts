@@ -669,6 +669,49 @@ export function withNumberOperator(
   return { ...condition, operator, min, max }
 }
 
+// A gene condition's bounds in stored values or in log1p of them (plan 35).
+// Changing it keeps the numbers typed; the text under the bounds says what
+// they are in stored values.
+export function withNumberScale(
+  condition: Extract<CellQueryCondition, { kind: 'number' }>,
+  scale: 'stored' | 'log1p',
+): CellQueryCondition {
+  const { scale: _scale, ...stored } = condition
+  void _scale
+  return scale === 'log1p' ? { ...stored, scale } : stored
+}
+
+// A column's range in its condition's scale, or nothing where log1p of it
+// is not a number.
+export function conditionRange(
+  condition: Extract<CellQueryCondition, { kind: 'number' }>,
+  range: CellQueryRange | undefined,
+): CellQueryRange | undefined {
+  if (range === undefined || condition.scale !== 'log1p') return range
+
+  const min = Math.log1p(range.min)
+  const max = Math.log1p(range.max)
+  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : undefined
+}
+
+// A log1p condition's bounds as stored values, such as "Stored values at
+// least 1.718"; null for a condition on stored values.
+export function storedBoundsText(
+  condition: Extract<CellQueryCondition, { kind: 'number' }>,
+): string | null {
+  if (condition.scale !== 'log1p') return null
+
+  const stored = (value: number) => formatCellQueryNumber(Math.expm1(value))
+  switch (condition.operator) {
+    case 'between':
+      return `Stored values from ${stored(condition.min)} to ${stored(condition.max)}`
+    case 'at-least':
+      return `Stored values at least ${stored(condition.min)}`
+    case 'at-most':
+      return `Stored values at most ${stored(condition.max)}`
+  }
+}
+
 export const NUMBER_OPERATOR_LABELS: Readonly<Record<CellQueryNumberOperator, string>> = {
   between: 'Between',
   'at-least': 'At least',
@@ -683,7 +726,9 @@ export const CATEGORY_OPERATOR_LABELS: Readonly<
 }
 
 // `query=` (23-D9): conditions joined by `;`, each `column|operator|values`.
-// Class IDs are joined by `,`; numbers are the bounds the operator uses.
+// Class IDs are joined by `,`; numbers are the bounds the operator uses. A
+// gene condition in log1p adds `|log1p` (plan 35), which older links lack
+// and older readers ignore.
 // `%`, `;`, `|` and `,` inside a part are written as `%25`, `%3B`, `%7C`
 // and `%2C`.
 export function formatCellQueryLink(
@@ -701,7 +746,12 @@ export function formatCellQueryLink(
             : linkNumber(
                 condition.operator === 'at-least' ? condition.min : condition.max,
               )
-      return [escapeLinkPart(condition.columnId), condition.operator, values].join('|')
+      return [
+        escapeLinkPart(condition.columnId),
+        condition.operator,
+        values,
+        ...(condition.kind === 'number' && condition.scale === 'log1p' ? ['log1p'] : []),
+      ].join('|')
     })
     .join(';')
 }
@@ -713,9 +763,14 @@ export function parseCellQueryLink(
   if (value === undefined || value === '') return []
 
   return value.split(';').flatMap((part): CellQueryCondition[] => {
-    const [rawColumn, operator, rawValues = ''] = part.split('|')
+    const [rawColumn, operator, rawValues = '', rawScale] = part.split('|')
     const columnId = unescapeLinkPart(rawColumn ?? '')
     if (columnId === '') return []
+    // Only a gene's values can be taken as log1p.
+    const scale =
+      rawScale === 'log1p' && parseGeneColumnId(columnId) !== null
+        ? { scale: 'log1p' as const }
+        : {}
 
     if (operator === 'in' || operator === 'not-in') {
       const classIds = rawValues === '' ? [] : rawValues.split(',').map(unescapeLinkPart)
@@ -728,15 +783,15 @@ export function parseCellQueryLink(
     switch (operator) {
       case 'between':
         return Number.isFinite(first) && Number.isFinite(second)
-          ? [{ kind: 'number', columnId, operator, min: first, max: second }]
+          ? [{ kind: 'number', columnId, operator, min: first, max: second, ...scale }]
           : []
       case 'at-least':
         return Number.isFinite(first)
-          ? [{ kind: 'number', columnId, operator, min: first, max: Infinity }]
+          ? [{ kind: 'number', columnId, operator, min: first, max: Infinity, ...scale }]
           : []
       case 'at-most':
         return Number.isFinite(first)
-          ? [{ kind: 'number', columnId, operator, min: -Infinity, max: first }]
+          ? [{ kind: 'number', columnId, operator, min: -Infinity, max: first, ...scale }]
           : []
       default:
         return []

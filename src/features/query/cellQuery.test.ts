@@ -36,6 +36,33 @@ describe('cell query store (plan 23-A)', () => {
     expect(matchedIds(store, [area('at-most')])).toEqual(['c1', 'c2', 'c5', 'c6'])
   })
 
+  it('matches a log1p condition on log1p of the stored values (plan 35)', () => {
+    const store = new CellQueryStore()
+    store.setRows(ROWS)
+    store.setNumberColumn('gene:EPCAM', new Float64Array([0, 1, 2, Number.NaN, 7, -3]))
+    const log1p = (
+      operator: 'between' | 'at-least' | 'at-most',
+      min: number,
+      max: number,
+    ) =>
+      ({
+        kind: 'number',
+        columnId: 'gene:EPCAM',
+        operator,
+        min,
+        max,
+        scale: 'log1p',
+      }) as const
+
+    // log1p(2) is 1.0986 and log1p(7) is 2.0794; -3 has no log1p.
+    expect(matchedIds(store, [log1p('at-least', 1, Infinity)])).toEqual(['c3', 'c5'])
+    expect(matchedIds(store, [log1p('at-most', -Infinity, Math.log1p(1))])).toEqual([
+      'c1',
+      'c2',
+    ])
+    expect(matchedIds(store, [log1p('between', Math.log1p(2), 2)])).toEqual(['c3'])
+  })
+
   it('matches cells in any chosen class, or in none of them', () => {
     const store = storeWithColumns()
     const leiden = (operator: 'in' | 'not-in', classIds: readonly string[]) =>

@@ -149,8 +149,14 @@ Query; it runs in the query worker, once per dataset.
       needs the collection's statistics path (Group by › Datasets).
 - [ ] **A CSR table costs a scan per read.** Genes asked together share one, but
       a gene added later reads the matrix again; the budget prompt stays.
-- [ ] **No log1p conditions.** Conditions are on stored values; a log1p bound
-      must be converted by hand (`expm1`).
+- [x] **No log1p conditions.** Conditions were on stored values; a log1p
+      bound had to be converted by hand (`expm1`). Since 2026-12-11 a gene
+      condition's `Values` takes its bounds as stored values or as log1p of
+      them, which compares log1p of each cell's value, and the link adds
+      `|log1p`. DECISION (Claude, 2026-12-11): changing `Values` keeps the
+      numbers typed and says under the bounds what they are as stored values,
+      as converting them would show long decimals or, rounded, move a bound
+      past a cell's value.
 - [ ] **The scatter is not zoomable**, and its bins are 2 px; a gate drawn on
       a dense corner is easier to type.
 - [ ] **The join's 2 s** on the Xenium demo is paid once per dataset in the

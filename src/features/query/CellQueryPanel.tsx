@@ -25,11 +25,15 @@ import {
 } from './cellQueryImage'
 import {
   CATEGORY_OPERATOR_LABELS,
+  conditionRange,
   formatCellQueryNumber,
   imageColumnId,
   isNeighbourhoodColumnId,
   NUMBER_OPERATOR_LABELS,
+  parseGeneColumnId,
+  storedBoundsText,
   withNumberOperator,
+  withNumberScale,
   type CellQueryColumn,
   type CellQueryImageColumnSpec,
 } from './cellQueryModel'
@@ -290,7 +294,13 @@ function ConditionEditor({
               label: NUMBER_OPERATOR_LABELS[value],
             }))}
             onChange={(operator) => {
-              onChange(withNumberOperator(condition, operator, column?.range))
+              onChange(
+                withNumberOperator(
+                  condition,
+                  operator,
+                  conditionRange(condition, column?.range),
+                ),
+              )
             }}
           />
         )}
@@ -506,13 +516,18 @@ function NumberBounds({
 }) {
   const rangeId = useId()
   const noteId = useId()
+  const storedId = useId()
   const crossedId = useId()
-  const range = column?.range
+  // A gene's bounds can be in log1p of its stored values (plan 35).
+  const gene = parseGeneColumnId(condition.columnId) !== null
+  const range = conditionRange(condition, column?.range)
   const unit = column?.unit
   const note = column?.note
+  const stored = storedBoundsText(condition)
   const describedBy = [
     ...(range === undefined ? [] : [rangeId]),
     ...(note === undefined ? [] : [noteId]),
+    ...(stored === null ? [] : [storedId]),
   ].join(' ')
   // Accepted, so the bounds can be set in either order, but said once under
   // both fields, which it marks invalid (a11y-ui review ISS-069).
@@ -525,6 +540,21 @@ function NumberBounds({
       aria-label={`${label} bounds`}
       aria-describedby={describedBy === '' ? undefined : describedBy}
     >
+      {gene ? (
+        <Select<'stored' | 'log1p'>
+          title={`Compare the bounds with ${label}'s values as stored, or with log1p of them`}
+          label="Values"
+          className="cell-query-scale"
+          value={condition.scale ?? 'stored'}
+          options={[
+            { value: 'stored', label: 'Stored' },
+            { value: 'log1p', label: 'log1p' },
+          ]}
+          onChange={(scale) => {
+            onChange(withNumberScale(condition, scale))
+          }}
+        />
+      ) : null}
       {condition.operator === 'at-most' ? null : (
         <NumberField
           title={`The lowest ${label} kept`}
@@ -559,6 +589,11 @@ function NumberBounds({
       {note === undefined ? null : (
         <small id={noteId} className="cell-query-condition-note">
           {note}
+        </small>
+      )}
+      {stored === null ? null : (
+        <small id={storedId} className="cell-query-condition-note">
+          {stored}
         </small>
       )}
       <small id={crossedId} className="ui-field-message is-error" aria-live="polite">

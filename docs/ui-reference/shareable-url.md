@@ -171,7 +171,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   `image:{mean or above}:{level}:[z{plane}:][t{threshold}:][r{radius}:]{channel}`,
   such as `image:above:2:t2188:Channel:0|at-least|40`, and are measured as the
   link opens. Distance columns are `near:{set}:{class},{class}`, with `%`, `:`
-  and `,` in the set and classes written `%25`, `%3A`, `%2C`
+  and `,` in the set and classes written `%25`, `%3A`, `%2C`. A gene
+  condition whose `Values` is log1p adds `|log1p`, such as
+  `gene:EPCAM|at-least|0.5|log1p`
 - `card`: `cell:<id>`, `bin:<id>` (Visium HD) or `boundary:<id>` (an outline
   without a cell): the selection, made again once it is loaded in the link's
   view

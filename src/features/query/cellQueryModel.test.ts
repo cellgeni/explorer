@@ -24,7 +24,10 @@ import {
   parseImageColumnId,
   parseNeighbourhoodColumnId,
   queryClassId,
+  conditionRange,
+  storedBoundsText,
   withNumberOperator,
+  withNumberScale,
   type CellQueryImageChannelOption,
   type CellQueryImageColumnSpec,
 } from './cellQueryModel'
@@ -158,6 +161,43 @@ describe('cell query conditions (plan 23-B, 23-D3)', () => {
   })
 })
 
+describe('log1p gene conditions (plan 35)', () => {
+  const atLeast = {
+    kind: 'number',
+    columnId: 'gene:EPCAM',
+    operator: 'at-least',
+    min: 1,
+    max: Infinity,
+  } as const
+
+  it('keeps the bounds typed and says what they are as stored values', () => {
+    const log1p = withNumberScale(atLeast, 'log1p')
+
+    expect(log1p).toEqual({ ...atLeast, scale: 'log1p' })
+    expect(log1p.kind === 'number' && storedBoundsText(log1p)).toBe(
+      'Stored values at least 1.718',
+    )
+    expect(log1p.kind === 'number' && withNumberScale(log1p, 'stored')).toEqual(atLeast)
+    expect(storedBoundsText(atLeast)).toBeNull()
+    expect(
+      storedBoundsText({ ...atLeast, operator: 'between', max: 2, scale: 'log1p' }),
+    ).toBe('Stored values from 1.718 to 6.389')
+  })
+
+  it('gives the range in log1p, or none where log1p of it is not a number', () => {
+    const range = { min: 0, max: 99 }
+
+    expect(conditionRange(atLeast, range)).toBe(range)
+    expect(conditionRange({ ...atLeast, scale: 'log1p' }, range)).toEqual({
+      min: 0,
+      max: Math.log1p(99),
+    })
+    expect(
+      conditionRange({ ...atLeast, scale: 'log1p' }, { min: -2, max: 3 }),
+    ).toBeUndefined()
+  })
+})
+
 describe('query= (plan 23-D9)', () => {
   it('writes and reads conditions, escaping the separators in IDs', () => {
     const conditions: readonly CellQueryCondition[] = [
@@ -190,6 +230,33 @@ describe('query= (plan 23-D9)', () => {
     )
     expect(parseCellQueryLink(link)).toEqual(conditions)
     expect(formatCellQueryLink([])).toBeUndefined()
+  })
+
+  it('writes a gene condition in log1p as a fourth part, and reads it only for genes', () => {
+    const conditions: readonly CellQueryCondition[] = [
+      {
+        kind: 'number',
+        columnId: 'gene:EPCAM',
+        operator: 'at-least',
+        min: 0.5,
+        max: Infinity,
+        scale: 'log1p',
+      },
+      { kind: 'number', columnId: 'gene:CD3E', operator: 'between', min: 1, max: 4 },
+    ]
+    const link = formatCellQueryLink(conditions)
+
+    expect(link).toBe('gene:EPCAM|at-least|0.5|log1p;gene:CD3E|between|1,4')
+    expect(parseCellQueryLink(link)).toEqual(conditions)
+    expect(parseCellQueryLink('cell:area|at-most|3|log1p')).toEqual([
+      {
+        kind: 'number',
+        columnId: 'cell:area',
+        operator: 'at-most',
+        min: -Infinity,
+        max: 3,
+      },
+    ])
   })
 
   it('drops conditions that do not parse', () => {

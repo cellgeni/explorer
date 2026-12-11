@@ -152,6 +152,11 @@ How gene columns work ([plan 35](../plan/phases/35-expression-gating.md)):
   never matches. The range under the bounds is the gene's lowest to highest,
   and a note says the values are as stored in the matrix (named, such as `X`,
   for an AnnData table), as the legend and Plots may show another scale.
+- `Values` beside a gene's bounds takes them as `Stored` values or as
+  `log1p` of them; with `log1p`, log1p of each cell's value is compared, the
+  range is in log1p, and a line under the bounds says what they are as
+  stored values (`Stored values at least 1.718`). Changing it keeps the
+  numbers typed.
 - Genes are read with Plots' reader and budget, once per gene for the
   dataset; genes needed together are read together, so a CSR table is
   scanned once for them. Their values are placed on the cells in the
