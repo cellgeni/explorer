@@ -1,5 +1,6 @@
-// N5 blocks and folders for the BigDataViewer N5 tests, written as N5's
-// specification lays them out (see src/bdv/bdvN5.ts).
+// N5 blocks, Zarr chunks and folders for the BigDataViewer N5 and OME-Zarr
+// tests, written as N5's and Zarr's specifications lay them out (see
+// src/bdv/bdvN5.ts and src/bdv/bdvZarr.ts).
 import { gzipSync, zlibSync } from 'fflate'
 import { zstdCompressSync } from 'node:zlib'
 
@@ -86,4 +87,29 @@ export function n5FolderFetcher(
   }) as typeof fetch & { readonly requests: string[] }
 
   return Object.assign(fetcher, { requests })
+}
+
+// A Zarr v2 chunk of an OME-Zarr level for the BigDataViewer OME-Zarr tests:
+// its samples (z, y, x, the chunk's full size), big-endian 16-bit, C order,
+// raw or Zstandard.
+export function zarrChunk(options: {
+  readonly size: readonly [number, number, number]
+  readonly value: (x: number, y: number, z: number) => number
+  readonly compression?: 'raw' | 'zstd'
+}): Uint8Array {
+  const [depth, height, width] = options.size
+  const samples = new Uint8Array(depth * height * width * 2)
+  const view = new DataView(samples.buffer)
+
+  for (let z = 0; z < depth; z += 1) {
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        view.setUint16(((z * height + y) * width + x) * 2, options.value(x, y, z))
+      }
+    }
+  }
+
+  return options.compression === 'zstd'
+    ? new Uint8Array(zstdCompressSync(samples))
+    : samples
 }

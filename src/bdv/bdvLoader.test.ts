@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ImagePyramidLoader } from '../data/imagePyramid'
 import { openImagePyramid } from '../data/morphologyImage'
 import { bdvFixtureBytes, bdvFixtureFetcher, bdvFixtureValue } from '../test/bdvFixtures'
-import { n5Block, n5FolderFetcher } from '../test/bdvN5Fixtures'
+import { n5Block, n5FolderFetcher, zarrChunk } from '../test/bdvN5Fixtures'
 import { clearOpenBdvDatasets, isBdvHdf5File, openBdvImage } from './bdvLoader'
 
 const BASE = 'https://example.org/bdv'
@@ -274,6 +274,152 @@ describe('openBdvImage', () => {
     expect(edge[0]).toBe(value(1, 1, 16, 8, 2))
     expect(edge).toContain(value(1, 1, 19, 9, 2))
     expect(fetcher.requests).toContain('dataset.n5/setup1/timepoint3/s1/1/1/0')
+  })
+
+  it('reads a dataset stored as OME-Zarr, chunk by chunk, each view at its indices (plan 38, M3)', async () => {
+    // BigStitcher's fused form: two channels of one OME-Zarr image (t, c, z,
+    // y, x) of 40 × 20 × 6, big-endian uint16 in Zstandard chunks of
+    // 16 × 8 × 4 below `/`, fill value 7, with a level at half x and y.
+    const value = (channel: number, level: number, x: number, y: number, z: number) =>
+      10_000 * channel + 5000 * level + 1000 * z + 40 * y + x
+    const files = new Map<string, Uint8Array | string>()
+    const sizes = [
+      [40, 20, 6],
+      [20, 10, 6],
+    ] as const
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<SpimData version="0.2"><BasePath type="relative">.</BasePath><SequenceDescription>
+  <ImageLoader format="bdv.multimg.zarr" version="3.0">
+    <zarr type="relative">.</zarr>
+    <zgroups>
+      <zgroup setup="0" tp="3" path="fused.ome.zarr" indicies="0 0" />
+      <zgroup setup="1" tp="3" path="fused.ome.zarr" indicies="1 0" />
+    </zgroups>
+  </ImageLoader>
+  <ViewSetups>
+    ${[0, 1]
+      .map(
+        (setup) =>
+          `<ViewSetup><id>${setup.toString()}</id><size>40 20 6 2 1</size><voxelSize><unit>micrometer</unit><size>0.5 0.5 2.0</size></voxelSize><attributes><channel>${setup.toString()}</channel></attributes></ViewSetup>`,
+      )
+      .join('')}
+    <Attributes name="channel"><Channel><id>0</id><name>DAPI</name></Channel><Channel><id>1</id><name>GFP</name></Channel></Attributes>
+  </ViewSetups>
+  <Timepoints type="pattern"><integerpattern>3</integerpattern></Timepoints>
+</SequenceDescription></SpimData>`
+
+    files.set('fused.xml', xml)
+    files.set(
+      'fused.ome.zarr/.zattrs',
+      JSON.stringify({
+        multiscales: [
+          {
+            version: '0.4',
+            axes: [
+              { name: 't', type: 'time' },
+              { name: 'c', type: 'channel' },
+              { name: 'z', type: 'space' },
+              { name: 'y', type: 'space' },
+              { name: 'x', type: 'space' },
+            ],
+            datasets: [
+              {
+                path: '0',
+                coordinateTransformations: [
+                  { type: 'scale', scale: [1, 1, 2, 0.5, 0.5] },
+                ],
+              },
+              {
+                path: '1',
+                coordinateTransformations: [{ type: 'scale', scale: [1, 1, 2, 1, 1] }],
+              },
+            ],
+          },
+        ],
+      }),
+    )
+
+    for (const [level, [width, height, depth]] of sizes.entries()) {
+      const folder = `fused.ome.zarr/${level.toString()}`
+      files.set(
+        `${folder}/.zarray`,
+        JSON.stringify({
+          zarr_format: 2,
+          shape: [1, 2, depth, height, width],
+          chunks: [1, 1, 4, 8, 16],
+          dtype: '>u2',
+          compressor: { id: 'zstd', level: 3 },
+          filters: null,
+          fill_value: 7,
+          order: 'C',
+          dimension_separator: '/',
+        }),
+      )
+
+      for (const channel of [0, 1]) {
+        for (let cz = 0; cz * 4 < depth; cz += 1) {
+          for (let cy = 0; cy * 8 < height; cy += 1) {
+            for (let cx = 0; cx * 16 < width; cx += 1) {
+              // DAPI's chunk x 2, y 0, z 0 was never written.
+              if (channel === 0 && level === 0 && cx === 2 && cy === 0 && cz === 0) {
+                continue
+              }
+
+              files.set(
+                `${folder}/0/${channel.toString()}/${cz.toString()}/${cy.toString()}/${cx.toString()}`,
+                zarrChunk({
+                  size: [4, 8, 16],
+                  compression: 'zstd',
+                  value: (x, y, z) =>
+                    value(channel, level, cx * 16 + x, cy * 8 + y, cz * 4 + z),
+                }),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    const fetcher = n5FolderFetcher(`${BASE}/`, files)
+    const loader = await openBdvImage(`${BASE}/fused.xml`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const plane = loader.zStack?.defaultZPlane ?? 0
+
+    expect([loader.imageWidth, loader.imageHeight, loader.numLevels]).toEqual([40, 20, 2])
+    expect(loader.channels.map((channel) => channel.name)).toEqual(['DAPI', 'GFP'])
+    expect(loader.zStack).toMatchObject({ sizeZ: 6 })
+
+    const tile = async (
+      from: ImagePyramidLoader,
+      level: number,
+      col: number,
+      row: number,
+    ) => [...((await from.loadTilePixels?.(level, col, row))?.pixels ?? [])]
+
+    expect(await tile(loader, 0, 0, 0)).toEqual(
+      Array.from({ length: 16 * 8 }, (_value, index) =>
+        value(0, 0, index % 16, Math.floor(index / 16), plane),
+      ),
+    )
+    expect((await tile(loader, 0, 2, 0)).every((sample) => sample === 7)).toBe(true)
+
+    const gfp = await openBdvImage(`${BASE}/fused.xml#c=1`, undefined, undefined, {
+      fetcher,
+      byteRangeCache: null,
+    })
+    const edge = await tile(gfp, 1, 1, 1)
+
+    expect(edge[0]).toBe(value(1, 1, 16, 8, plane))
+    expect(edge).toContain(value(1, 1, 19, 9, plane))
+    expect(fetcher.requests).toContain(
+      `fused.ome.zarr/1/0/1/${Math.floor(plane / 4).toString()}/1/1`,
+    )
+    // The image's metadata is read once for both views.
+    expect(
+      fetcher.requests.filter((path) => path === 'fused.ome.zarr/.zattrs'),
+    ).toHaveLength(1)
   })
 
   it('reads a level of a channel whole for the 3D view', async () => {

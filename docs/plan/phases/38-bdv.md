@@ -4,7 +4,8 @@ Requested 2026-12-03 as support for BigStitcher HDF5 files, then narrowed to
 the BigDataViewer XML + HDF5 layout BigStitcher, Fiji's BigDataViewer, and
 MaMuT/ELEPHANT write, with no gallery example. M1 built 2026-12-03; M2's
 tiles placed by their registrations and `.settings.xml` colours built
-2026-12-11; M3's N5 datasets (`bdv.n5`, `bdv.n5.cloud`) built 2026-12-11.
+2026-12-11; M3's N5 datasets (`bdv.n5`, `bdv.n5.cloud`) and OME-Zarr datasets
+(`bdv.multimg.zarr`) built 2026-12-11.
 
 The first file offered, BioImage Archive S-BIAD4427's `Cam_short_00000.lux.h5`,
 is a Luxendo `.lux.h5` (raw camera stacks), not BDV; Luxendo files are not
@@ -107,6 +108,39 @@ in this phase.
   not placed, as the mosaic's chunk bundles are made of HDF5 chunks; they
   stay views. Blosc, LZ4, XZ and bzip2 blocks and 64-bit integer samples are
   refused with their names.
+- **DECISION (M3, 2026-12-11, Claude):** Read BigStitcher's OME-Zarr
+  datasets by the loader name BigStitcher writes, `bdv.multimg.zarr`
+  (multiview-reconstruction's AllenOMEZarrLoader, and bigdataviewer-omezarr's
+  older form): the plan's "`bdv.ome.zarr`" was a placeholder, and
+  `bdv.ome.zarr` is MoBIE's loader, a different layout, left out until asked
+  for. Each view's `zgroup` is an OME-Zarr multiscale image, alone or shared
+  with other views at its `indicies` (channel, then time point, as
+  BigStitcher reads them). Chunks are read as stored: the image's array in
+  the virtual store takes the first view's type, compressor, filters, fill
+  value and order, so the Zarr decode workers' codecs decode them with no
+  codec of the viewer's own, and a view stored differently is an error
+  rather than a guess. Levels come from the multiscales' `scale`, over the
+  first level's, as BigStitcher reads them. Zarr v2 only (Zarr v3, which
+  BigStitcher marks `zarr.version="ZarrV3"`, is refused); an S3 bucket
+  (`s3bucket`) is refused, as files must be on the XML's host; axes other
+  than time and channel then z, y, x, and chunks across time points or
+  channels, are refused. Tiles stay views, as for N5.
+
+## Delivered (M3: OME-Zarr, 2026-12-11)
+
+- [x] `bdv.multimg.zarr` image loader: the `zarr` folder and both forms of
+      `zgroup`; each group's multiscales and each level's array read once;
+      chunks by key, with the view's channel and time indices; Diagnose
+      Dataset reads the first view's `.zattrs`.
+- [x] Unit tests: multiscales, levels' downsampling, arrays and their
+      refusals, encodings compared, chunk keys and their indices, the XML's
+      two forms and Zarr v3 marker, and a two-channel image shared by two
+      views (big-endian, Zstandard, `/` keys, a fill value) read through the
+      loader chunk by chunk.
+- [x] Checked on BigStitcher-Spark's `Stitching/dataset.xml` (a group per
+      view) and `Stitching/dataset-fused-cloud.xml` (one fused image) on
+      Janelia's bucket in headless Chromium. See
+      [BigDataViewer](../../modalities/image/bigdataviewer.md).
 
 ## Delivered (M3: N5, 2026-12-11)
 
@@ -185,8 +219,8 @@ in this phase.
 
 - **M2 (rest).** Angles placed by their registrations, which turn them:
   resampled views, or the views drawn turned.
-- **M3 (rest).** The `bdv.ome.zarr` image loader (BigStitcher's newer
-  output), and Luxendo `.lux.h5` stacks if asked for.
+- **M3 (rest).** MoBIE's `bdv.ome.zarr` loaders and Luxendo `.lux.h5`
+  stacks, if asked for.
 
 ## Known Gaps
 
@@ -196,9 +230,10 @@ in this phase.
   fused or blended; the first time point's registrations place every time
   point. Zenodo 8060528's registrations are its stage positions, and its
   tissue does not run on across the tiles' edges.
-- [ ] `bdv.ome.zarr` datasets are refused (M3, rest).
-- [ ] An N5 dataset's tiles are not placed by their registrations: they stay
-      views, one at a time (M3).
+- [ ] N5 and OME-Zarr datasets' tiles are not placed by their
+      registrations: they stay views, one at a time (M3).
+- MoBIE's `bdv.ome.zarr` datasets, OME-Zarr in Zarr v3, and OME-Zarr named
+  by an S3 bucket are refused.
 - [ ] Images are named by their channels alone, so a dataset whose angles
       differ in size (Janelia's `IP/dataset.xml`: seven angles in five
       images) lists the same name ("Channel 0") several times in `Image`.
@@ -234,3 +269,6 @@ in this phase.
   colours and ranges read (M2); angles remain.
 - 2026-12-11: `bdv.n5` and `bdv.n5.cloud` datasets read (M3); `bdv.ome.zarr`
   remains.
+- 2026-12-11: BigStitcher's OME-Zarr datasets (`bdv.multimg.zarr`) read
+  (M3), closing the OME-Zarr item; MoBIE's `bdv.ome.zarr` is left until
+  asked for.

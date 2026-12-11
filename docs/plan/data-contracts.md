@@ -236,15 +236,16 @@ matrices.
   resolution the file records (pHYs, JFIF, Exif) is named in a notice, not
   used.
 - BigDataViewer `.xml` URLs (not `.ome.xml`), and Zenodo's `.xml/content`
-  ones: SpimData 0.2 with a `bdv.hdf5`, `bdv.n5` or `bdv.n5.cloud` image
-  loader (Phase 38). Each group of setups alike in size, voxel size, pyramid
+  ones: SpimData 0.2 with a `bdv.hdf5`, `bdv.n5`, `bdv.n5.cloud` or
+  `bdv.multimg.zarr` image loader (Phase 38). Each group of setups alike in size, voxel size, pyramid
   and type is an image, presented as OME-Zarr 0.4 (`src/bdv/bdvDataset.ts`)
-  over the HDF5 reader (`src/hdf5/`) or the N5 folder's files
-  (`src/bdv/bdvN5.ts`): `t`, `p` (tiles, angles, illuminations) and `c` axes
+  over the HDF5 reader (`src/hdf5/`), the N5 folder's files
+  (`src/bdv/bdvN5.ts`) or the views' OME-Zarr images (`src/bdv/bdvZarr.ts`): `t`, `p` (tiles, angles, illuminations) and `c` axes
   where there is more than one, levels from `s{SS}/resolutions` (N5: the
-  setup group's `downsamplingFactors`), cells from
-  `t{TTTTT}/s{SS}/{level}/cells` (N5: the blocks of
-  `setup{S}/timepoint{T}/s{L}`), partitions from the XML. µm per voxel from
+  setup group's `downsamplingFactors`; OME-Zarr: the multiscales' scales),
+  cells from `t{TTTTT}/s{SS}/{level}/cells` (N5: the blocks of
+  `setup{S}/timepoint{T}/s{L}`; OME-Zarr: the view's chunks at its channel
+  and time indices), partitions from the XML. µm per voxel from
   the setup's `voxelSize`; `#image=N` picks an image. Files the XML names
   must be on its host. An `.h5` URL opens through the `<name>.xml` beside it
   that names it, else from its `s{SS}` and `t{TTTTT}` groups alone (setups

@@ -34,6 +34,8 @@ export interface BdvSpimData {
   readonly hdf5?: { readonly path: string; readonly type: 'relative' | 'absolute' }
   // The N5 folder, for formats `bdv.n5` and `bdv.n5.cloud`.
   readonly n5?: { readonly path: string; readonly type: 'relative' | 'absolute' }
+  // The OME-Zarr folder and each view's group in it, for `bdv.multimg.zarr`.
+  readonly zarr?: BdvZarrLoader
   readonly partitions: readonly BdvPartition[]
   readonly basePath: { readonly path: string; readonly type: 'relative' | 'absolute' }
   readonly setups: readonly BdvViewSetup[]
@@ -47,6 +49,21 @@ export interface BdvSpimData {
   // takes its voxels to the world, row by row (3 × 4), its transforms
   // composed.
   readonly registrations: ReadonlyMap<string, readonly number[]>
+}
+
+export interface BdvZarrLoader {
+  readonly path: string
+  readonly type: 'relative' | 'absolute'
+  // `zarr.version`: BigStitcher writes Zarr v2 unless it says `ZarrV3`.
+  readonly zarrVersion: 2 | 3
+  // Set when the XML names an S3 bucket instead (bigdataviewer-omezarr).
+  readonly s3Bucket?: string
+  // Each view's group by `${timepoint}:${setup}`: its path below the folder,
+  // and its channel and time indices in an image of more dimensions.
+  readonly groups: ReadonlyMap<
+    string,
+    { readonly path: string; readonly indices: readonly number[] }
+  >
 }
 
 export class BdvXmlError extends Error {
@@ -94,6 +111,7 @@ export function parseBdvXml(text: string): BdvSpimData {
   const format = imageLoader?.getAttribute('format') ?? ''
   const hdf5Element = imageLoader === undefined ? undefined : child(imageLoader, 'hdf5')
   const n5Element = imageLoader === undefined ? undefined : child(imageLoader, 'n5')
+  const zarrElement = imageLoader === undefined ? undefined : child(imageLoader, 'zarr')
   const basePathElement = child(root, 'BasePath')
   const viewSetups = child(sequence, 'ViewSetups')
 
@@ -105,6 +123,9 @@ export function parseBdvXml(text: string): BdvSpimData {
     ...(n5Element === undefined
       ? {}
       : { n5: { path: text_(n5Element), type: pathType(n5Element) } }),
+    ...(imageLoader === undefined || zarrElement === undefined
+      ? {}
+      : { zarr: parseZarrLoader(imageLoader, zarrElement) }),
     partitions:
       imageLoader === undefined
         ? []
@@ -196,6 +217,51 @@ export function multiplyAffines(
 
     return column === 3 ? linear + at(left, row, 3) : linear
   })
+}
+
+// `bdv.multimg.zarr`: since version 2, each `<zgroup>` gives its `setup`,
+// `tp`, `path` and `indicies` as attributes; version 1.0 gives `timepoint`,
+// and its path as a `<path>` child.
+function parseZarrLoader(imageLoader: Element, zarrElement: Element): BdvZarrLoader {
+  const bucket = child(imageLoader, 's3bucket')
+  const zgroups = child(imageLoader, 'zgroups')
+  const groups = new Map<string, { path: string; indices: readonly number[] }>()
+
+  for (const zgroup of zgroups === undefined ? [] : children(zgroups, 'zgroup')) {
+    const setup = Number(zgroup.getAttribute('setup') ?? Number.NaN)
+    const timepoint = Number(
+      zgroup.getAttribute('tp') ?? zgroup.getAttribute('timepoint') ?? Number.NaN,
+    )
+    const pathElement = child(zgroup, 'path')
+    const path =
+      zgroup.getAttribute('path') ?? (pathElement === undefined ? '' : text_(pathElement))
+    const indices = (zgroup.getAttribute('indicies') ?? '')
+      .replace(/[[\]]/g, ' ')
+      .split(/[\s,]+/)
+      .filter((part) => part !== '')
+      .map(Number)
+
+    if (
+      !Number.isInteger(setup) ||
+      !Number.isInteger(timepoint) ||
+      path === '' ||
+      indices.some((index) => !Number.isInteger(index))
+    ) {
+      throw new BdvXmlError(
+        'A <zgroup> of the BigDataViewer XML has no setup, time point and path.',
+      )
+    }
+
+    groups.set(`${timepoint.toString()}:${setup.toString()}`, { path, indices })
+  }
+
+  return {
+    path: text_(zarrElement),
+    type: pathType(zarrElement),
+    zarrVersion: imageLoader.getAttribute('zarr.version') === 'ZarrV3' ? 3 : 2,
+    ...(bucket === undefined ? {} : { s3Bucket: text_(bucket) }),
+    groups,
+  }
 }
 
 function parseSetup(element: Element): BdvViewSetup {

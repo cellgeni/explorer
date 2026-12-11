@@ -3,7 +3,8 @@
 This page covers two things:
 
 - The **image-only** modality: a direct OME-TIFF, TIFF, QPTIFF, SVS, NDPI,
-  ND2, CZI, LIF, BigDataViewer (XML with HDF5 or N5), PNG, JPEG, or OME-Zarr URL
+  ND2, CZI, LIF, BigDataViewer (XML with HDF5, N5 or OME-Zarr), PNG, JPEG, or
+  OME-Zarr URL
   loaded without any omics tables.
 - The shared **image pyramid pipeline** used by every platform for morphology
   images (Xenium), SpatialData images, and custom image layers.
@@ -156,7 +157,8 @@ source files and its known limitations.
 - [LIF](./image/lif.md): Leica LAS X and LAS AF projects.
 - [PNG and JPEG](./image/png-jpeg.md): one picture read whole in a worker.
 - [BigDataViewer](./image/bigdataviewer.md): BigDataViewer and BigStitcher
-  datasets, an XML file and the HDF5 file or N5 folder it names.
+  datasets, an XML file and the HDF5 file, N5 folder or OME-Zarr images it
+  names.
 - [OME-Zarr](./image/ome-zarr.md): OME-Zarr images, also in Icechunk
   repositories and SpatialData stores.
 - [3D View](./image/3d-view.md): z-stacks (OME-Zarr, OME-TIFF,
