@@ -478,10 +478,12 @@ Detection needs both to answer `HEAD`. Recommended:
   directory, then one stain and plane's pyramid, read whole), so the host
   must answer `Range` with `206`. Name it in the manifest (`files.vzg`) unless
   the folder's index page lists it.
+- `detected_transcripts.csv` for the Transcripts section. It is read whole
+  the first time the section asks for it, up to 300 MiB and 5,000,000
+  transcripts; a larger file shows none.
 
-The viewer does not read `detected_transcripts.csv` or the `images/` mosaics,
-so they can be left out. The tables and boundaries are read with a plain
-`GET`. A vpt re-segmentation
+The viewer does not read the `images/` mosaics, so they can be left out. The
+tables, boundaries and transcripts are read with a plain `GET`. A vpt re-segmentation
 (`cellpose_*` or `baysor_*` files) or a GEO deposit (prefixed, gzipped files)
 needs a [dataset manifest](./dataset-manifest.md#merscope) that names its
 files.

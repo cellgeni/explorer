@@ -30,6 +30,10 @@ Part of [Architecture](../architecture.md).
   - Created by: `readMerscopeTableInWorker`
   - Purpose: MERSCOPE `cell_by_gene.csv` and `cell_metadata.csv`: fetch, gunzip
     and parse them (one per read)
+- `merscopeTranscripts.worker.ts`
+  - Created by: `readMerscopeTranscriptsInWorker`
+  - Purpose: MERSCOPE `detected_transcripts.csv`: stream it, gunzipped when
+    gzip, into transferred point columns sorted into a grid (one per read)
 - `cosmxTable.worker.ts`
   - Created by: `cosmxReadersInWorker`
   - Purpose: CosMx count matrix, metadata and FOV positions streamed into a
@@ -184,7 +188,7 @@ sorted into a grid, all transferred. The dataset keeps them and answers
 exact, density and estimate reads by box on the main thread, visiting only
 the grid cells in the box.
 
-The MERSCOPE table, MEX matrix and zip entry workers each fetch their files
+The MERSCOPE table and transcripts, MEX matrix and zip entry workers each fetch their files
 themselves and send back progress messages, then the result by transfer. The
 Visium HD segmentation index worker fetches nothing: the main thread fetches the
 GeoJSON, so custom fetchers and the full-file budget apply, and hands its body
@@ -195,8 +199,8 @@ fails to run, the same reader runs on the main thread. See
 Visium](../modalities/visium.md) and [Visium
 HD](../modalities/visium-hd.md#caching-and-workers).
 
-The one-shot readers (the cells overview, shapes, MERSCOPE table, MEX matrix,
-zip entry and imported segmentation workers) share `runWorkerOnce`
+The one-shot readers (the cells overview, shapes, MERSCOPE table and
+transcripts, MEX matrix, zip entry and imported segmentation workers) share `runWorkerOnce`
 (`src/workers/runWorkerOnce.ts`). It posts the request, ends the worker on the
 answer, a reported error or an abort, and reads on the main thread when the
 worker fails to run; the cells overview rejects instead. Each reader's wrapper

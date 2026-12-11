@@ -217,6 +217,7 @@ function Probe({
     },
     setters: {
       setMerscopeImageState: noopSetter,
+      setMerscopeTranscripts: noopSetter,
       setAteraImageState: noopSetter,
       setAnalysisEmbeddingState: noopSetter,
       setAnnotationColors: noopSetter,

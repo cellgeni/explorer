@@ -213,7 +213,7 @@ and what the file would hold is not offered:
 - `visium`: `hiresImage`, `lowresImage`, `clusters`, `umap`, `tsne`, `pca`
   (`fullresImage` has no default, so it is never looked for)
 - `visium-hd`: `segmentedOutputs`: no segmented outputs, as `{}` gives
-- `merscope`: `cellBoundaries`, `vzg`
+- `merscope`: `cellBoundaries`, `detectedTranscripts`, `vzg`
 - `cosmx`: `polygons`, `fovPositions`
 
 - The files a dataset cannot open without, such as Xenium's `cells`, cannot
@@ -421,9 +421,9 @@ See [Standard Visium](./modalities/visium.md).
 A Vizgen MERSCOPE region. All entries are optional; `options` must be empty.
 Files the manifest names must answer `HEAD`, or detection stops with an error
 naming the field. Files it leaves out are probed at the instrument's names; a
-missing boundary file is skipped. The tables and boundaries are read whole, so
-they need no byte-range support, and gzipped copies work whatever their names;
-the `.vzg` is read by byte range.
+missing boundary or transcripts file is skipped. The tables, boundaries and
+transcripts are read whole, so they need no byte-range support, and gzipped
+copies work whatever their names; the `.vzg` is read by byte range.
 
 - `cellByGene`
   - Standard name: `cell_by_gene.csv`
@@ -436,6 +436,11 @@ the `.vzg` is read by byte range.
   - Standard name: `cell_boundaries.parquet`
   - Notes: GeoParquet with `EntityID` and `ZIndex`. vpt writes
     `<method>_micron_space.parquet`
+- `detectedTranscripts`
+  - Standard name: `detected_transcripts.csv`
+  - Notes: With `global_x`, `global_y` and `gene`, and `cell_id` when
+    written. Read whole when Transcripts is first shown, up to 300 MiB and
+    5,000,000 transcripts
 - `vzg`
   - Standard name: The one `.vzg` the folder's index page lists
   - Notes: The run's Vizualizer zip, read by byte range for the image

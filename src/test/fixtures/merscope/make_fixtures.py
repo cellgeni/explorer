@@ -10,6 +10,9 @@ as the instrument writes it.
   outlines are 8 µm squares, the other planes 4 µm, and one outline belongs
   to no cell in the tables.
 - cell_boundaries.parquet.gz: the same file gzipped, as GEO serves it.
+- detected_transcripts.csv: 8 transcripts with the instrument's columns,
+  the first unnamed: 6 in the cells, 2 in none (cell_id -1), one of them a
+  Blank barcode.
 - region_0.vzg: a ZIP64 zip, every entry deflated, laid out as the
   MERSCOPE Vizualizer file: pictures/manifest.json (stains DAPI and PolyT,
   planes 0-6), pictures/micron_to_mosaic_pixel_transform.csv (0.5 µm per
@@ -74,6 +77,34 @@ def write_csvs():
             )
         )
     (HERE / "cell_metadata.csv").write_text("\n".join(lines) + "\n")
+
+
+# barcode_id, global_x, global_y, global_z, gene, cell (index into CELLS, or
+# None for no cell).
+TRANSCRIPTS = [
+    (0, 1010.5, 2010.25, 3, "GENE_A", 0),
+    (0, 1011.0, 2009.5, 3, "GENE_A", 0),
+    (1, 1030.25, 2010.0, 3, "GENE_B", 1),
+    (1, 1029.5, 2011.0, 3, "GENE_B", 1),
+    (1, 1031.0, 2009.0, 3, "GENE_B", 1),
+    (2, 1020.0, 2030.5, 4, "GENE_C", 2),
+    (0, 1020.0, 2020.0, 2, "GENE_A", None),
+    (5, 1015.0, 2025.0, 3, "Blank-0", None),
+]
+
+
+def write_transcripts():
+    lines = [",barcode_id,global_x,global_y,global_z,x,y,fov,gene,transcript_id,cell_id"]
+    for index, (barcode, x, y, z, gene, cell) in enumerate(TRANSCRIPTS):
+        cell_id = "-1" if cell is None else CELLS[cell][0]
+        fov = 12 if cell is not None and cell < 2 else 13
+        # x and y are the transcript's pixel in its field of view.
+        pixel_x, pixel_y = (x - 1000) * 10, (y - 2000) * 10
+        lines.append(
+            f"{index},{barcode},{x},{y},{z},{pixel_x},{pixel_y},{fov},{gene},"
+            f"ENST{barcode:05d},{cell_id}"
+        )
+    (HERE / "detected_transcripts.csv").write_text("\n".join(lines) + "\n")
 
 
 def square(cx, cy, size):
@@ -203,5 +234,6 @@ def write_vzg():
 
 if __name__ == "__main__":
     write_csvs()
+    write_transcripts()
     write_boundaries()
     write_vzg()

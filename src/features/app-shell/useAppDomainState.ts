@@ -593,6 +593,9 @@ export function useAppDomainState({
   const [merscopeImageState, setMerscopeImageState] = useState<MerscopeImageControlState>(
     IDLE_MERSCOPE_IMAGE_STATE,
   )
+  // The open MERSCOPE run's transcripts file, which gives it a Transcripts
+  // section; null for a run without one.
+  const [merscopeTranscripts, setMerscopeTranscripts] = useState<string | null>(null)
   const [ateraImageState, setAteraImageState] =
     useState<AteraImageControlState>(IDLE_ATERA_IMAGE_STATE)
   const [gridCellAssignmentState, setGridCellAssignmentState] = useState<
@@ -857,7 +860,9 @@ export function useAppDomainState({
     },
     merscope: {
       merscopeImageState,
+      merscopeTranscripts,
       setMerscopeImageState,
+      setMerscopeTranscripts,
     },
     atera: {
       ateraImageState,

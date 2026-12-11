@@ -742,8 +742,9 @@ For Visium HD, gene overlays colour bins (see
 
 ## Transcripts
 
-Xenium, Atera, and SpatialData stores with a points element. The header says
-what is shown ("SNAP25 · density", "All features · points", "Off").
+Xenium, Atera, SpatialData stores with a points element, and MERSCOPE
+regions with `detected_transcripts.csv`. The header says what is shown
+("SNAP25 · density", "All features · points", "Off").
 
 Atera stores transcripts per gene (see
 [Atera](../modalities/atera.md#transcripts)), so on Atera:
@@ -779,6 +780,18 @@ On SpatialData (see [SpatialData](../modalities/spatialdata.md#points)):
   unit ("units" where it has none).
 - `Export Transcripts` covers the selected genes, or every point when none is
   selected. There is no Cell card z histogram.
+
+On MERSCOPE (see [MERSCOPE](../modalities/merscope.md#transcripts)):
+
+- The section shows only for a region with `detected_transcripts.csv`. The
+  file is read whole the first time the section opens or the layer is shown;
+  over 300 MiB or 5,000,000 transcripts the layer says so instead.
+- Genes are the file's `gene` values, `Blank-*` barcodes included.
+- As on SpatialData, `Point color` offers Feature and Gene set and there is
+  no Filters block: the file has no QV and no gene-only calls. Transcripts
+  have no FOV and no z, and the Source is `detected_transcripts.csv`.
+- `Export Transcripts` covers the selected genes, or every transcript when
+  none is selected. There is no Cell card z histogram.
 
 - `Show transcripts`
   - Type: Checkbox

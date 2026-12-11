@@ -3,10 +3,11 @@
 // `obsm/spatial`, metadata in `obs`), so cells, genes, annotations, metadata
 // tracks, ROI, and expression use the AnnData read paths. This class adds the
 // cell boundaries, from `cell_boundaries.parquet` or a vpt
-// `<method>_micron_space.parquet`, and the overview's transcript counts.
+// `<method>_micron_space.parquet`, the overview's transcript counts, and the
+// transcripts, from `detected_transcripts.csv` read whole on first use.
 // Coordinates are stage micrometres as written. The image comes from the
 // `.vzg` zip, one stain and z plane at a time: each is a deflated pyramid of
-// up to a few hundred MB, read whole. Transcripts are not read.
+// up to a few hundred MB, read whole.
 
 import { micrometers, type BBox } from '../data/coords'
 import type {
@@ -28,6 +29,11 @@ import {
 } from '../data/geneValues'
 import type { ImagePyramidOpener } from '../data/imagePyramid'
 import type { RoiSelectionInput } from '../data/roiSelection'
+import type {
+  TranscriptAggregateResult,
+  TranscriptCapabilities,
+  TranscriptViewportResult,
+} from '../data/transcriptOverlay'
 import { readZipDirectory, readZipEntry, type ZipDirectory } from '../data/zipArchive'
 import { readZipEntryInWorker, type ZipEntryReader } from '../data/zipEntryWorker'
 import { openTiff } from '../tiff/loader'
@@ -50,6 +56,8 @@ import {
 } from './merscopeFormat'
 import { fileName, type MerscopeTableReader } from './merscopeTableReader'
 import { readMerscopeTableInWorker } from './merscopeTableWorker'
+import type { MerscopeTranscriptsReader } from './merscopeTranscripts'
+import { readMerscopeTranscriptsInWorker } from './merscopeTranscriptsWorker'
 import type {
   DatasetMeta,
   ElementBatch,
@@ -61,6 +69,19 @@ import type {
   SpatialElementId,
   DatasetCell,
 } from './spatialDataset'
+import type {
+  SpatialDataTranscriptAggregateOptions,
+  SpatialDataTranscriptViewportOptions,
+} from './spatialDataDataset'
+import type { SpatialDataPoints } from './spatialDataPoints'
+import {
+  DEFAULT_TRANSCRIPT_GROUP_LIMIT,
+  DEFAULT_TRANSCRIPT_MAX_BINS,
+  DEFAULT_TRANSCRIPT_POINT_LIMIT,
+  spatialDataPointsDensity,
+  spatialDataPointsGridCounts,
+  spatialDataPointsViewport,
+} from './spatialDataPointsQuery'
 import type { SpatialDataShapes, SpatialDataShapesReader } from './spatialDataShapes'
 import { shapePolygonGeometry } from './shapeElementGeometry'
 import { readSpatialDataShapesInWorker } from './spatialDataShapesWorker'
@@ -75,6 +96,7 @@ export interface MerscopeFileUrls {
   readonly cellByGene: string
   readonly cellMetadata: string
   readonly cellBoundaries?: string
+  readonly detectedTranscripts?: string
   readonly vzg?: string
 }
 
@@ -108,11 +130,14 @@ export interface MerscopeDatasetOptions {
   readonly files: MerscopeFileUrls
   // The boundary file's size, when detection learned it.
   readonly cellBoundariesByteLength?: number
+  // The transcripts file's size, when detection learned it.
+  readonly detectedTranscriptsByteLength?: number
   readonly fetcher?: typeof fetch
   readonly onProgress?: H5adLoadProgressReporter
   // Replaced in tests.
   readonly readTable?: MerscopeTableReader
   readonly readShapes?: SpatialDataShapesReader
+  readonly readTranscripts?: MerscopeTranscriptsReader
   readonly readZipEntry?: ZipEntryReader
   readonly openImage?: ImagePyramidOpener
 }
@@ -126,6 +151,10 @@ export interface MerscopeSummary {
   readonly metadataOnlyCells: number
   readonly emptyColumns: readonly string[]
   readonly cellBoundaries: {
+    readonly fileName: string
+    readonly byteLength?: number
+  } | null
+  readonly transcripts: {
     readonly fileName: string
     readonly byteLength?: number
   } | null
@@ -147,6 +176,12 @@ interface BoundaryIndex {
   readonly bounds: Float64Array
 }
 
+interface TranscriptLayer {
+  readonly label: string
+  readonly points: SpatialDataPoints
+  readonly gridCounts: TranscriptCapabilities['nativeZarrGridCounts']
+}
+
 const MERSCOPE_UNITS = {
   dataUnit: 'micrometer',
   imageUnit: 'pixel',
@@ -159,9 +194,11 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
   readonly baseUrl: string
   private readonly files: MerscopeFileUrls
   private readonly cellBoundariesByteLength: number | undefined
+  private readonly detectedTranscriptsByteLength: number | undefined
   private readonly fetcher: typeof fetch | undefined
   private readonly onProgress: H5adLoadProgressReporter | undefined
   private readonly readShapes: SpatialDataShapesReader
+  private readonly readTranscripts: MerscopeTranscriptsReader
   private readonly readEntry: ZipEntryReader
   private readonly openImage: ImagePyramidOpener
   private readonly table: AnnDataH5adDataset
@@ -180,6 +217,9 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
   // Shared by every caller, and cancelled only once they all have.
   private readonly overviewLoad = sharedLoadSlot((signal) => this.readOverview(signal))
   private boundaryIndexPromise: Promise<BoundaryIndex> | null = null
+  private readonly transcriptsLoad = sharedLoadSlot((signal) =>
+    this.readTranscriptLayer(signal),
+  )
   // Elements of the last viewport request by kept shape, reused by the next
   // so cells still in view keep the same objects.
   private boundaryElements: {
@@ -191,9 +231,11 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.files = options.files
     this.cellBoundariesByteLength = options.cellBoundariesByteLength
+    this.detectedTranscriptsByteLength = options.detectedTranscriptsByteLength
     this.fetcher = options.fetcher
     this.onProgress = options.onProgress
     this.readShapes = options.readShapes ?? readSpatialDataShapesInWorker
+    this.readTranscripts = options.readTranscripts ?? readMerscopeTranscriptsInWorker
     this.readEntry = options.readZipEntry ?? readZipEntryInWorker
     this.openImage = options.openImage ?? openTiff
     const readTable = options.readTable ?? readMerscopeTableInWorker
@@ -231,6 +273,7 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
     this.overviewLoad.clear()
     this.boundaryIndexPromise = null
     this.boundaryElements = null
+    this.transcriptsLoad.clear()
   }
 
   async meta(): Promise<DatasetMeta> {
@@ -268,6 +311,7 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
     ])
     const loaded = this.loaded
     const boundaries = this.files.cellBoundaries
+    const transcripts = this.files.detectedTranscripts
 
     return {
       cellCount: cellIds.length,
@@ -285,7 +329,97 @@ export class MerscopeDataset implements SpatialDataset<SpatialElementId> {
                 ? {}
                 : { byteLength: this.cellBoundariesByteLength }),
             },
+      transcripts:
+        transcripts === undefined
+          ? null
+          : {
+              fileName: fileName(transcripts),
+              ...(this.detectedTranscriptsByteLength === undefined
+                ? {}
+                : { byteLength: this.detectedTranscriptsByteLength }),
+            },
     }
+  }
+
+  // Transcripts come from detected_transcripts.csv, read whole on the first
+  // call; a run without the file has none.
+  async transcriptCapabilities(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<TranscriptCapabilities> {
+    const layer = await this.transcriptsLoad.wait(options.signal)
+
+    if (layer === null) {
+      return {
+        rawParquet: false,
+        nativeZarr: false,
+        rawParquetError: 'The run has no detected_transcripts.csv.',
+      }
+    }
+
+    // Exact points and density squares both come from the file read whole.
+    return {
+      rawParquet: true,
+      nativeZarr: true,
+      ...(layer.gridCounts === undefined
+        ? {}
+        : { nativeZarrGridCounts: layer.gridCounts }),
+      pointsElement: layer.label,
+    }
+  }
+
+  async transcriptViewport(
+    bbox: BBox,
+    options: SpatialDataTranscriptViewportOptions,
+  ): Promise<TranscriptViewportResult> {
+    const layer = await this.transcriptsLoad.wait(options.signal)
+
+    return layer === null
+      ? { points: [], groups: [], hitPointLimit: false }
+      : spatialDataPointsViewport(layer.points, bbox, {
+          featureNames: options.featureNames,
+          pointLimit: options.pointLimit ?? DEFAULT_TRANSCRIPT_POINT_LIMIT,
+          groupLimit: options.groupLimit ?? DEFAULT_TRANSCRIPT_GROUP_LIMIT,
+          ...(options.contains === undefined ? {} : { contains: options.contains }),
+        })
+  }
+
+  async transcriptAggregates(
+    bbox: BBox,
+    options: SpatialDataTranscriptAggregateOptions,
+  ): Promise<TranscriptAggregateResult> {
+    const layer = await this.transcriptsLoad.wait(options.signal)
+
+    if (layer === null) {
+      throw new Error('The run has no detected_transcripts.csv to show as transcripts.')
+    }
+
+    return spatialDataPointsDensity(layer.points, bbox, {
+      featureNames: options.featureNames,
+      maxBins: options.maxBins ?? DEFAULT_TRANSCRIPT_MAX_BINS,
+      sourceFile: layer.label,
+    })
+  }
+
+  private async readTranscriptLayer(
+    signal: AbortSignal,
+  ): Promise<TranscriptLayer | null> {
+    const url = this.files.detectedTranscripts
+
+    if (url === undefined) {
+      return null
+    }
+
+    const label = fileName(url)
+    const points = await this.readTranscripts({
+      url,
+      ...(this.detectedTranscriptsByteLength === undefined
+        ? {}
+        : { byteLength: this.detectedTranscriptsByteLength }),
+      ...(this.fetcher === undefined ? {} : { fetcher: this.fetcher }),
+      signal,
+    })
+
+    return { label, points, gridCounts: spatialDataPointsGridCounts(points) }
   }
 
   // Cell outlines in the box. The boundary file is read whole on the first

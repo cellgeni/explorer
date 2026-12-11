@@ -1,7 +1,7 @@
 # Phase 18 — Vizgen MERSCOPE Output
 
 Planned 2026-11-14. 18-A (basic support) and 18-B (image from the `.vzg`)
-implemented 2026-11-14. Requested: basic support for MERFISH and MERSCOPE data, with
+implemented 2026-11-14; 18-C (transcripts read whole) 2026-12-11. Requested: basic support for MERFISH and MERSCOPE data, with
 public datasets to test and show. This file records the output layout as
 checked against public deposits, the test datasets, and the scope. How the
 viewer reads it is in [MERSCOPE](../../modalities/merscope.md).
@@ -241,7 +241,24 @@ EBI range requests took 7–10 s each on 2026-11-14.
   not wired up (see Later).
 - **D10.** No transcripts in this phase: `detected_transcripts.csv` has no
   spatial order and reaches 35 GB. The `.vzg` binary gene arrays are not
-  read.
+  read. Superseded for small regions by D11.
+- **D11. DECISION (2026-12-11, Claude).** Transcripts are read whole from
+  `detected_transcripts.csv`, when the Transcripts section first asks for
+  them, up to 300 MiB of text (D4's limit) and 5,000,000 transcripts
+  (SpatialData's points limit). They are streamed in a worker and kept as
+  columns sorted into a grid, the SpatialData points structure, so exact
+  points, density and `Auto` reuse its box queries. Why: the file has no
+  spatial order, so nothing smaller than the whole file shows a view, and
+  the test deposits' files are under 10 MB (S-BIAD2376 9.9 MB, GEO 3.8 MB
+  gzipped); a converter to sorted Parquet is left for larger regions.
+  - Only `global_x`, `global_y`, `gene` and `cell_id` are read, the columns
+    Vizgen's output specification names. `global_z` is a plane index and
+    the region's files give no plane spacing, so transcripts carry no z
+    rather than one in planes drawn as µm.
+  - The Transcripts section shows only for a run with the file, as for a
+    SpatialData store with points: detection probes it with the other
+    files, `null` in a manifest declares it absent, and the load passes its
+    name to `appPlatformAdapterFor`.
 
 ## Tasks
 
@@ -303,10 +320,34 @@ EBI range requests took 7–10 s each on 2026-11-14.
       plane's size, the `mimg` link value, and `.vzg` diagnostics. Checked
       on Ctrl173 with BFP z3 (63 MB): tables in 27 s, image 22 s later.
 
+### 18-C Transcripts
+
+- [x] O. `merscopeTranscripts.ts`: stream `detected_transcripts.csv` with
+      `streamCsvRows` (gzip, 300 MiB, row limit), read the specification's
+      columns into the SpatialData points structure (`sortIntoGrid`
+      exported), `cell_id` −1 as no cell; worker and client. Unit tests on a
+      fixture with the instrument's columns, gzip, the 2022 columns, size
+      and row limits.
+- [x] P. Detection, the manifest role `detectedTranscripts` (absentable), its
+      size passed through, JSON Schema and diagnostics (optional, warns above
+      the limit).
+- [x] Q. `MerscopeDataset` transcript methods and
+      `MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER`, chosen from the file name the
+      load notes; selection export and 3D view as SpatialData's. A routed
+      smoke test, and a check on S-BIAD2376 (below).
+
+Checked 2026-12-11 on the S-BIAD2376 example, built app, headless Chromium:
+the 9.9 MB file is read when Transcripts is turned on (EBI refused several
+connections that day and the retries took the read to 35-46 s); COL1A1
+draws as 130 density squares at the fitted view and, zoomed to a 20 µm scale
+bar, as 222 exact points inside the cells Baysor colours by COL1A1.
+
 ## Later
 
-- [ ] Transcripts: read whole below a size limit (S-BIAD2376 and GEO samples are
-      under 10 MB), or a script that writes a spatially sorted Parquet.
+- [ ] Transcripts over the whole-read limits (300 MiB, 5,000,000): a script
+      that writes a spatially sorted Parquet the viewer reads by viewport.
+- [ ] Transcript z: `global_z` is a plane index; the plane spacing is not in
+      the region's files, so transcripts have no z.
 - [ ] Boundaries: a script that keeps one z plane and writes spatially sorted row
       groups, so the viewer can read by viewport.
 - [ ] Raw mosaics for deposits without a `.vzg`: a conversion script to a
@@ -317,3 +358,9 @@ EBI range requests took 7–10 s each on 2026-11-14.
 - [ ] vpt variants found from the folder listing (`cellpose_*`, `baysor_*`)
       without a manifest; older per-FOV HDF5 boundaries
       (`cell_boundaries/feature_data_<fov>.hdf5`).
+
+## Closed Open Items
+
+- [x] Transcripts read whole below a size limit (2026-12-11, 18-C): up to
+      300 MiB and 5,000,000 transcripts, which covers S-BIAD2376 and the
+      GEO samples.

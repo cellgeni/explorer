@@ -8,6 +8,7 @@ export type MerscopeFixture =
   | 'cell_metadata.csv'
   | 'cell_boundaries.parquet'
   | 'cell_boundaries.parquet.gz'
+  | 'detected_transcripts.csv'
   | 'region_0.vzg'
   | 'pyrmosaic_reference.json'
 

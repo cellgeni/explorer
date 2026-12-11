@@ -243,6 +243,9 @@ export interface MerscopeDetectedFiles {
   readonly cellBoundaries?: string
   // From the boundary probe's Content-Length, when the host sent one.
   readonly cellBoundariesByteLength?: number
+  readonly detectedTranscripts?: string
+  // From the transcripts probe's Content-Length, when the host sent one.
+  readonly detectedTranscriptsByteLength?: number
   // The MERSCOPE Vizualizer zip, which holds the image pyramids.
   readonly vzg?: string
 }
@@ -2070,7 +2073,7 @@ async function detectVisiumFromManifest(
 }
 
 // MERSCOPE output: cell_by_gene.csv and cell_metadata.csv are required; the
-// boundary file is optional.
+// boundary and transcript files are optional.
 async function probeMerscopeOutputs(
   rootUrl: string,
   options: DetectSpatialDatasetOptions,
@@ -2078,16 +2081,15 @@ async function probeMerscopeOutputs(
   readonly files: MerscopeDetectedFiles | null
   readonly probes: readonly DatasetProbeResult[]
 }> {
-  const [cellByGene, cellMetadata, cellBoundaries] = await Promise.all([
-    probeDatasetPath(rootUrl, MERSCOPE_FILE_DEFAULTS.cellByGene, options),
-    probeDatasetPath(rootUrl, MERSCOPE_FILE_DEFAULTS.cellMetadata, options),
-    probeDirectDatasetUrl(
-      joinUrl(rootUrl, MERSCOPE_FILE_DEFAULTS.cellBoundaries),
-      MERSCOPE_FILE_DEFAULTS.cellBoundaries,
-      options,
-      { byteLength: true },
-    ),
-  ])
+  const optionalProbe = (path: string) =>
+    probeDirectDatasetUrl(joinUrl(rootUrl, path), path, options, { byteLength: true })
+  const [cellByGene, cellMetadata, cellBoundaries, detectedTranscripts] =
+    await Promise.all([
+      probeDatasetPath(rootUrl, MERSCOPE_FILE_DEFAULTS.cellByGene, options),
+      probeDatasetPath(rootUrl, MERSCOPE_FILE_DEFAULTS.cellMetadata, options),
+      optionalProbe(MERSCOPE_FILE_DEFAULTS.cellBoundaries),
+      optionalProbe(MERSCOPE_FILE_DEFAULTS.detectedTranscripts),
+    ])
 
   return {
     files:
@@ -2096,15 +2098,16 @@ async function probeMerscopeOutputs(
             cellByGene: cellByGene.path,
             cellMetadata: cellMetadata.path,
             ...merscopeBoundaryFile(cellBoundaries),
+            ...merscopeTranscriptsFile(detectedTranscripts),
             ...listedVzgFile(rootUrl),
           }
         : null,
-    probes: [cellByGene, cellMetadata, cellBoundaries],
+    probes: [cellByGene, cellMetadata, cellBoundaries, detectedTranscripts],
   }
 }
 
 // Files the manifest names must exist; the others fall back to the
-// instrument's names, and missing boundaries are left out.
+// instrument's names, and missing boundaries and transcripts are left out.
 async function detectMerscopeFromManifest(
   baseUrl: string,
   manifest: MerscopeDatasetManifest,
@@ -2119,7 +2122,10 @@ async function detectMerscopeFromManifest(
       resolveManifestPath(rootUrl, path, manifest.s3),
       path,
       options,
-      { byteLength: role === 'cellBoundaries', named: named !== undefined },
+      {
+        byteLength: role === 'cellBoundaries' || role === 'detectedTranscripts',
+        named: named !== undefined,
+      },
     )
     checked.push(result)
 
@@ -2133,11 +2139,13 @@ async function detectMerscopeFromManifest(
     return result
   }
   const absent = manifest.absent ?? []
-  const [cellByGene, cellMetadata, cellBoundaries] = await Promise.all([
-    probe('cellByGene'),
-    probe('cellMetadata'),
-    absent.includes('cellBoundaries') ? undefined : probe('cellBoundaries'),
-  ])
+  const [cellByGene, cellMetadata, cellBoundaries, detectedTranscripts] =
+    await Promise.all([
+      probe('cellByGene'),
+      probe('cellMetadata'),
+      absent.includes('cellBoundaries') ? undefined : probe('cellBoundaries'),
+      absent.includes('detectedTranscripts') ? undefined : probe('detectedTranscripts'),
+    ])
   const namedVzg = files.vzg
 
   if (namedVzg !== undefined) {
@@ -2173,6 +2181,9 @@ async function detectMerscopeFromManifest(
       cellByGene: cellByGene.path,
       cellMetadata: cellMetadata.path,
       ...(cellBoundaries === undefined ? {} : merscopeBoundaryFile(cellBoundaries)),
+      ...(detectedTranscripts === undefined
+        ? {}
+        : merscopeTranscriptsFile(detectedTranscripts)),
       ...(namedVzg !== undefined
         ? { vzg: namedVzg.path }
         : absent.includes('vzg')
@@ -2203,6 +2214,19 @@ function merscopeBoundaryFile(
         ...(probe.byteLength === undefined
           ? {}
           : { cellBoundariesByteLength: probe.byteLength }),
+      }
+    : {}
+}
+
+function merscopeTranscriptsFile(
+  probe: DatasetProbeResult,
+): Pick<MerscopeDetectedFiles, 'detectedTranscripts' | 'detectedTranscriptsByteLength'> {
+  return probe.ok
+    ? {
+        detectedTranscripts: probe.path,
+        ...(probe.byteLength === undefined
+          ? {}
+          : { detectedTranscriptsByteLength: probe.byteLength }),
       }
     : {}
 }
@@ -2915,11 +2939,17 @@ export async function createSpatialDataset(
         ...(files.cellBoundaries === undefined
           ? {}
           : { cellBoundaries: fileUrl(files.cellBoundaries) }),
+        ...(files.detectedTranscripts === undefined
+          ? {}
+          : { detectedTranscripts: fileUrl(files.detectedTranscripts) }),
         ...(files.vzg === undefined ? {} : { vzg: fileUrl(files.vzg) }),
       },
       ...(files.cellBoundariesByteLength === undefined
         ? {}
         : { cellBoundariesByteLength: files.cellBoundariesByteLength }),
+      ...(files.detectedTranscriptsByteLength === undefined
+        ? {}
+        : { detectedTranscriptsByteLength: files.detectedTranscriptsByteLength }),
       ...(options.fetcher === undefined ? {} : { fetcher: options.fetcher }),
       ...(options.onH5adLoadProgress === undefined
         ? {}

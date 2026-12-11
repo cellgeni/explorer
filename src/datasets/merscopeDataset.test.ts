@@ -222,6 +222,7 @@ describe('MerscopeDataset', () => {
       metadataOnlyCells: 0,
       emptyColumns: [],
       cellBoundaries: { fileName: 'cell_boundaries.parquet', byteLength: 4570 },
+      transcripts: null,
     })
   })
 
@@ -401,5 +402,89 @@ describe('MerscopeDataset', () => {
 
     expect(await merscope.imageOptions()).toBeNull()
     expect(await merscope.image()).toBeNull()
+  })
+
+  it('reads detected_transcripts.csv once, on first use, as exact points and density', async () => {
+    const requested: string[] = []
+    const fetcher = fixtureFetcher()
+    const merscope = new MerscopeDataset({
+      baseUrl: ROOT,
+      files: { ...FILES, detectedTranscripts: `${ROOT}/detected_transcripts.csv` },
+      detectedTranscriptsByteLength: 1_000,
+      fetcher: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requested.push(String(input).slice(ROOT.length + 1))
+        return fetcher(input, init)
+      }) as typeof fetch,
+    })
+
+    expect((await merscope.summary()).transcripts).toEqual({
+      fileName: 'detected_transcripts.csv',
+      byteLength: 1_000,
+    })
+    expect(requested).not.toContain('detected_transcripts.csv')
+
+    const capabilities = await merscope.transcriptCapabilities()
+    expect(capabilities).toMatchObject({
+      rawParquet: true,
+      nativeZarr: true,
+      pointsElement: 'detected_transcripts.csv',
+    })
+    expect(
+      capabilities.nativeZarrGridCounts?.transcriptCounts.reduce((a, b) => a + b),
+    ).toBe(8)
+
+    // Cell A's two transcripts and nothing else around it.
+    const viewport = await merscope.transcriptViewport(bbox(1009, 2009, 1012, 2011), {
+      featureNames: [],
+    })
+    // In grid order, so sorted here by x.
+    expect(
+      viewport.points
+        .map((point) => [
+          point.featureName,
+          point.cellId,
+          point.cellAssignment,
+          point.position.x,
+        ])
+        .sort((a, b) => Number(a[3]) - Number(b[3])),
+    ).toEqual([
+      ['GENE_A', ID_A, 'known', 1010.5],
+      ['GENE_A', ID_A, 'known', 1011],
+    ])
+    expect(viewport.points[0]?.zLocation).toBeUndefined()
+
+    const genes = await merscope.transcriptViewport(bbox(0, 0, 5000, 5000), {
+      featureNames: ['gene_a'],
+    })
+    expect(genes.points.map((point) => point.cellAssignment).sort()).toEqual([
+      'known',
+      'known',
+      'unassigned',
+    ])
+
+    const density = await merscope.transcriptAggregates(bbox(1000, 2000, 1040, 2040), {
+      featureNames: [],
+    })
+    expect(density.sourceFile).toBe('detected_transcripts.csv')
+    expect(density.bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(8)
+    expect(requested.filter((name) => name === 'detected_transcripts.csv')).toHaveLength(
+      1,
+    )
+  })
+
+  it('has no transcripts without detected_transcripts.csv', async () => {
+    const merscope = dataset()
+
+    await expect(merscope.transcriptCapabilities()).resolves.toEqual({
+      rawParquet: false,
+      nativeZarr: false,
+      rawParquetError: 'The run has no detected_transcripts.csv.',
+    })
+    await expect(
+      merscope.transcriptViewport(bbox(0, 0, 5000, 5000), { featureNames: [] }),
+    ).resolves.toEqual({ points: [], groups: [], hitPointLimit: false })
+    await expect(
+      merscope.transcriptAggregates(bbox(0, 0, 5000, 5000), { featureNames: [] }),
+    ).rejects.toThrow('The run has no detected_transcripts.csv to show as transcripts.')
   })
 })

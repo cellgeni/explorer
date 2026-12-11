@@ -79,6 +79,9 @@ import {
   type SpatialDataPointsReader,
 } from './spatialDataPoints'
 import {
+  DEFAULT_TRANSCRIPT_GROUP_LIMIT,
+  DEFAULT_TRANSCRIPT_MAX_BINS,
+  DEFAULT_TRANSCRIPT_POINT_LIMIT,
   spatialDataPointsDensity,
   spatialDataPointsGridCounts,
   spatialDataPointsViewport,
@@ -320,9 +323,6 @@ export interface SpatialDataTranscriptAggregateOptions {
 }
 
 const CIRCLE_BOUNDARY_SEGMENTS = 32
-const DEFAULT_TRANSCRIPT_POINT_LIMIT = 100_000
-const DEFAULT_TRANSCRIPT_GROUP_LIMIT = 18
-const DEFAULT_TRANSCRIPT_MAX_BINS = 1_500
 // Parts of a points element probed at once where the host lists no folders.
 const POINTS_PART_PROBE_CONCURRENCY = 6
 const AREA_COLUMNS = ['cell_area', 'area'] as const

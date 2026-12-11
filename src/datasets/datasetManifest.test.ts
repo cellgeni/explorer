@@ -287,6 +287,7 @@ describe('parseDatasetManifest', () => {
         cellByGene: 'GSM9_EFE_r1_cell_by_gene.csv.gz',
         cellMetadata: 'GSM9_EFE_r1_cell_metadata.csv.gz',
         cellBoundaries: 'GSM9_EFE_r1_cell_boundaries.parquet.gz',
+        detectedTranscripts: 'GSM9_EFE_r1_detected_transcripts.csv.gz',
       },
     })
 
@@ -299,6 +300,9 @@ describe('parseDatasetManifest', () => {
         },
         cellBoundaries: {
           url: 'https://ftp.example.test/geo/GSM9/suppl/GSM9_EFE_r1_cell_boundaries.parquet.gz',
+        },
+        detectedTranscripts: {
+          url: 'https://ftp.example.test/geo/GSM9/suppl/GSM9_EFE_r1_detected_transcripts.csv.gz',
         },
       },
     })
@@ -686,8 +690,12 @@ describe('parseDatasetManifest', () => {
       parse({ version: 1, platform: 'visium', files: { lowresImage: null, pca: null } }),
     ).toMatchObject({ absent: ['lowresImage', 'pca'] })
     expect(
-      parse({ version: 1, platform: 'merscope', files: { vzg: null } }),
-    ).toMatchObject({ absent: ['vzg'] })
+      parse({
+        version: 1,
+        platform: 'merscope',
+        files: { detectedTranscripts: null, vzg: null },
+      }),
+    ).toMatchObject({ absent: ['detectedTranscripts', 'vzg'] })
     // Nothing declared, nothing recorded.
     expect(parse({ version: 1, platform: 'xenium' })).not.toHaveProperty('absent')
     // No segmented outputs: none are looked for, as with an empty object.
