@@ -62,7 +62,14 @@ a manifest) and the CELLxGENE Census `.h5ad` of the same sample. See
 - [ ] `spaceranger aggr` output (per-library `spatial/<library>/`) is not
       detected.
 - [ ] The full-resolution microscope image is not shown.
-- [ ] k-means clusterings and `spatial_enrichment.csv` are not read.
+- [x] k-means clusterings were not read. Since 2026-12-11 the
+      `kmeans_{k}_clusters` files beside graphclust are listed as sets by
+      their heads and each is read when its set is chosen
+      (`visiumKMeans.ts`); `All` leaves them out. DECISION (Claude,
+      2026-12-11): listed by HEAD as Visium HD's clusterings are, at most ten
+      requests, rather than read at load, which would add nine files to
+      every load.
+- [ ] `spatial_enrichment.csv` is not read.
 
 ## Follow-Up (2026-11-10)
 

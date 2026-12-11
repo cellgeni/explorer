@@ -256,6 +256,74 @@ describe('createVisiumDataset', () => {
     })
   })
 
+  it('lists the k-means clusterings beside graphclust, and reads one when chosen (plan 14)', async () => {
+    const matrix = await createSpaceRangerMatrix()
+    const kmeans = (k: number) =>
+      `${ROOT}/analysis/clustering/kmeans_${k.toString()}_clusters/clusters.csv`
+    const clusters = (k: number) =>
+      [
+        'Barcode,Cluster',
+        ...SPOTS.map((spot, index) => `${spot.barcode},${((index % k) + 1).toString()}`),
+      ].join('\n')
+    const files: Record<string, string | Uint8Array> = {
+      [`${ROOT}/spatial/tissue_positions.csv`]: positionsCsv({ header: true }),
+      [`${ROOT}/spatial/scalefactors_json.json`]: JSON.stringify(SCALEFACTORS),
+      [`${ROOT}/filtered_feature_bc_matrix.h5`]: matrix,
+      // Space Ranger 1.x names, found after the 2.0+ ones are missing.
+      [`${ROOT}/analysis/clustering/graphclust/clusters.csv`]: clusters(3),
+      [kmeans(2)]: clusters(2),
+      [kmeans(3)]: clusters(3),
+    }
+    const requested: string[] = []
+    const fetcher = fetcherFor(files)
+    const dataset = createVisiumDataset({
+      baseUrl: ROOT,
+      files: fileUrls(),
+      fetcher: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requested.push(`${init?.method ?? 'GET'} ${String(input)}`)
+        return fetcher(input, init)
+      }) as typeof fetch,
+    })
+
+    expect(await dataset.annotationGroups()).toEqual([
+      expect.objectContaining({ label: 'graphclust', groupCount: 3 }),
+      {
+        id: 'analysis:kmeans-2',
+        label: 'kmeans 2',
+        groupingName: 'kmeans_2_clusters',
+        groupCount: 2,
+      },
+      {
+        id: 'analysis:kmeans-3',
+        label: 'kmeans 3',
+        groupingName: 'kmeans_3_clusters',
+        groupCount: 3,
+      },
+    ])
+    // Listed by their heads: nothing read yet.
+    expect(requested).not.toContain(`GET ${kmeans(3)}`)
+
+    const read = await dataset.annotations({ groupId: 'analysis:kmeans-3' })
+    expect(read.map((annotation) => annotation.label)).toEqual([
+      'kmeans 3: 1',
+      'kmeans 3: 2',
+      'kmeans 3: 3',
+    ])
+    expect(read[0]?.cellIds).toContain(SPOTS[0]?.barcode)
+    await dataset.annotations({ groupId: 'analysis:kmeans-3' })
+    expect(requested.filter((request) => request === `GET ${kmeans(3)}`)).toHaveLength(1)
+
+    // All leaves them out, as it would read every one.
+    expect(
+      (await dataset.annotations({ groupId: 'all' })).map(
+        (annotation) => annotation.label,
+      ),
+    ).toEqual(['graphclust: 1', 'graphclust: 2', 'graphclust: 3'])
+    await expect(dataset.annotations({ groupId: 'analysis:kmeans-9' })).rejects.toThrow(
+      'This Visium run has no k-means 9 clusters.',
+    )
+  })
+
   it('reads the Space Ranger 1.x headerless positions list without images or analysis', async () => {
     const matrix = await createSpaceRangerMatrix()
     const dataset = createVisiumDataset({

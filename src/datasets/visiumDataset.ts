@@ -16,7 +16,24 @@ import { fetcherWithSignal } from '../utils/abort'
 import type { FeatureBarcodeMexReader, FeatureBarcodeMexUrls } from './featureBarcodeMex'
 import { readFeatureBarcodeMexInWorker } from './featureBarcodeMexWorker'
 import type { AnnDataMemoryColumn, AnnDataMemoryTable } from './annDataMemory'
-import { AnnDataH5adDataset, type H5adLoadProgressReporter } from './h5adDataset'
+import {
+  AnnDataH5adDataset,
+  type AnnDataH5adDatasetOptions,
+  type H5adLoadProgressReporter,
+} from './h5adDataset'
+import type {
+  Annotation,
+  AnnotationGroupOption,
+  LoadDatasetAnnotationsOptions,
+} from '../data/annotation'
+import type { SpatialElementId } from './spatialDataset'
+import {
+  parseVisiumKMeansGroupId,
+  probeVisiumKMeansClusterings,
+  readVisiumKMeansAnnotations,
+  visiumKMeansGroups,
+  type VisiumKMeansClustering,
+} from './visiumKMeans'
 import {
   parseVisiumClustersCsv,
   parseVisiumTissuePositions,
@@ -74,22 +91,95 @@ export function createVisiumDataset(options: VisiumDatasetOptions): AnnDataH5adD
       ...(onProgress === undefined ? {} : { onProgress }),
     })
 
-  return new AnnDataH5adDataset({
-    url: options.baseUrl,
-    fetcher,
-    ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
-    memorySource: {
-      label: 'Visium Space Ranger output',
-      load: (onProgress, signal) =>
-        readSpaceRangerVisium(
-          options.files,
-          signal === undefined ? fetcher : fetcherWithSignal(fetcher, signal),
-          onProgress,
-          readMexMatrix,
-        ),
+  return new SpaceRangerVisiumDataset(
+    {
+      url: options.baseUrl,
+      fetcher,
+      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+      memorySource: {
+        label: 'Visium Space Ranger output',
+        load: (onProgress, signal) =>
+          readSpaceRangerVisium(
+            options.files,
+            signal === undefined ? fetcher : fetcherWithSignal(fetcher, signal),
+            onProgress,
+            readMexMatrix,
+          ),
+      },
+      visiumImageUrls: options.files.images,
     },
-    visiumImageUrls: options.files.images,
-  })
+    options.files.analysis.clusters ?? [],
+  )
+}
+
+// The table built from the run's files, with its k-means clusterings as
+// sets read when chosen (plan 14). "All" leaves them out, as it would read
+// every one.
+class SpaceRangerVisiumDataset extends AnnDataH5adDataset {
+  private readonly fetchKMeans: typeof fetch
+  private kmeansList: Promise<readonly VisiumKMeansClustering[]> | null = null
+  private readonly kmeansReads = new Map<
+    number,
+    Promise<readonly Annotation<SpatialElementId>[]>
+  >()
+
+  constructor(
+    options: AnnDataH5adDatasetOptions,
+    private readonly graphclustCandidates: readonly string[],
+  ) {
+    super(options)
+    this.fetchKMeans = options.fetcher ?? datasetFetch
+  }
+
+  override async annotationGroups(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<readonly AnnotationGroupOption[]> {
+    const [own, kmeans] = await Promise.all([
+      super.annotationGroups(options),
+      this.kmeansClusterings(),
+    ])
+
+    return [...own, ...visiumKMeansGroups(kmeans)]
+  }
+
+  override async annotations(
+    options: LoadDatasetAnnotationsOptions = {},
+  ): Promise<readonly Annotation<SpatialElementId>[]> {
+    const k = parseVisiumKMeansGroupId(options.groupId)
+
+    if (k === null) {
+      return super.annotations(options)
+    }
+
+    const clustering = (await this.kmeansClusterings()).find(
+      (candidate) => candidate.k === k,
+    )
+
+    if (clustering === undefined) {
+      throw new Error(`This Visium run has no k-means ${k.toString()} clusters.`)
+    }
+
+    let read = this.kmeansReads.get(k)
+
+    if (read === undefined) {
+      read = readVisiumKMeansAnnotations(clustering, this.fetchKMeans)
+      this.kmeansReads.set(k, read)
+      // A read that failed is tried again when the set is chosen again.
+      read.catch(() => {
+        if (this.kmeansReads.get(k) === read) this.kmeansReads.delete(k)
+      })
+    }
+
+    return read
+  }
+
+  private kmeansClusterings(): Promise<readonly VisiumKMeansClustering[]> {
+    this.kmeansList ??= probeVisiumKMeansClusterings(
+      this.graphclustCandidates,
+      this.fetchKMeans,
+    )
+    return this.kmeansList
+  }
 }
 
 export interface FeatureBarcodeMatrix {
