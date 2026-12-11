@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { grantS3Access, resetS3Access } from '../data/s3Access'
 import { createZarrFolderLister } from './zarrFolderLister'
+import { forgetS3Sources, resolveS3Address } from '../utils/s3Address'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -762,6 +763,45 @@ describe('a private bucket’s folder listings', () => {
       expect(`${sent.origin}${sent.pathname}`).toBe(listing)
       expect(sent.searchParams.get('prefix')).toBe('run/s.zarr/')
       expect(sent.searchParams.has('X-Amz-Signature')).toBe(true)
+    },
+  )
+})
+
+describe('a public bucket opened by an S3 address', () => {
+  afterEach(() => {
+    forgetS3Sources()
+  })
+
+  // Asked first at the host, a path-style endpoint that answers its own
+  // ListBuckets or another bucket's listing would be taken for this one.
+  it.each([
+    [
+      'path-style',
+      's3://lab/run/s.zarr/',
+      { endpoint: 'https://s3.example.test' },
+      'https://s3.example.test/lab',
+    ],
+    [
+      'virtual-hosted',
+      's3://lab/run/s.zarr/',
+      { endpoint: 'https://s3.example.test', style: 'virtual' as const },
+      'https://lab.s3.example.test/',
+    ],
+  ])(
+    'lists a %s bucket at the root its settings build, from a folder within the store',
+    async (_style, address, settings, listing) => {
+      const store = resolveS3Address(address, settings).url
+      const { fetcher, requests } = fakeFetch(() =>
+        xml(s3Page({ folders: ['run/s.zarr/tables/table/obs/'] })),
+      )
+
+      const lister = createZarrFolderLister(`${store}tables/table`, fetcher)
+
+      await expect(lister.list('')).resolves.toEqual({ folders: ['obs'], files: [] })
+      expect(requests).toHaveLength(1)
+      const sent = new URL(requests[0] ?? '')
+      expect(`${sent.origin}${sent.pathname}`).toBe(listing)
+      expect(sent.searchParams.get('prefix')).toBe('run/s.zarr/tables/table/')
     },
   )
 })

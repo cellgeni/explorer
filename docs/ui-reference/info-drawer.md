@@ -170,7 +170,10 @@ Closing it during a read stops the read. `readZarrStructure`
   ListObjectsV2, also at a bucket's root, or index pages,
   `createZarrFolderLister`), or else from its attributes; an S3 listing that
   leaves out the node's own metadata file is not used; groups whose children may
-  be missing are `not listed`
+  be missing are `not listed`. A store opened by an `s3://` address, or in a
+  bucket with credentials, is listed at its bucket's root as the `S3 endpoint`
+  settings build it; another is tried at the origin (a virtual-hosted bucket),
+  then at the first path segment (a path-style one)
 
 A consolidated store lists Zarr nodes only, so over HTTP the files beside
 them are read as folders are asked for (`listStoreFolder` and

@@ -369,6 +369,35 @@ export function unversionedS3Url(url: string): string {
   return `${remember(withKeyText(source, source.keyText)).url}${fragment}`
 }
 
+// The HTTPS address of the bucket that an address built here, or one in a
+// folder built here, lies in, ending in '/': where the bucket's listing is
+// asked for, in the addressing its settings give. Undefined for an address
+// not under one built from an S3 address.
+export function s3BucketRootOf(url: string): string | undefined {
+  const address = splitViewerFragment(url).address.replace(/\?.*$/, '')
+  let candidate = address
+
+  for (;;) {
+    const source = s3SourceOf(candidate)
+
+    if (source !== undefined) {
+      const root = s3HttpsUrl(
+        { bucket: source.bucket, keyText: '', key: '' },
+        source.settings,
+      )
+      return `${address.replace(/\/+$/, '')}/`.startsWith(root) ? root : undefined
+    }
+
+    const parent = candidate.replace(/\/+$/, '').replace(/\/[^/]*$/, '')
+
+    if (parent === candidate || !/^[a-z][a-z\d+.-]*:\/\/[^/]+\//i.test(`${parent}/`)) {
+      return undefined
+    }
+
+    candidate = parent
+  }
+}
+
 // The address to show and to write for one read here: its S3 address when it
 // was built from one.
 export function displayAddress(url: string): string {

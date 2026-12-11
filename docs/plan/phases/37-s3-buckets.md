@@ -246,12 +246,15 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 - [ ] A manifest or collection cannot give its own endpoint settings: its
       absolute S3 entries take those of the S3 address it was opened by, or the
       link's.
-- [ ] A public bucket's folder listing still guesses virtual or path style
-      from the HTTPS address (`zarrFolderLister.ts`); a private one's uses its
-      known route.
 
 ## Closed Open Items
 
+- [x] A public bucket's folder listing guessed virtual or path style from
+      the HTTPS address (`zarrFolderLister.ts`), so a path-style endpoint
+      was first asked at its root. Since 2026-12-11 a store under an address
+      built from an S3 address is listed at its bucket's root as its
+      settings build it (`s3BucketRootOf`), as a private bucket's is at its
+      grant's; an HTTPS address is still tried both ways.
 - [x] `versionId` could not be given, as `?` was refused in an S3 address.
       Since 2026-12-11 `s3://bucket/key?versionId=<id>` reads that version
       of an object, from the address form, a link, a manifest or a

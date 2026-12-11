@@ -2,6 +2,7 @@ import { datasetFetch } from '../data/datasetFetch'
 import { readFolderListing } from '../data/folderListing'
 import { requestS3Listing, type ListedFile } from '../data/s3Listing'
 import { s3AccessFor } from '../data/s3Access'
+import { s3BucketRootOf } from '../utils/s3Address'
 import { urlSafeStoreKey } from './zarrStores'
 
 // Zarr has no listing of its own, and plain HTTP has none either, so stores
@@ -28,9 +29,11 @@ export interface ZarrFolderLister {
 
 const MAX_S3_LISTING_PAGES = 20
 
-// The kind of listing is settled on first use: S3 ListObjectsV2 at a
-// virtual-hosted bucket (the host is the bucket), then at a path-style one
-// (the first path segment is), then an index page.
+// The kind of listing is settled on first use: S3 ListObjectsV2, then an
+// index page. A bucket is listed at its root: a private bucket's grant and a
+// store opened by an S3 address know it; for another address it is tried at
+// a virtual-hosted bucket (the host is the bucket), then at a path-style one
+// (the first path segment is).
 export function createZarrFolderLister(
   rootUrl: string,
   fetcher: typeof fetch | undefined,
@@ -40,19 +43,19 @@ export function createZarrFolderLister(
   const rootKey = decodePath(rootPath.replace(/^\/+/, ''))
   const [bucket = '', ...bucketKey] = rootKey.split('/')
   const fetchFn = fetcher ?? datasetFetch
-  const privateBucket = s3AccessFor(rootUrl)?.grant
-  // A private bucket's listing is its own route (s3Access.ts), whose
-  // addressing is known; another bucket's is guessed.
+  // A private bucket's listing is its own route (s3Access.ts); a public
+  // bucket's is at the root its S3 address's settings build.
+  const bucketRoot = s3AccessFor(rootUrl)?.grant.root ?? s3BucketRootOf(rootUrl)
   const s3Endpoints: readonly S3Endpoint[] =
-    privateBucket !== undefined
+    bucketRoot !== undefined
       ? [
           {
             url:
-              new URL(privateBucket.root).pathname === '/'
-                ? privateBucket.root
-                : privateBucket.root.slice(0, -1),
+              new URL(bucketRoot).pathname === '/' ? bucketRoot : bucketRoot.slice(0, -1),
             prefix: decodePath(
-              rootUrl.slice(privateBucket.root.length).replace(/\/+$/, ''),
+              `${rootUrl.replace(/\/+$/, '')}/`
+                .slice(bucketRoot.length)
+                .replace(/\/+$/, ''),
             ),
           },
         ]

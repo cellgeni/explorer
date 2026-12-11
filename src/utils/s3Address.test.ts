@@ -13,6 +13,7 @@ import {
   resolveS3Address,
   resolveS3Path,
   s3AddressProblem,
+  s3BucketRootOf,
   s3HttpsUrl,
   s3ParentOf,
   s3SourceOf,
@@ -324,6 +325,23 @@ describe('s3ParentOf', () => {
     expect(parent.address).toBe('s3://bucket/run')
     expect(parent.url).toBe('https://bucket.cog.sanger.ac.uk/run')
     expect(s3ParentOf(resolveS3Address('s3://bucket/x')).address).toBe('s3://bucket/')
+  })
+})
+
+describe('s3BucketRootOf', () => {
+  it('gives the bucket root of an address in a folder built from an S3 address', () => {
+    const store = resolveS3Address('s3://lab/run/s.zarr/', {
+      endpoint: 'https://s3.example.test/base',
+    }).url
+
+    expect(s3BucketRootOf(`${store}tables/table`)).toBe(
+      'https://s3.example.test/base/lab/',
+    )
+    expect(s3BucketRootOf(store)).toBe('https://s3.example.test/base/lab/')
+    expect(
+      s3BucketRootOf('https://s3.example.test/base/other/run/s.zarr'),
+    ).toBeUndefined()
+    expect(s3BucketRootOf('https://lab.s3.us-east-1.amazonaws.com/run/')).toBeUndefined()
   })
 })
 
