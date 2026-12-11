@@ -27,6 +27,12 @@ import { ReleasingDeck } from './releasingDeck'
 import { OverviewCellHoverTooltip, TranscriptHoverTooltip } from './viewerHoverTooltips'
 import { volumePick, type VolumeOverlay, type VolumePick } from './volumeOverlayPicking'
 import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
+import {
+  orbitCameraLink,
+  orbitCameraOf,
+  orbitViewStateOf,
+  type OrbitCamera,
+} from './orbitCamera'
 import { Button, FitIcon, IconButton, Segmented, Select, Slider } from './ui'
 import { useEscapeHiddenTip } from './ui/useEscapeHidesTip'
 import {
@@ -76,6 +82,11 @@ export interface VolumeViewerProps {
   readonly overlay?: VolumeOverlay | null
   // Takes screenshots of the views (plan 27): the 3D view connects its own.
   readonly screenshot?: ScreenshotRunner | null
+  // The camera it opens with, null for the fitted view, and where it tells
+  // of the camera once the view rests: null again after Fit (imageCamera=,
+  // plan 9).
+  readonly initialCamera?: OrbitCamera | null
+  readonly onCameraChange?: (camera: OrbitCamera | null) => void
   readonly onClose: () => void
 }
 
@@ -95,6 +106,8 @@ const DEFAULT_SIZE = { width: 800, height: 600 }
 // its props are unchanged, and a redraw marches rays through the volume. Skip
 // those renders, so a hover tooltip does not redraw it on each pointer move.
 const MemoDeckGL = memo(DeckGL) as typeof DeckGL
+// The camera is told once it has rested this long, as the stack's is.
+const CAMERA_REPORT_DELAY_MS = 180
 // A cell or transcript is a few pixels across: pick what is near the pointer.
 const PICKING_RADIUS_PIXELS = 6
 const DETAIL_HINTS = ['Click a cell or transcript for its details']
@@ -129,6 +142,8 @@ export function VolumeViewer({
   layers: layerVolumes = NO_LAYERS,
   overlay = null,
   screenshot = null,
+  initialCamera = null,
+  onCameraChange,
   onClose,
 }: VolumeViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -139,7 +154,32 @@ export function VolumeViewer({
   const [renderMode, setRenderMode] = useState<VolumeRenderMode>('mip')
   const [depthScaleLog2, setDepthScaleLog2] = useState(0)
   const [densityPercent, setDensityPercent] = useState(50)
-  const [viewState, setViewState] = useState<OrbitViewState | null>(null)
+  const [viewState, setViewState] = useState<OrbitViewState | null>(() =>
+    initialCamera === null ? null : orbitViewStateOf(initialCamera),
+  )
+  // The camera the link keeps, once the view rests and only when it changes.
+  const camera = useMemo(
+    () => (viewState === null ? null : orbitCameraOf(viewState)),
+    [viewState],
+  )
+  const reportedCameraRef = useRef(
+    initialCamera === null ? null : orbitCameraLink(initialCamera),
+  )
+  useEffect(() => {
+    if (onCameraChange === undefined) return
+
+    const key = camera === null ? null : orbitCameraLink(camera)
+    if (key === reportedCameraRef.current) return
+
+    const timer = setTimeout(() => {
+      reportedCameraRef.current = key
+      onCameraChange(camera)
+    }, CAMERA_REPORT_DELAY_MS)
+
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [camera, onCameraChange])
   // The canvas host is the Tab stop and hands keys to deck.gl's root, which
   // leaves the tab order (orbitKeyboard.ts).
   const canvasHostRef = useRef<HTMLDivElement>(null)

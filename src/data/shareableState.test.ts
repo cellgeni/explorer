@@ -632,6 +632,20 @@ describe('shareableState', () => {
     expect(parseShareableState(hash)).toEqual({ linkVersion: 2, imageView: '3d' })
   })
 
+  it('round-trips the camera of the 3D view of a z-stack image (plan 9)', () => {
+    const hash = formatShareableState({
+      imageView: '3d',
+      imageCamera: '1.5,-2,0,-3.25,30,-45',
+    })
+
+    expect(hash).toContain('imageCamera=1.5%2C-2%2C0%2C-3.25%2C30%2C-45')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      imageView: '3d',
+      imageCamera: '1.5,-2,0,-3.25,30,-45',
+    })
+  })
+
   it('round-trips the plane stride of the 3D view, a whole number from 1', () => {
     const hash = formatShareableState({ imageView: '3d', imagePlaneStride: 16 })
 

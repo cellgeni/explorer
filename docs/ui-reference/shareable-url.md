@@ -241,6 +241,10 @@ anchor, reloads nothing: the address the page wrote is put back.
   view (tile, angle, illumination) of a BigDataViewer dataset image
 - `imageView`: `3d` while the [3D view](canvas.md#3d-view) is open; `2d` only to
   undo a manifest's `3d`
+- `imageCamera`: The 3D view's camera once it is moved: target x, y and z, zoom,
+  rotation about x and orbit, as `sectionCamera` writes them. Written only
+  with `imageView=3d`; `Fit` (Home) leaves it out again. Kept for the dataset
+  across 2D and 3D; another dataset opens fitted
 - `planeStride`: The 3D view's `Planes` for the dataset image's stack: `4`
   reads every 4th plane. Left out at every plane; a stride the stack is too
   shallow for reads every plane

@@ -186,6 +186,7 @@ import {
   type DatasetLoadProgress,
   type DebugLogAppendOptions,
 } from './appRuntimeModel'
+import { orbitCameraFromLink, type OrbitCamera } from '../../components/orbitCamera'
 import { parseObservationColorMode, sharedObservationColorMode } from './appShellModel'
 import {
   IDLE_BOUNDARY_LOAD_STATE,
@@ -312,6 +313,12 @@ type Setter<T> = Dispatch<SetStateAction<T>>
 export interface DatasetPlaneStride {
   readonly datasetUrl: string | null
   readonly stride: number
+}
+
+// The image's 3D view's camera, for the dataset it was moved on (plan 9).
+export interface DatasetVolumeCamera {
+  readonly datasetUrl: string | null
+  readonly camera: OrbitCamera
 }
 
 interface MutableRef<T> {
@@ -529,6 +536,7 @@ interface UseDatasetLifecycleSetters {
   readonly setVolumeViewDatasetUrl?: Setter<string | null>
   // The plane stride its 3D view reads the stack at (`Planes`).
   readonly setVolumePlaneStride?: Setter<DatasetPlaneStride | null>
+  readonly setVolumeCamera?: Setter<DatasetVolumeCamera | null>
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.
   readonly setCellViewDatasetUrl?: Setter<string | null>
@@ -763,6 +771,7 @@ export function useDatasetLifecycle({
     setCellPointScale,
     setVolumeViewDatasetUrl,
     setVolumePlaneStride,
+    setVolumeCamera,
     setCellViewDatasetUrl,
     setRegionViewDatasetUrl,
     setImageLayerOpacity,
@@ -1676,6 +1685,18 @@ export function useDatasetLifecycle({
             setVolumeViewDatasetUrl?.(restoredImageView === '3d' ? requestedUrl : null)
           })
         }
+
+        // The camera the link's 3D view was left at; one that cannot be
+        // read opens the fitted view.
+        const restoredCamera = orbitCameraFromLink(restoreState.imageCamera)
+
+        whenCommitted(() => {
+          setVolumeCamera?.(
+            restoredCamera === null
+              ? null
+              : { datasetUrl: requestedUrl, camera: restoredCamera },
+          )
+        })
 
         // A stride the stack is too shallow for reads every plane
         // (planMorphologyVolumes).

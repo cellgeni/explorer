@@ -216,6 +216,9 @@ export interface ShareableState {
   readonly morphologyPosition?: number
   // `3d` when an OME-Zarr z-stack is shown in the 3D view: `imageView=`.
   readonly imageView?: string
+  // That view's camera (`imageCamera=`: target x, y, z, zoom, rotation about
+  // x, orbit), while it is shown and moved from its fitted view (plan 9).
+  readonly imageCamera?: string
   // The 3D view reads every so many planes of the stack (`Planes`):
   // `planeStride=`, 1 (every plane) by default.
   readonly imagePlaneStride?: number
@@ -371,6 +374,7 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
   const imageView = readString(params, 'imageView')
+  const imageCamera = readString(params, 'imageCamera')
   const imagePlaneStride = parsePositiveInteger(params.get('planeStride'))
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
@@ -711,6 +715,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (imageView !== undefined) {
     state.imageView = imageView
+  }
+
+  if (imageCamera !== undefined) {
+    state.imageCamera = imageCamera
   }
 
   if (imagePlaneStride !== undefined) {
@@ -1151,6 +1159,7 @@ export function formatShareableState(state: ShareableState): string {
   }
 
   setOptionalString(params, 'imageView', state.imageView)
+  setOptionalString(params, 'imageCamera', state.imageCamera)
 
   if (
     state.imagePlaneStride !== undefined &&

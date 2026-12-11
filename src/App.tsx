@@ -315,6 +315,7 @@ import {
   useDatasetLifecycle,
   type DatasetOpeningState,
   type DatasetPlaneStride,
+  type DatasetVolumeCamera,
   type StartDatasetLoad,
 } from './features/app-shell/useDatasetLifecycle'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
@@ -379,6 +380,7 @@ import {
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
 import { morphologyTimePointDescription } from './features/morphology/morphologyTimePoint'
 import { plotFileName } from './features/plots/plotExport'
+import { orbitCameraLink, type OrbitCamera } from './components/orbitCamera'
 import { useChannelSets } from './features/morphology/useChannelSets'
 import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
@@ -3384,6 +3386,19 @@ export function App({ dependencies }: AppProps = {}) {
     },
     [loadedDatasetUrl],
   )
+  // The 3D view's camera, kept for the dataset it was moved on across 2D
+  // and 3D, and in the link while the view is shown (imageCamera=, plan 9).
+  const [volumeCamera, setVolumeCamera] = useState<DatasetVolumeCamera | null>(null)
+  const shownVolumeCamera =
+    volumeCamera !== null && volumeCamera.datasetUrl === loadedDatasetUrl
+      ? volumeCamera.camera
+      : null
+  const changeVolumeCamera = useCallback(
+    (camera: OrbitCamera | null) => {
+      setVolumeCamera(camera === null ? null : { datasetUrl: loadedDatasetUrl, camera })
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset image's plane, and the plane the canvas shows while the next
   // one loads (plan 28-D6).
   const morphologyFrame = useMemo(
@@ -5030,6 +5045,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCellPointScale,
       setVolumeViewDatasetUrl,
       setVolumePlaneStride,
+      setVolumeCamera,
       setCellViewDatasetUrl,
       setRegionViewDatasetUrl,
       setImageLayerOpacity,
@@ -5691,6 +5707,15 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
       imageView: shareableImageView,
+      // While the 3D view is shown; while the image opens, the link's.
+      imageCamera:
+        shareableImageView !== '3d'
+          ? undefined
+          : volumeViewShown
+            ? shownVolumeCamera === null
+              ? undefined
+              : orbitCameraLink(shownVolumeCamera)
+            : initialShareableState.imageCamera,
       imagePlaneStride: shareableImagePlaneStride,
       cellView: shareableCellView,
       roiView: shareableRoiView,
@@ -7538,6 +7563,8 @@ export function App({ dependencies }: AppProps = {}) {
               overlay={volumeOverlay}
               planeStride={shownVolumePlaneStride}
               onPlaneStrideChange={changeVolumePlaneStride}
+              camera={shownVolumeCamera}
+              onCameraChange={changeVolumeCamera}
               screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)

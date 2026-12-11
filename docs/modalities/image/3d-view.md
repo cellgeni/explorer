@@ -176,7 +176,8 @@ custom image layers (2026-11-30).
   - **Hover and click.** A cell or transcript shows the 2D view's tooltip, and
     a click opens the same Cell card or pins the transcript, as in 2D.
 - **Link and manifest.** The share link carries `imageView=3d` while the 3D
-  view is open, and a dataset manifest's `"imageView": "3d"` default opens it
+  view is open, and its camera once moved (`imageCamera=`, the target, zoom
+  and rotations), which the view opens at again; a dataset manifest's `"imageView": "3d"` default opens it
   (`imageView=2d` in a link undoes that). Either applies once the image is
   read; an image that is not an OME-Zarr or OME-TIFF z-stack opens in 2D.
   Custom layers are in the link as always.
@@ -190,7 +191,7 @@ custom image layers (2026-11-30).
   pixel size and origin in x and y only: stacks are aligned at z = 0, since
   neither format gives the viewer an offset. It keeps to the 3D texture size
   the GPU reports (2,048 voxels a side until it does; WebGL2 only promises
-  256). The link keeps only whether the 3D view is open, not its camera,
+  256). The link keeps whether the 3D view is open and its camera, not its
   rendering, depth or opacity. Opening each plane of an OME-TIFF stack reads
   all of its pyramid's tile offsets, level 0's too (12 to 16 bytes a tile),
   though only one level is drawn, so a stack of many planes takes a few

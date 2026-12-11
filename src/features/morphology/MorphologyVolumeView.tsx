@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { VolumeViewer } from '../../components/VolumeViewer'
+import type { OrbitCamera } from '../../components/orbitCamera'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
 import type { CustomMorphologyLayer } from './customMorphologyLayers'
@@ -29,6 +30,8 @@ export function MorphologyVolumeView({
   overlay,
   planeStride = 1,
   onPlaneStrideChange,
+  camera = null,
+  onCameraChange,
   screenshot = null,
   onClose,
 }: {
@@ -40,6 +43,9 @@ export function MorphologyVolumeView({
   readonly overlay: VolumeOverlaySources
   readonly planeStride?: number
   readonly onPlaneStrideChange?: (stride: number) => void
+  // The camera it opens with, and where it tells of a new one (imageCamera=).
+  readonly camera?: OrbitCamera | null
+  readonly onCameraChange?: (camera: OrbitCamera | null) => void
   // Takes screenshots of the views (plan 27).
   readonly screenshot?: ScreenshotRunner | null
   readonly onClose: () => void
@@ -86,6 +92,8 @@ export function MorphologyVolumeView({
       sharesBudget={volume.sharesBudget}
       layers={viewerLayers}
       overlay={volumeOverlay}
+      initialCamera={camera}
+      {...(onCameraChange === undefined ? {} : { onCameraChange })}
       screenshot={screenshot}
       onClose={onClose}
     />

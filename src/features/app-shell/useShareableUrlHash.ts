@@ -140,6 +140,8 @@ interface ShareableLayerHashOptions {
   readonly morphologyTimePoint: number | undefined
   readonly morphologyPosition: number | undefined
   readonly imageView: string | undefined
+  // The image's 3D view's camera (imageCamera=), while it is shown.
+  readonly imageCamera?: string | undefined
   // `Planes` in the image's 3D view (planeStride=), while it can be shown in 3D.
   readonly imagePlaneStride?: number | undefined
   readonly cellView: string | undefined
@@ -361,6 +363,7 @@ export function useShareableUrlHash({
     morphologyTimePoint,
     morphologyPosition,
     imageView,
+    imageCamera,
     imagePlaneStride,
     cellView,
     roiView,
@@ -584,6 +587,7 @@ export function useShareableUrlHash({
           ...(morphologyTimePoint === undefined ? {} : { morphologyTimePoint }),
           ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
           ...(imageView === undefined ? {} : { imageView }),
+          ...(imageCamera === undefined ? {} : { imageCamera }),
           ...(imagePlaneStride === undefined ? {} : { imagePlaneStride }),
           ...(cellView === undefined ? {} : { cellView }),
           ...(roiView === undefined ? {} : { roiView }),
@@ -711,6 +715,7 @@ export function useShareableUrlHash({
     morphologyTimePoint,
     morphologyPosition,
     imageView,
+    imageCamera,
     imagePlaneStride,
     cellView,
     roiView,
