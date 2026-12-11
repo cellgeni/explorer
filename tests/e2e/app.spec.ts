@@ -1935,8 +1935,13 @@ test('moves, resizes and redraws a selection in place @cross-browser', async ({
   expect(linkValue(page, 'view')).toBe(view)
 
   const redraw = card.getByRole('button', { name: 'Redraw' })
+  const background = () =>
+    redraw.evaluate((button) => getComputedStyle(button).backgroundColor)
+  const unpressed = await background()
   await redraw.click()
   await expect(redraw).toHaveAttribute('aria-pressed', 'true')
+  // Pressed looks pressed, not only to a screen reader (a11y-ui review F11).
+  expect(await background()).not.toBe(unpressed)
   await expect(boxTool).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Drag a box to redraw ROI 1. Esc cancels.')).toBeVisible()
   await drag(at(0.45, 0.6), at(0.55, 0.75))

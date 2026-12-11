@@ -62,7 +62,8 @@ selection, and, for cells, `Save Selection`, which adds the selection as an anno
 and colours by annotations; a selection cut at 50,000 cells is saved as "{name}
 (first 50,000 cells)". `Redraw` (after the exports) turns on Box or Lasso
 selection, as the selection was drawn, and the next shape replaces its outline,
-keeping its name and colour; it stays pressed until then, and pressing it again,
+keeping its name and colour; it stays pressed until then, tinted in the accent
+as a pressed toggle button is, and pressing it again,
 Pan or Esc stops it. `Delete` removes the selection, with
 [Undo](canvas.md#undo); closing the card keeps it in the list. The card's
 selection can also be moved and resized on the canvas

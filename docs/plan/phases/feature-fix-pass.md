@@ -164,7 +164,6 @@ moved here:
   - Cell Query matches have no rings in the 3D views (F10, ISS-144);
   - no glossary in the Help popover (F10, ISS-149);
   - the 2D Legend stays behind a 3D view (F10, ISS-172);
-  - Redraw has no visible pressed style (F11);
   - `cell_area` names no unit, and the export Background and PNG size are
     not remembered (F12);
   - the collection description is in Dataset info only; no manifest field
@@ -182,7 +181,8 @@ moved here:
       shapes export is `{dataset}-geometric-annotations.geojson`; Escape hides
       the 3D views' hover tooltips until the pointer reaches another item
       (all F12); Cell Query's "Add column" list keeps focus once every column
-      is shown, reading `All columns shown` (ISS-183).
+      is shown, reading `All columns shown` (ISS-183); a pressed toggle
+      button (Redraw, Pick Point) is tinted in the accent (F11).
 - [ ] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
       part in this review (D7, D8).
