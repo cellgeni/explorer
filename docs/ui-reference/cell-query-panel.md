@@ -103,7 +103,8 @@ with cells or spots but Visium HD, whose bins are not listed one by one.
 - `Add column` and `Add Column`: pick a column in the list, then `Add Column`
   shows it in the table. Moving through the list with the keyboard only picks
   (WCAG 3.2.2); after `Add Column` the list goes back to `Add column…` and takes
-  focus. Columns added this way have a `Remove the … column` button in their
+  focus, and once every column is shown it reads `All columns shown` and keeps
+  focus rather than turning off. Columns added this way have a `Remove the … column` button in their
   header; a condition's column stays while the condition does
 - `Picture`: `No pictures`, or a picture of each cell 20, 40 or 80 µm across. 40
   µm when the dataset has an image (80 µm for Visium spots, 55 µm across), no

@@ -312,6 +312,35 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     })
   })
 
+  it('keeps focus on the column list after the last column is added (ISS-183)', async () => {
+    render(<Harness />)
+    await waitFor(() => {
+      expect(rowTexts()).toHaveLength(4)
+    })
+    const addColumn = screen.getByRole('combobox', { name: 'Add column' })
+    const addable = () =>
+      within(addColumn)
+        .getAllByRole('option')
+        .filter(
+          (option) =>
+            option.getAttribute('value') !== '' && !option.hasAttribute('disabled'),
+        )
+
+    while (addable().length > 0) {
+      fireEvent.change(addColumn, {
+        target: { value: addable()[0]?.getAttribute('value') },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Add Column' }))
+    }
+
+    expect(addColumn).toHaveFocus()
+    expect(addColumn).toBeEnabled()
+    expect(
+      within(addColumn).getByRole('option', { name: 'All columns shown' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add Column' })).toBeDisabled()
+  })
+
   it('sorts by a column, adds and removes columns, and selects a row', async () => {
     const onSelectCell = vi.fn()
     render(<Harness overrides={{ onSelectCell }} />)

@@ -130,10 +130,9 @@ moved here:
     middle and then clipped by `max-height: 16ch` (ISS-125);
   - on selection boxes under about 48 x 36 px, the move grip lies partly
     under the corner buttons (ISS-182);
-  - Cell Query's "Add column" select disables itself after the last column
-    and focus falls to the page (ISS-183); in WebKit, typing a column at
-    the list position of the one just added fires no change event, so
-    `Add Column` stays off (ISS-184, low confidence);
+  - in WebKit, typing a column in Cell Query's "Add column" list at the
+    position of the one just added fires no change event, so `Add Column`
+    stays off (ISS-184, low confidence);
   - a mistyped folder on a host that answers 404 says none of the expected
     files were found, and an unreachable host is told to check CORS
     (ISS-136);
@@ -182,7 +181,8 @@ moved here:
       `coordinate_unit` only where the dataset's lengths are micrometres; the
       shapes export is `{dataset}-geometric-annotations.geojson`; Escape hides
       the 3D views' hover tooltips until the pointer reaches another item
-      (all F12).
+      (all F12); Cell Query's "Add column" list keeps focus once every column
+      is shown, reading `All columns shown` (ISS-183).
 - [ ] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
       part in this review (D7, D8).

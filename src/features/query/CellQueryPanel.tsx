@@ -121,13 +121,15 @@ function CellQueryAddColumn({ query }: { readonly query: CellQueryModel }) {
         hideLabel
         className="cell-query-add-column-list"
         value={pickedId}
+        // Not disabled once every column is shown, so the focus Add Column
+        // gives back stays on it rather than falling to the page (a11y-ui
+        // review ISS-183).
         options={columnSelectOptions(
           query.table.addColumnOptions,
-          'Add column…',
+          query.table.addColumnOptions.length === 0 ? 'All columns shown' : 'Add column…',
           query.imageNote,
           query.geneNote,
         )}
-        disabled={query.table.addColumnOptions.length === 0}
         onChange={(columnId) => {
           setPicked(NOTE_OPTIONS.has(columnId) ? '' : columnId)
         }}
