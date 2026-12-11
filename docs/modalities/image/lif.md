@@ -6,7 +6,8 @@ Leica LAS X and LAS AF write LIF, a project of many images (a confocal's
 series, snapshots, tile scans and their merged copies). `openImagePyramid`
 sends `.lif` URLs, and Zenodo's `.lif/content` ones, to `openLifImage`
 (`src/lif/lifLoader.ts`; the container in `lifFormat.ts`, the XML in
-`lifMetadata.ts`, where samples are in `lifLayout.ts`). The layout follows
+`lifMetadata.ts`, where samples are in `lifLayout.ts`, tile scans' placing
+in `lifMosaic.ts`). The layout follows
 Christoph Gohlke's `liffile` and Bio-Formats' `LIFReader`:
 
 - **Container.** A run of blocks, each starting with the magic number `0x70`
@@ -48,13 +49,30 @@ then the image's block header. That is 3 or 4 requests. An image the viewer
 cannot read does not stop the others: the file opens on the first it can
 show, and lists the ones it leaves out, with why, in a notice.
 
-Each plane is one level, shown in 512-pixel tiles cut from bands of whole
-rows of about 8 MiB, as for [ND2](nd2.md). Each channel is its own loader
-(`#c=N`): a channel stored as planes of its own reads its own rows, and
-channels that share rows (interleaved in each pixel or row) read the whole
-rows from the plane's start, so one band serves every channel's tiles. Bands
-are kept in memory (256 MiB) and in the byte-range cache. The loader sets
+A plane is shown in 512-pixel tiles cut from bands of whole rows of about
+8 MiB, as for [ND2](nd2.md). Each channel is its own loader (`#c=N`): a
+channel stored as planes of its own reads its own rows, and channels that
+share rows (interleaved in each pixel or row) read the whole rows from the
+plane's start, so one band serves every channel's tiles. Bands are kept in
+memory (256 MiB) and in the byte-range cache. The loader sets
 `tilesFromSharedReads`.
+
+The file stores no reduced copies, so the loader makes them
+(`src/data/halvedLevels.ts`), as PNG and JPEG levels are made: each level
+halves the one above it, every pixel the rounded mean of the 2 × 2 block it
+covers (an odd last row or column standing for both), down to the first
+level that fits in one tile. A level's pixel is 2^level of the image's
+across, the last row and column cut to the image. A level is made a row of
+tiles at a time, whole across the level: the first reduced level's row from
+the 1,024 image rows under it, cut to the channel about 8 MiB at a time, two
+such reads ahead; a lower level's row from the two rows above it, asked for
+together. Rows are kept in memory (128 MiB for every open file), so a
+level's other tiles, and the levels below it, are made from rows already
+made; two rows of the first reduced level are made at a time, the rest
+waiting top to bottom. The view reads the level whose pixel is at most 1.5
+screen pixels across. A zoomed-out view, and the minimap and auto-contrast,
+which read the smallest level, still need every row of the plane, but draw
+a few tiles rather than every full-resolution one.
 
 - **Images.** The file's images are listed in `Image` in the Image section by
   their place in the project (`TileScan 1/Merged`), with their size, planes
@@ -75,13 +93,29 @@ are kept in memory (256 MiB) and in the byte-range cache. The loader sets
 - **Z planes, time points and tiles.** Planes of the loader (`atPlane`), as
   for ND2: a z-stack opens on its middle plane, with Z's `Length` over one
   fewer planes as the plane spacing; a time series has T's `Length` over one
-  fewer points as its step when T is in seconds. A tile scan's tiles are the
-  `p` axis, named `Tile`, shown one at a time and not stitched, with a
-  notice; LAS X's Mosaic Merge saves a stitched copy as another image. Other
-  dimensions (emission or excitation wavelengths of a lambda scan, rotations,
-  loops) are read at their first element, with a notice.
-- **URL selections.** `#image=`, `#c=`, `#z=`, `#t=`, and `#p=` (the tile) on
-  the image URL, each from 0.
+  fewer points as its step when T is in seconds. Other dimensions (emission
+  or excitation wavelengths of a lambda scan, rotations, loops) are read at
+  their first element, with a notice.
+- **Tile scans.** Stitched into one image, with a notice. The image's
+  `TileScanInfo` attachment gives each tile's stage position (`PosX`,
+  `PosY`, in metres) and whether the stage's axes run against the image's
+  (`FlipX`, `FlipY`) or are swapped (`SwapXY`). Each tile is placed at its
+  position over the pixel size, from the scan's corner, rounded to whole
+  pixels; with `FlipX` the tile furthest along the stage's x is at the
+  image's left. Where tiles overlap, a later tile is drawn over an earlier
+  one; the overlaps are not matched or blended, as LAS X's Mosaic Merge
+  does, which may save a stitched copy as another image of the file. A tile
+  of the stitched image is cut from the bands of each tile under it, and
+  its reduced levels from its stitched rows. `#p=N` opens one tile, with
+  `Tile` (the `p` axis) to step through them; a tile scan without a stage
+  position in metres for every tile, or without a pixel size, is shown one
+  tile at a time, with a notice. On Zenodo
+  [19055391](https://zenodo.org/records/19055391)'s two-tile scan
+  (`FlipX="1"`, 2,644 × 1,040 stitched), the flipped placement matched the
+  file's Mosaic Merge copy (a normalized cross-correlation of 0.66 over the
+  overlap, against 0.11 unflipped).
+- **URL selections.** `#image=`, `#c=`, `#z=`, `#t=`, and `#p=` (one tile of
+  a tile scan) on the image URL, each from 0.
 - **Pixel size.** X's `Length` (from the first pixel's centre to the last's,
   in metres) over one fewer pixels, as `liffile` and Bio-Formats take it; Y's
   when it differs. Without metres (`Pixel`, as 37 of the 1,283 images checked
@@ -149,23 +183,35 @@ requests and was cut short by Zenodo's `429` for the third channel. Zenodo's
 speed varied run to run: one 8 MiB range took 29 s alone, and six at once
 about 15 s each.
 
-A slide-sized single plane is one level with no reduced copies: Zenodo
-[14933318](https://zenodo.org/records/14933318)'s `Normal 4_1a.lif` (one
-25,371 × 35,053 RGB image, 2.67 GB) opens, but zoomed out it needs every
-row, and from Zenodo its first tiles, nearest the centre, took about 90 s.
-Convert such slides to pyramidal OME-TIFF or OME-Zarr.
+A slide-sized single plane has seven reduced levels made from its rows:
+Zenodo [14933318](https://zenodo.org/records/14933318)'s `Normal 4_1a.lif`
+(one 25,371 × 35,053 RGB image, 2.67 GB) is 199 × 274 pixels at its
+smallest. Zoomed out, the view draws a few tiles of a reduced level rather
+than 3,450 full-resolution ones, but they are made from every row, which
+from Zenodo, at under 1 MB/s a connection, takes many minutes. A synthetic
+16,000 × 12,000 RGB image (576 MB, five reduced levels) served locally with
+100 ms added to each request was shown whole when the last of 73 requests
+ended, 5.7 s after navigation, in headless Chromium (2026-12-11), every
+byte read once. Runs that made the two rows under a row one after the other
+read 677 and 727 MB, as rows made early were pushed out of memory before
+they were used. Convert such slides to pyramidal OME-TIFF or OME-Zarr to
+show them without reading every row.
 
 ## Source Files
 
 - `src/lif/lifLoader.ts`, `lifFormat.ts`, `lifMetadata.ts`, `lifLayout.ts`,
-  `lifUrl.ts`: LIF opening, blocks, the XML's images, where samples are,
-  bands, tiles and volume windows
+  `lifMosaic.ts`, `lifUrl.ts`: LIF opening, blocks, the XML's images, where
+  samples are, tile scans stitched, bands, tiles, reduced levels and volume
+  windows
+- `src/data/halvedLevels.ts`: the reduced levels' sizes and halving
 
 ## Known Limitations
 
-- LIF: tile scans are shown one tile at a time, not stitched; images whose
-  pixels are float, 32-bit or packed are left out; LOF, XLIF, XLEF and XLCF
-  files are not read. A plane has no reduced levels, so a zoomed-out view of
-  a large plane reads all of it, and the 3D view reads every plane whole.
+- LIF: a tile scan's overlaps are not matched or blended (a later tile is
+  drawn over an earlier one); images whose pixels are float, 32-bit or
+  packed are left out; LOF, XLIF, XLEF and XLCF files are not read. Reduced
+  levels are made from the rows, so a zoomed-out view of a large plane reads
+  all of it, rows of tiles made are kept in memory only, and the 3D view
+  reads every plane whole.
   Time points have their step but no time stamps (`TimeStampList` is not
   read).

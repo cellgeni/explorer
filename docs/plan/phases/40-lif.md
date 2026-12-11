@@ -5,7 +5,8 @@ seven candidate formats found LIF the only one with enough deposits to
 justify a reader (95 Zenodo deposits with 593 LIF files, 533 of them CC BY;
 Leica named in 376 BioImage Archive studies, against 469 for Zeiss and 323
 for Nikon). The user asked for LIF first, then NumPy files for imported
-segmentations. M1 built 2026-12-06.
+segmentations. M1 built 2026-12-06; M2 (tile scans stitched) and reduced
+levels built 2026-12-11.
 
 A survey of the smallest LIF file of each of the 95 deposits (1,283 images)
 set the scope: every file is version 2; 56 % of the images are single
@@ -78,6 +79,33 @@ Requests` (133 a minute); through windows it is 8.
   dimensions or lies past the end of the file. LOF, XLIF, XLEF and XLCF
   (LAS X's folder formats, whose images are other files) are out of scope.
 
+- **DECISION (M2, 2026-12-11, Claude):** Stitch a tile scan opened without
+  `#p=`: each tile at its stage position (`TileScanInfo`'s `PosX`, `PosY`,
+  in metres) over the pixel size, from the scan's corner, rounded to whole
+  pixels, with `FlipX` and `FlipY` taking the position from the far end of
+  the stage's axis and `SwapXY` taking stage X along the image's y; a later
+  tile drawn over an earlier one, with no matching or blending of the
+  overlaps. The positions are what the file records; Mosaic Merge's matching
+  is LAS X's own registration, which the file does not hold beyond the
+  merged copy it may save. On Zenodo 19055391's two-tile scan (`FlipX="1"`)
+  only the flipped placement matched the merged copy (a normalized
+  cross-correlation of 0.66 over the overlap, against 0.11). `#p=N` still
+  opens one tile, with `Tile`; a scan without a position in metres for
+  every tile, or without a pixel size, stays one tile at a time.
+- **DECISION (2026-12-11, Claude):** Make reduced 2D levels for every LIF
+  plane, as PNG and JPEG levels are made: each the rounded 2 × 2 mean of the
+  one above, down to one tile (`src/data/halvedLevels.ts`, for ND2 to share).
+  A level is made a row of tiles at a time, whole across the level; the
+  first reduced level's rows from the image's rows, a lower level's from the
+  two rows above, both asked for at once (asked one after the other, a
+  576 MB synthetic slide read 677 to 727 MB, as rows made early were pushed
+  out of memory first); two first-level rows at a time; rows kept in memory
+  (128 MiB). Rows read one by one (one request a row, 35,053 for
+  `Normal 4_1a.lif`, against Zenodo's 133 a minute) and nearest sampling
+  were not chosen: the first is far slower over HTTP than the bands, the
+  second aliases. A zoomed-out view still reads every row, as before, but
+  draws a few tiles rather than thousands.
+
 ## Delivered (M1)
 
 - [x] `.lif` URLs, and Zenodo's `.lif/content` ones, detected as image-only
@@ -111,18 +139,35 @@ Requests` (133 a minute); through windows it is 8.
       4 GiB in a 4.5 GB file; timings in headless Chromium. See
       [LIF](../../modalities/image/lif.md).
 
-## Next Milestones
+## Delivered (M2 And Reduced Levels, 2026-12-11)
 
-- **M2.** Tile scans stitched: tiles placed by `TileScanInfo` (`FieldX`,
-  `FieldY`, `PosX`, `PosY`, with `FlipX`, `FlipY` and `SwapXY`), overlaps
-  drawn in order, as one image.
+- [x] `TileScanInfo` read (`FlipX`, `FlipY`, `SwapXY`, each tile's
+      `FieldX`, `FieldY`, `PosX`, `PosY`); tile scans stitched at their stage
+      positions, a later tile over an earlier one (`lifMosaic.ts`), a
+      stitched tile cut from the bands of each tile under it; `#p=N` opens
+      one tile; the notice says which.
+- [x] Reduced levels made from the rows for every plane, stitched tile scans
+      included, kept in memory by row of tiles; the view, minimap and
+      auto-contrast read them.
+- [x] Unit tests: the attachment, mosaic placing with flips and swaps, the
+      stitched image's samples, level sizes and halving, every level of a
+      4,200-pixel-wide plane against a reference, rows reused by the levels
+      below with no further reads, colour levels red first, a stitched
+      scan's level.
+- [x] Checked in headless Chromium: Zenodo 19055391's tile scan stitched
+      seamlessly against its Mosaic Merge copy, and a synthetic
+      16,000 × 12,000 RGB slide shown whole after reading each byte once.
+      See [LIF](../../modalities/image/lif.md).
 
 ## Known Gaps
 
-- [ ] Tile scans are shown one tile at a time, not stitched (M2).
-- [ ] A slide-sized single plane has no reduced levels: Zenodo 14933318's
-      `Normal 4_1a.lif` (25,371 × 35,053 RGB, 2.67 GB) needs every row
-      zoomed out, and its first tiles took about 90 s from Zenodo.
+- [ ] A slide-sized plane's reduced levels are made from every row each
+      time it opens, and kept in memory only: `Normal 4_1a.lif` (Zenodo
+      14933318, 2.67 GB) is read whole, at under 1 MB/s a connection from
+      Zenodo, before it is shown whole. Keeping the smaller levels in the
+      browser, as the 3D view keeps its planes, would spare a second read.
+- A tile scan's overlaps are drawn in order, a later tile over an earlier
+  one, not matched or blended as Mosaic Merge does.
 - Time points have their step but not their time stamps (`TimeStampList`).
 - FLIM images (floating-point lifetimes, intensity sums of 32 bits) and raw
   photon data are not shown; LOF, XLIF, XLEF and XLCF files are not read.
@@ -134,3 +179,8 @@ Requests` (133 a minute); through windows it is 8.
   15105505), `Cortex_YFP_BABBObjektiv-2.lif` (14188256) and
   `Normal 4_1a.lif` (14933318). No version 1 file was found; version 1
   headers are tried on synthetic files only.
+
+## Closed Open Items
+
+- 2026-12-11: tile scans stitched (M2), and reduced levels made for
+  slide-sized planes, which had none.

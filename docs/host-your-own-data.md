@@ -785,8 +785,9 @@ OME-Zarr with
 `bioformats2raw`, which also gives a large stack the reduced levels its
 3D view reads instead of every plane. LIF files can be hosted as LAS X saves
 them; images of floating-point or 32-bit samples (FLIM results) are left
-out, and a slide-sized image, which has no reduced levels, is better
-converted to pyramidal OME-TIFF or OME-Zarr. PNG and JPEG files can be
+out. A slide-sized LIF image opens, but its file has no reduced levels and
+the viewer makes them from every row, so the whole image is read before it
+is shown whole; as pyramidal OME-TIFF or OME-Zarr it is shown at once. PNG and JPEG files can be
 hosted as saved, without `Range` support, since they are read whole; one
 that decodes to more than 256 MiB (about 9,400 pixels square in RGB) needs
 converting to pyramidal OME-TIFF to be seen at full resolution (a baseline

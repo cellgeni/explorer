@@ -2,9 +2,10 @@
 // the file's XML, which lists its images and their memory blocks; the
 // blocks follow one another in the XML tree's order, so where an image's
 // pixels start is worked out from the sizes before it, and checked with one
-// read of its block's header. Pixels are stored uncompressed and the file
-// has no pyramid, so the loader shows one level, in tiles cut from bands of
-// rows read once for every tile across them, as for CZI and ND2. A file
+// read of its block's header. Pixels are stored uncompressed, in tiles cut
+// from bands of rows read once for every tile across them, as for CZI and
+// ND2. The file has no pyramid, so the loader makes reduced levels from the
+// rows, a level's rows from the level above's, kept in memory. A file
 // holds many images (a project's series), shown one at a time: `#image=N`
 // picks one, and `imageChoices` lists the rest. The 3D view reads every
 // plane whole and averages it down to levels the loader makes, as for CZI.
@@ -24,6 +25,7 @@ import {
 import { releaseWithDatasets } from '../data/datasetResources'
 import { notifyFallback, type FallbackNotifier } from '../data/fallbackNotice'
 import { retryingFetch } from '../data/fetchRetry'
+import { halvedLevelSizes, halveRows, type HalvedLevelSize } from '../data/halvedLevels'
 import { fetchHead } from '../data/hostResponses'
 import {
   DEFAULT_CHANNEL_COLORS,
@@ -69,6 +71,7 @@ import { defaultVolumePlaneCache, type VolumePlaneCache } from '../data/volumePl
 import { StripBandCache } from '../tiff/strips'
 import { throwIfAborted } from '../utils/abort'
 import { abortable } from '../utils/abortable'
+import { createAsyncLimiter } from '../utils/asyncLimiter'
 import {
   decodeLifXml,
   lifMemoryBlockHeaderByteLength,
@@ -86,6 +89,7 @@ import {
   type LifImageLayout,
   type LifLayoutChannel,
 } from './lifLayout'
+import { lifMosaic, lifMosaicPieces, type LifMosaic } from './lifMosaic'
 import { parseLifXml, type LifDocument, type LifImageDescription } from './lifMetadata'
 import { isLifUrl } from './lifUrl'
 
@@ -101,6 +105,17 @@ const MAX_XML_BYTES = 64 * 1024 * 1024
 const WALK_READ_BYTES = 4096
 // Bands kept in memory, for every open LIF file together.
 const BAND_CACHE_BYTES = 256 * 1024 * 1024
+// Rows of reduced levels kept in memory, for every open LIF file together:
+// a level's row of tiles is made from two of the level above, and the first
+// reduced level's from the image's rows, cut to the channel this many rows
+// at a time (an even number, about a band) with this many such reads ahead.
+const REDUCED_ROW_CACHE_BYTES = 128 * 1024 * 1024
+const REDUCED_CHUNK_BYTES = 8 * 1024 * 1024
+const REDUCED_CHUNKS_AHEAD = 2
+const REDUCED_IMAGE_ROWS_AT_ONCE = 2
+// The view reads a level whose pixels are at most this many screen pixels
+// across, as for other images.
+const MAX_SOURCE_PIXEL_SCREEN_SIZE = 1.5
 // The 3D view reads small planes through windows of the file this size, at
 // multiples of it, each read once for every plane and channel it holds: a
 // 41-plane stack of three 512 × 512 16-bit channels is 8 requests rather
@@ -140,6 +155,10 @@ const LUT_COLORS: ReadonlyMap<string, readonly [number, number, number]> = new M
 export { isLifUrl }
 
 const frameBands = new StripBandCache(BAND_CACHE_BYTES)
+const reducedRows = new StripBandCache(REDUCED_ROW_CACHE_BYTES)
+// Rows of the first reduced level made at once, the rest waiting in the
+// order they were asked for: top to bottom for a level below.
+const reducingImageRows = createAsyncLimiter(REDUCED_IMAGE_ROWS_AT_ONCE)
 const volumeWindows = new StripBandCache(VOLUME_WINDOW_CACHE_BYTES)
 const openFiles = new Map<string, Promise<LifFile>>()
 releaseWithDatasets(openFiles)
@@ -148,6 +167,7 @@ releaseWithDatasets(openFiles)
 export function clearOpenLifFiles(): void {
   openFiles.clear()
   frameBands.clear()
+  reducedRows.clear()
   volumeWindows.clear()
 }
 
@@ -217,9 +237,7 @@ export async function openLifImage(
     signal,
   )
 
-  notifyLifFallbacks(file, image, layout, onFallback)
-
-  return new LifImagePyramidLoader({
+  const loader = new LifImagePyramidLoader({
     url,
     selection,
     file,
@@ -232,6 +250,19 @@ export async function openLifImage(
       ? {}
       : { volumePlaneCache: options.volumePlaneCache }),
   })
+
+  notifyLifFallbacks(
+    file,
+    image,
+    layout,
+    onFallback,
+    loader.stitched
+      ? 'stitched'
+      : imageMosaic(image, layout) === undefined
+        ? 'unplaced'
+        : 'chosen',
+  )
+  return loader
 }
 
 // `#image=N` names an image by its index in the file; without it, the
@@ -286,6 +317,9 @@ function notifyLifFallbacks(
   image: LifImageDescription,
   layout: LifImageLayout,
   onFallback: FallbackNotifier | undefined,
+  // A tile scan stitched, opened at the tile `#p=` names, or shown a tile at
+  // a time because the file does not place its tiles.
+  tiles: 'stitched' | 'chosen' | 'unplaced',
 ) {
   const { sourceUrl } = file
 
@@ -308,7 +342,12 @@ function notifyLifFallbacks(
   if (layout.sizeTiles > 1) {
     notifyFallback(onFallback, {
       source: 'LIF image',
-      message: `“${image.path}” is a tile scan of ${layout.sizeTiles.toString()} tiles, shown one at a time (Tile in the Image section), not stitched. LAS X’s Mosaic Merge saves a stitched copy as another image.`,
+      message:
+        tiles === 'stitched'
+          ? `“${image.path}” is a tile scan of ${layout.sizeTiles.toString()} tiles, stitched at the stage positions the file records (TileScanInfo), a later tile drawn over an earlier one where they overlap. LAS X’s Mosaic Merge, which also matches the overlaps, may save a stitched copy as another image.`
+          : tiles === 'chosen'
+            ? `“${image.path}” is a tile scan of ${layout.sizeTiles.toString()} tiles, opened at the one #p= names (Tile in the Image section); without #p= on the image URL the tiles are stitched.`
+            : `“${image.path}” is a tile scan of ${layout.sizeTiles.toString()} tiles, shown one at a time (Tile in the Image section): the file does not place every tile in micrometres, so they are not stitched.`,
       coalesceKey: `lif-tiles:${sourceUrl}:${image.index.toString()}`,
     })
   }
@@ -346,7 +385,7 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
   readonly units: UnitsDescriptor
   readonly tileWidth: ImagePixels = imagePixels(LIF_TILE_SIZE)
   readonly tileHeight: ImagePixels = imagePixels(LIF_TILE_SIZE)
-  readonly numLevels = 1
+  readonly numLevels: number
   readonly imageWidth: ImagePixels
   readonly imageHeight: ImagePixels
   readonly channels: readonly ImagePyramidChannelInfo[]
@@ -366,6 +405,10 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
   private readonly t: number
   private readonly z: number
   private readonly p: number
+  // A tile scan opened without `#p=`: every tile, stitched (plan 40, M2).
+  private readonly mosaic: LifMosaic | undefined
+  // The image and the reduced levels the loader makes, down to one tile.
+  private readonly levelSizes: readonly HalvedLevelSize[]
   // The loader `atPlane` derives planes from: this one, unless it was derived.
   private readonly root: LifImagePyramidLoader
   // On the root: loaders derived for other planes, most recent last.
@@ -388,8 +431,12 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     this.t = clampIndex(selection.t ?? 0, layout.sizeT)
     this.z = clampIndex(selection.z ?? middlePlane(layout.sizeZ), layout.sizeZ)
     this.p = clampIndex(selection.p ?? 0, layout.sizeTiles)
-    this.imageWidth = imagePixels(layout.width)
-    this.imageHeight = imagePixels(layout.height)
+    this.mosaic =
+      selection.p === undefined ? imageMosaic(options.image, layout) : undefined
+    this.imageWidth = imagePixels(this.mosaic?.width ?? layout.width)
+    this.imageHeight = imagePixels(this.mosaic?.height ?? layout.height)
+    this.levelSizes = halvedLevelSizes(this.imageWidth, this.imageHeight, LIF_TILE_SIZE)
+    this.numLevels = this.levelSizes.length
     this.units = {
       dataUnit: 'micrometer',
       imageUnit: 'pixel',
@@ -423,7 +470,7 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
       }
     }
 
-    if (layout.sizeTiles > 1) {
+    if (layout.sizeTiles > 1 && this.mosaic === undefined) {
       this.positions = {
         sizeP: layout.sizeTiles,
         defaultPosition: this.p,
@@ -434,6 +481,11 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     if (options.file.layouts.size > 1) {
       this.imageChoices = lifImageChoices(options.file, options.image.index)
     }
+  }
+
+  // Whether this loader shows a tile scan's tiles stitched.
+  get stitched(): boolean {
+    return this.mosaic !== undefined
   }
 
   // Planes are derived from the loader that was opened, so its own plane maps
@@ -472,8 +524,18 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
       ...(this.zStack === undefined ? {} : { z }),
       ...(this.positions === undefined ? {} : { p }),
     })
+    // A stitched tile scan's planes stay stitched.
     const loader = new LifImagePyramidLoader(
-      { ...this.options, url, selection: { ...this.options.selection, t, z, p } },
+      {
+        ...this.options,
+        url,
+        selection: {
+          ...this.options.selection,
+          t,
+          z,
+          ...(this.mosaic === undefined ? { p } : {}),
+        },
+      },
       root,
     )
 
@@ -490,11 +552,24 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     return loader
   }
 
-  bestLevel(): number {
+  bestLevel(deckScale: number): number {
+    const pixelSize = Math.max(
+      this.units.micrometersPerPixel,
+      micrometersPerPixelY(this.units),
+    )
+
+    for (let level = this.numLevels - 1; level >= 0; level -= 1) {
+      if (pixelSize * levelScale(level) * deckScale <= MAX_SOURCE_PIXEL_SCREEN_SIZE) {
+        return level
+      }
+    }
+
     return 0
   }
 
-  tilesForBbox(_level: number, bbox: BBox): readonly TileIndex[] {
+  tilesForBbox(level: number, bbox: BBox): readonly TileIndex[] {
+    const { width, height } = this.levelSize(level)
+    const scale = levelScale(level)
     const { micrometersPerPixel } = this.units
     const yMicrometersPerPixel = micrometersPerPixelY(this.units)
 
@@ -503,25 +578,26 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
       {
         origin: 0,
         imageExtent: this.imageWidth * micrometersPerPixel,
-        micrometersPerPixel,
+        micrometersPerPixel: micrometersPerPixel * scale,
         tileSize: this.tileWidth,
-        tileCount: Math.ceil(this.imageWidth / this.tileWidth),
+        tileCount: Math.ceil(width / this.tileWidth),
       },
       {
         origin: 0,
         imageExtent: this.imageHeight * yMicrometersPerPixel,
-        micrometersPerPixel: yMicrometersPerPixel,
+        micrometersPerPixel: yMicrometersPerPixel * scale,
         tileSize: this.tileHeight,
-        tileCount: Math.ceil(this.imageHeight / this.tileHeight),
+        tileCount: Math.ceil(height / this.tileHeight),
       },
     )
   }
 
-  tilesForLevel(): readonly TileIndex[] {
+  tilesForLevel(level = 0): readonly TileIndex[] {
+    const { width, height } = this.levelSize(level)
     const tiles: TileIndex[] = []
 
-    for (let row = 0; row < Math.ceil(this.imageHeight / this.tileHeight); row += 1) {
-      for (let col = 0; col < Math.ceil(this.imageWidth / this.tileWidth); col += 1) {
+    for (let row = 0; row < Math.ceil(height / this.tileHeight); row += 1) {
+      for (let col = 0; col < Math.ceil(width / this.tileWidth); col += 1) {
         tiles.push({ col, row })
       }
     }
@@ -529,35 +605,42 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     return tiles
   }
 
-  tileBounds(_level: number, col: number, row: number): BBox {
+  // A level's pixel is 2^level full-resolution pixels across, the last
+  // column and row cut to the image.
+  tileBounds(level: number, col: number, row: number): BBox {
+    const scale = levelScale(level)
     const { micrometersPerPixel } = this.units
     const yMicrometersPerPixel = micrometersPerPixelY(this.units)
     const width = this.imageWidth * micrometersPerPixel
     const height = this.imageHeight * yMicrometersPerPixel
 
     return {
-      minX: micrometers(Math.max(0, col * this.tileWidth * micrometersPerPixel)),
+      minX: micrometers(Math.max(0, col * this.tileWidth * scale * micrometersPerPixel)),
       maxX: micrometers(
-        Math.min(width, (col + 1) * this.tileWidth * micrometersPerPixel),
+        Math.min(width, (col + 1) * this.tileWidth * scale * micrometersPerPixel),
       ),
-      minY: micrometers(Math.max(0, row * this.tileHeight * yMicrometersPerPixel)),
+      minY: micrometers(
+        Math.max(0, row * this.tileHeight * scale * yMicrometersPerPixel),
+      ),
       maxY: micrometers(
-        Math.min(height, (row + 1) * this.tileHeight * yMicrometersPerPixel),
+        Math.min(height, (row + 1) * this.tileHeight * scale * yMicrometersPerPixel),
       ),
     }
   }
 
   tileSourceSize(
-    _level: number,
+    level: number,
     col: number,
     row: number,
   ): { readonly width: ImagePixels; readonly height: ImagePixels } {
+    const { width, height } = this.levelSize(level)
+
     return {
       width: imagePixels(
-        Math.max(1, Math.min(this.tileWidth, this.imageWidth - col * this.tileWidth)),
+        Math.max(1, Math.min(this.tileWidth, width - col * this.tileWidth)),
       ),
       height: imagePixels(
-        Math.max(1, Math.min(this.tileHeight, this.imageHeight - row * this.tileHeight)),
+        Math.max(1, Math.min(this.tileHeight, height - row * this.tileHeight)),
       ),
     }
   }
@@ -583,47 +666,264 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     return Promise.resolve(null)
   }
 
+  // A tile of the image, or of a reduced level, cut from that level's row of
+  // tiles; colour samples stored blue first are turned red first.
   async fetchTileBytes(
-    _level: number,
+    level: number,
     col: number,
     row: number,
     signal?: AbortSignal,
   ): Promise<Uint8Array> {
-    const { channel, layout } = this
+    const { channel } = this
     const pixelBytes = channel.samplesPerPixel * channel.sampleBytes
     const tile = new Uint8Array(this.tileWidth * this.tileHeight * pixelBytes)
-    const size = this.tileSourceSize(0, col, row)
-    const window = {
-      left: col * this.tileWidth,
-      top: row * this.tileHeight,
-      width: size.width,
-      height: size.height,
-    }
-    const rows = this.channelRows(this.z)
-    const bands = await Promise.all(
-      bandsForRows(
-        rowBandLayout(layout.rowBytes, layout.height),
-        window.top,
-        window.top + window.height,
-      ).map((band) => this.readBand(rows.start, band, signal, true)),
-    )
+    const size = this.tileSourceSize(level, col, row)
+    const left = col * this.tileWidth
 
-    cutChannelTile({
-      bands,
-      tile,
-      window,
-      tileWidth: this.tileWidth,
-      widthBytes: layout.rowBytes,
-      pixelBytes: layout.pixelBytes,
-      channelOffsetBytes: rows.offsetInRow,
-      channelPixelBytes: pixelBytes,
-    })
+    if (level === 0) {
+      await this.readFullResolution(
+        { left, top: row * this.tileHeight, width: size.width, height: size.height },
+        tile,
+        this.tileWidth,
+        signal,
+      )
+    } else {
+      const rows = await this.reducedRow(level, row, signal)
+      const rowBytes = this.levelSize(level).width * pixelBytes
+
+      for (let y = 0; y < size.height; y += 1) {
+        const from = y * rowBytes + left * pixelBytes
+
+        tile.set(
+          rows.subarray(from, from + size.width * pixelBytes),
+          y * this.tileWidth * pixelBytes,
+        )
+      }
+    }
 
     if (channel.bgr) {
       swapRedAndBlue(tile, channel.sampleBytes)
     }
 
     return tile
+  }
+
+  // The channel's samples in `window` of the image, in the order the file
+  // stores them, into `target` (`targetWidth` pixels a row): cut from the
+  // bands of the rows, or, for a stitched tile scan, from each tile under
+  // the window, drawn in the tiles' order.
+  private async readFullResolution(
+    window: {
+      readonly left: number
+      readonly top: number
+      readonly width: number
+      readonly height: number
+    },
+    target: Uint8Array,
+    targetWidth: number,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
+    const { channel, layout, mosaic } = this
+    const pixelBytes = channel.samplesPerPixel * channel.sampleBytes
+    const bandLayout = rowBandLayout(layout.rowBytes, layout.height)
+    const pieces =
+      mosaic === undefined
+        ? [
+            {
+              tile: this.p,
+              sourceLeft: window.left,
+              sourceTop: window.top,
+              left: 0,
+              top: 0,
+              width: window.width,
+              height: window.height,
+            },
+          ]
+        : lifMosaicPieces(mosaic, layout.width, layout.height, window)
+    const reads = await Promise.all(
+      pieces.map(async (piece) => {
+        const rows = this.channelRows(this.z, piece.tile)
+        const bands = await Promise.all(
+          bandsForRows(bandLayout, piece.sourceTop, piece.sourceTop + piece.height).map(
+            (band) => this.readBand(rows.start, band, signal, true),
+          ),
+        )
+
+        return { piece, rows, bands }
+      }),
+    )
+
+    for (const { piece, rows, bands } of reads) {
+      cutChannelTile({
+        bands,
+        tile: target.subarray((piece.top * targetWidth + piece.left) * pixelBytes),
+        window: {
+          left: piece.sourceLeft,
+          top: piece.sourceTop,
+          width: piece.width,
+          height: piece.height,
+        },
+        tileWidth: targetWidth,
+        widthBytes: layout.rowBytes,
+        pixelBytes: layout.pixelBytes,
+        channelOffsetBytes: rows.offsetInRow,
+        channelPixelBytes: pixelBytes,
+      })
+    }
+  }
+
+  // Row `row` of tiles of reduced level `level`, whole across the level, as
+  // the file stores the channel's samples; kept in memory for the level's
+  // other tiles and the levels below it.
+  private reducedRow(
+    level: number,
+    row: number,
+    signal: AbortSignal | undefined,
+  ): Promise<Uint8Array> {
+    const { file } = this.options
+    const rows = this.channelRows(this.z)
+    const key = [
+      file.sourceUrl,
+      file.version,
+      (rows.start + rows.offsetInRow).toString(),
+      this.mosaic === undefined ? 'plane' : 'stitched',
+      level.toString(),
+      row.toString(),
+    ].join('|')
+
+    return reducedRows.get(
+      key,
+      (rowSignal) =>
+        level === 1
+          ? reducingImageRows(() => {
+              throwIfAborted(rowSignal)
+              return this.reduceImageRows(row, rowSignal)
+            })
+          : this.reduceLevelRows(level, row, rowSignal),
+      signal,
+    )
+  }
+
+  // A row of tiles of the first reduced level: the image's rows under it,
+  // cut to the channel a few at a time, and halved.
+  private async reduceImageRows(row: number, signal: AbortSignal): Promise<Uint8Array> {
+    const { channel } = this
+    const pixelBytes = channel.samplesPerPixel * channel.sampleBytes
+    const width = this.imageWidth
+    const level = this.levelSize(1)
+    const top = row * this.tileHeight * 2
+    const bottom = Math.min(this.imageHeight, top + this.tileHeight * 2)
+    const output = new Uint8Array(
+      Math.min(this.tileHeight, level.height - row * this.tileHeight) *
+        level.width *
+        pixelBytes,
+    )
+    const chunkRows = Math.max(
+      2,
+      2 * Math.floor(REDUCED_CHUNK_BYTES / (2 * width * pixelBytes)),
+    )
+    const chunkTops = Array.from(
+      { length: Math.ceil((bottom - top) / chunkRows) },
+      (_value, index) => top + index * chunkRows,
+    )
+    const reads: Promise<Uint8Array>[] = []
+    const read = (index: number) => {
+      const chunkTop = chunkTops[index] ?? top
+      const height = Math.min(chunkRows, bottom - chunkTop)
+      const chunk = new Uint8Array(width * height * pixelBytes)
+
+      return this.readFullResolution(
+        { left: 0, top: chunkTop, width, height },
+        chunk,
+        width,
+        signal,
+      ).then(() => chunk)
+    }
+
+    for (const [index, chunkTop] of chunkTops.entries()) {
+      for (
+        let ahead = reads.length;
+        ahead <= Math.min(chunkTops.length - 1, index + REDUCED_CHUNKS_AHEAD);
+        ahead += 1
+      ) {
+        const next = read(ahead)
+
+        next.catch(noop)
+        reads.push(next)
+      }
+
+      const chunk = await (reads[index] ?? read(index))
+
+      throwIfAborted(signal)
+      output.set(
+        halveRows({
+          source: chunk,
+          width,
+          height: Math.min(chunkRows, bottom - chunkTop),
+          samplesPerPixel: channel.samplesPerPixel,
+          sampleBytes: channel.sampleBytes === 2 ? 2 : 1,
+        }),
+        ((chunkTop - top) / 2) * level.width * pixelBytes,
+      )
+    }
+
+    return output
+  }
+
+  // A row of tiles of a level below the first: the two rows of the level
+  // above it, halved, one above the other.
+  private async reduceLevelRows(
+    level: number,
+    row: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const { channel } = this
+    const pixelBytes = channel.samplesPerPixel * channel.sampleBytes
+    const above = this.levelSize(level - 1)
+    const size = this.levelSize(level)
+    const output = new Uint8Array(
+      Math.min(this.tileHeight, size.height - row * this.tileHeight) *
+        size.width *
+        pixelBytes,
+    )
+
+    // Both are asked for at once, so a row already made is found before
+    // the other's reads push it out of memory.
+    const aboveRows = [2 * row, 2 * row + 1].filter(
+      (aboveRow) => aboveRow * this.tileHeight < above.height,
+    )
+    const sources = await Promise.all(
+      aboveRows.map((aboveRow) => this.reducedRow(level - 1, aboveRow, signal)),
+    )
+
+    throwIfAborted(signal)
+
+    for (const [half, source] of sources.entries()) {
+      const aboveRow = aboveRows[half] ?? 2 * row
+
+      output.set(
+        halveRows({
+          source,
+          width: above.width,
+          height: Math.min(this.tileHeight, above.height - aboveRow * this.tileHeight),
+          samplesPerPixel: channel.samplesPerPixel,
+          sampleBytes: channel.sampleBytes === 2 ? 2 : 1,
+        }),
+        half * (this.tileHeight / 2) * size.width * pixelBytes,
+      )
+    }
+
+    return output
+  }
+
+  private levelSize(level: number): HalvedLevelSize {
+    const size = this.levelSizes[level]
+
+    if (size === undefined) {
+      throw new Error(`The LIF image has no level ${level.toString()}.`)
+    }
+
+    return size
   }
 
   // The levels the 3D view can read this channel's z-stack at: the image and
@@ -645,8 +945,11 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
       return known
     }
 
+    // A stitched tile scan is not read in 3D.
     const levels =
-      this.layout.sizeZ > 1 && this.channel.samplesPerPixel === 1
+      this.layout.sizeZ > 1 &&
+      this.channel.samplesPerPixel === 1 &&
+      this.mosaic === undefined
         ? stackVolumeLevels({
             width: this.imageWidth,
             height: this.imageHeight,
@@ -857,7 +1160,10 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
 
   // Where this channel's rows start in the file at plane `z` (and the
   // loader's time point and tile), and where its samples start in a row.
-  private channelRows(z: number): {
+  private channelRows(
+    z: number,
+    tile = this.p,
+  ): {
     readonly start: number
     readonly offsetInRow: number
   } {
@@ -867,7 +1173,7 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
     return {
       start:
         this.options.dataStart +
-        lifPlaneOffset(layout, { z, t: this.t, tile: this.p }) +
+        lifPlaneOffset(layout, { z, t: this.t, tile }) +
         rows.base,
       offsetInRow: rows.offsetInRow,
     }
@@ -919,6 +1225,25 @@ export class LifImagePyramidLoader implements ImagePyramidLoader {
 const NEVER_ABORTED = new AbortController().signal
 
 function noop(): void {}
+
+// The image's tiles stitched, when the file places every one.
+function imageMosaic(
+  image: LifImageDescription,
+  layout: LifImageLayout,
+): LifMosaic | undefined {
+  return lifMosaic({
+    tileScan: image.tileScan,
+    tileCount: layout.sizeTiles,
+    width: layout.width,
+    height: layout.height,
+    micrometersPerPixel: layout.micrometersPerPixel,
+    micrometersPerPixelY: layout.micrometersPerPixelY,
+  })
+}
+
+function levelScale(level: number): number {
+  return 2 ** level
+}
 
 function firstChannel(layout: LifImageLayout): LifLayoutChannel {
   const channel = layout.channels[0]
