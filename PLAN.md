@@ -34,7 +34,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 
 - [Phase 1](docs/plan/phases/01-foundation.md)
   - Scope: Foundation and migration
-  - Status: Done
+  - Status: Done; zipped Xenium runs read by their workers 2026-12-11 (#642)
 - [Phase 2](docs/plan/phases/02-robust-io-caching.md)
   - Scope: Robust I/O, caching, S3 hardening
   - Status: Done; image-path fallback fixed 2026-11-12
@@ -99,7 +99,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-09)
 - [Phase 14](docs/plan/phases/14-standard-visium.md)
   - Scope: Standard Visium spots (original Phase 6 `VisiumDataset`)
-  - Status: Done (2026-11-10)
+  - Status: Done (2026-11-10); full-resolution image named by a manifest
+    2026-12-11 (#649)
 - [Phase 15](docs/plan/phases/15-interface-redesign.md)
   - Scope: Interface redesign: layout, dark theme, legend, colours
   - Status: Done: M1–M5 (2026-11-11) and the 15.5 close-out (2026-11-12)
@@ -111,16 +112,19 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-13); known gaps closed 2026-11-17
 - [Phase 18](docs/plan/phases/18-merscope.md)
   - Scope: Vizgen MERSCOPE output
-  - Status: Done: 18-A tables and boundaries, 18-B `.vzg` image (2026-11-14)
+  - Status: Done: 18-A tables and boundaries, 18-B `.vzg` image (2026-11-14);
+    18-C transcripts read whole 2026-12-11 (#650)
 - [Phase 19](docs/plan/phases/19-ndpi.md)
   - Scope: NDPI (Hamamatsu) images
-  - Status: Done (2026-11-15)
+  - Status: Done (2026-11-15); files over 4 GB and blocks decoded by the
+    browser 2026-12-11 (#638)
 - [Phase 20](docs/plan/phases/20-dataset-collections.md)
   - Scope: Dataset collections: previews, sections side by side
   - Status: Done (2026-11-14 to 2026-11-16)
 - [Phase 21](docs/plan/phases/21-structure-browser.md)
   - Scope: Browse Store and Browse File (Zarr and Parquet)
-  - Status: Done (2026-11-15 to 2026-11-16)
+  - Status: Done (2026-11-15 to 2026-11-16); HDF5 plugin filters 2026-12-11
+    (#637)
 - [Phase 22](docs/plan/phases/22-plots-panel.md)
   - Scope: Plots panel: dot plot, violin, group-mean heatmap
   - Status: M1–M3 done (2026-11-17); datasets as groups, diagonal order
@@ -133,7 +137,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-18); one file's z and sections 2026-11-20
 - [Phase 25](docs/plan/phases/25-imported-segmentations.md)
   - Scope: Segmentations imported onto images (masks, polygons)
-  - Status: Done (2026-11-19)
+  - Status: Done (2026-11-19); stripped label TIFFs traced from reduced levels
+    2026-12-11 (#641)
 - [Phase 26](docs/plan/phases/26-image-channel-conditions.md)
   - Scope: Cell query on image channels: mean and % above per cell
   - Status: M1 and M2 done (2026-11-19): TIFF and OME-Zarr images
@@ -155,7 +160,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 31](docs/plan/phases/31-nd2.md)
   - Scope: ND2 (Nikon) images: versions 2 and 3, lossless frames, channels,
     time, z, positions
-  - Status: M1 and M2 built 2026-11-28; M3 not built
+  - Status: M1 and M2 built 2026-11-28; M3 reduced levels and 3D 2026-12-11
+    (#648), its other items open
 - [Phase 32](docs/plan/phases/32-cosmx.md)
   - Scope: CosMx flat files: cells, genes, metadata, outlines
   - Status: M1 built 2026-11-30; M2 (transcripts) not built
@@ -186,26 +192,29 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 38](docs/plan/phases/38-bdv.md)
   - Scope: BigDataViewer / BigStitcher datasets (XML and HDF5): channels,
     tiles and other views, time, z, partitions
-  - Status: M1 built 2026-12-03; M2 (tiles placed by their registrations) and
-    M3 (N5, OME-Zarr loaders) not built
+  - Status: M1 built 2026-12-03; M2 (tiles placed by their registrations,
+    #645) and M3 (N5 #646, OME-Zarr #647 loaders) 2026-12-11
 - [Phase 39](docs/plan/phases/39-czi.md)
   - Scope: CZI (Zeiss ZEN) images: one image per plane (stacks, stitched tile
     scans), uncompressed, JPEG, LZW or Zstandard, channels, z, time, scenes,
     3D
-  - Status: M1 and M2 (JPEG, LZW, 3D) built 2026-12-04; M3 (mosaics) and M4
-    (JPEG XR) not built
+  - Status: M1, M2 (JPEG, LZW, 3D) and M4 (JPEG XR) built 2026-12-04; M3
+    (mosaics) 2026-12-11 (#644)
 - [Phase 40](docs/plan/phases/40-lif.md)
   - Scope: LIF (Leica LAS X) images: a project's images one at a time,
     channels planar or interleaved, RGB, z, time, tiles, 3D
-  - Status: M1 built 2026-12-06; M2 (tile scans stitched) not built
+  - Status: M1 built 2026-12-06; M2 (tile scans stitched, reduced levels)
+    2026-12-11 (#643)
 - [Phase 41](docs/plan/phases/41-numpy-masks.md)
   - Scope: NumPy label masks for imported segmentations: `.npy`, Cellpose's
     `_seg.npy`, `.npz`
-  - Status: Built 2026-12-06
+  - Status: Built 2026-12-06; whole masks traced from reduced levels
+    2026-12-11 (#640)
 - [Phase 42](docs/plan/phases/42-png-jpeg.md)
   - Scope: PNG and JPEG images: read whole in a worker, 16-bit PNG, Exif
     orientation, halved levels, 1 µm per pixel
-  - Status: Built 2026-12-06
+  - Status: Built 2026-12-06; JPEGs too large to decode whole shown at an
+    eighth 2026-12-11 (#639)
 - [Phase 43](docs/plan/phases/43-distinct-cell-colours.md)
   - Scope: `Cell color` › Distinct: cells near each other in different
     colours, from 12, found in a worker
@@ -241,17 +250,17 @@ request:
 | Image-only     | Direct OME-TIFF/TIFF/NDPI URL, plus GeoJSON annotations        | Phase 8                      | Done (2026-07-09)               |
 | QPTIFF image   | Direct Akoya `.qptiff` URL; also custom layers and manifests   | Phase 13                     | Done (2026-11-09)               |
 | SVS image      | Direct Aperio `.svs` URL; also custom layers and manifests     | Phase 16                     | Done (2026-11-13)               |
-| NDPI image     | Direct Hamamatsu `.ndpi` URL; also custom layers and manifests | Phase 19                     | Done (2026-11-15)               |
+| NDPI image     | Direct Hamamatsu `.ndpi` URL; also custom layers and manifests | Phase 19                     | Done; over 4 GB 2026-12-11      |
 | OME-Zarr image | Direct OME-Zarr URL; also custom layers and SpatialData images | Phase 9 (recorded from git)  | Done (2026-07-10)               |
 | SpatialData    | Zarr store root with `spatialdata_attrs`                       | Phase 10 (recorded from git) | Done (2026-10-13 to 2026-11-06) |
-| Visium (spots) | Space Ranger `outs/` folder, or `.h5ad` with `uns/spatial`     | Phase 14 (original Phase 6)  | Done (2026-11-10)               |
-| MERSCOPE       | Vizgen region folder (CSV tables, boundary GeoParquet, `.vzg`) | Phase 18                     | Done (2026-11-14)               |
+| Visium (spots) | Space Ranger `outs/` folder, or `.h5ad` with `uns/spatial`     | Phase 14 (original Phase 6)  | Done; full-res image 2026-12-11 |
+| MERSCOPE       | Vizgen region folder (CSV tables, boundary GeoParquet, `.vzg`) | Phase 18                     | Done; transcripts 2026-12-11    |
 | CosMx          | AtoMx flat files of one run (CSV tables, polygons)             | Phase 32                     | M1 built (2026-11-30)           |
-| ND2 image      | Direct Nikon `.nd2` URL                                        | Phase 31                     | M1 and M2 built (2026-11-28)    |
-| BigDataViewer  | BigDataViewer / BigStitcher `.xml` (or its `.h5`) URL          | Phase 38                     | M1 built (2026-12-03)           |
-| CZI image      | Direct Zeiss `.czi` URL                                        | Phase 39                     | M1 and M2 built (2026-12-04)    |
-| LIF image      | Direct Leica `.lif` URL                                        | Phase 40                     | M1 built (2026-12-06)           |
-| PNG/JPEG image | Direct `.png`, `.jpg` or `.jpeg` URL                           | Phase 42                     | Built (2026-12-06)              |
+| ND2 image      | Direct Nikon `.nd2` URL                                        | Phase 31                     | M1, M2; M3 part (2026-12-11)    |
+| BigDataViewer  | BigDataViewer / BigStitcher `.xml` URL (HDF5, N5, OME-Zarr)    | Phase 38                     | M1–M3 built (2026-12-11)        |
+| CZI image      | Direct Zeiss `.czi` URL                                        | Phase 39                     | M1–M4 built (2026-12-11)        |
+| LIF image      | Direct Leica `.lif` URL                                        | Phase 40                     | M1 and M2 built (2026-12-11)    |
+| PNG/JPEG image | Direct `.png`, `.jpg` or `.jpeg` URL                           | Phase 42                     | Built; large JPEGs 2026-12-11   |
 | Collections    | A JSON list of datasets, opened with `collection=`             | Phase 20 (recorded from git) | Done (2026-11-14 to 2026-11-16) |
 
 ### Reference Datasets
