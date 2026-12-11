@@ -257,6 +257,8 @@ GB)` beside it reads every gene instead (see below).
 - **SpatialData**: the points in the selection from the points element read
   for the transcript layer, of the selected genes when there are any, each
   with its instance as its cell and its z when the element has one.
+- **MERSCOPE**: the same from `detected_transcripts.csv`, each with its
+  `cell_id` as its cell and no z, so they lie in one plane.
 - Up to `Exact budget` transcripts, in file order; over it the view draws
   those read and says where it stopped.
 - The cell outlines of the selection's box and 10 µm around it, as the 2D

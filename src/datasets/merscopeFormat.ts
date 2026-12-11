@@ -11,11 +11,13 @@ import type { AnnDataMemoryColumn } from './annDataMemory'
 // Files a manifest can relocate, with the name the instrument writes. vpt
 // re-segmentation writes `<method>_cell_by_gene.csv`,
 // `<method>_cell_metadata.csv`, and `<method>_micron_space.parquet` instead,
-// and GEO prefixes and gzips every file, so those need a manifest.
+// and GEO prefixes and gzips every file, so those need a manifest. The
+// transcripts are optional, like the boundaries.
 export const MERSCOPE_FILE_DEFAULTS = {
   cellByGene: 'cell_by_gene.csv',
   cellMetadata: 'cell_metadata.csv',
   cellBoundaries: 'cell_boundaries.parquet',
+  detectedTranscripts: 'detected_transcripts.csv',
 } as const
 
 export type MerscopeFileRole = keyof typeof MERSCOPE_FILE_DEFAULTS
@@ -26,7 +28,8 @@ export const MERSCOPE_OPTIONAL_FILES = ['vzg'] as const
 
 export type MerscopeOptionalFile = (typeof MERSCOPE_OPTIONAL_FILES)[number]
 
-// Each CSV is read whole into memory; the same limit as the Visium matrix.
+// Each CSV is read whole into memory, the transcripts included; the same
+// limit as the Visium matrix.
 export const MERSCOPE_CSV_MAX_BYTES = 300 * 1024 * 1024
 
 // Boundaries hold one row per cell per z plane in a single row group, so the

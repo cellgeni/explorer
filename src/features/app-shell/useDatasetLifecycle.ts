@@ -26,6 +26,7 @@ import {
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   collectionImageFor,
+  datasetFileUrl,
   datasetImageFor,
   xeniumMorphologyAbsent,
 } from '../../data/datasetFiles'
@@ -255,6 +256,7 @@ import type {
 import type { SpatialDataSelection } from '../../datasets/spatialDataDataset'
 import { formatVisiumUnits, type VisiumImageKind } from '../../datasets/visiumFormat'
 import { MERSCOPE_BOUNDARIES_AUTOLOAD_MAX_BYTES } from '../../datasets/merscopeFormat'
+import { urlFileName } from '../../data/urlFileName'
 import { COSMX_BOUNDARIES_AUTOLOAD_MAX_BYTES } from '../../datasets/cosmxFiles'
 import type { CosmxSummary } from '../../datasets/cosmxDataset'
 import type {
@@ -646,6 +648,8 @@ interface UseDatasetLifecycleSetters {
   readonly setSpatialDataControlState: Setter<SpatialDataControlState>
   readonly setVisiumControlState: Setter<VisiumControlState>
   readonly setMerscopeImageState: Setter<MerscopeImageControlState>
+  // The run's detected_transcripts.csv, or null.
+  readonly setMerscopeTranscripts: Setter<string | null>
   readonly setAteraImageState: Setter<AteraImageControlState>
   // An image's cells view: its measurement's progress, then its summary.
   readonly setImageCellsState?: Setter<ImageCellsState>
@@ -858,6 +862,7 @@ export function useDatasetLifecycle({
     setSpatialDataControlState,
     setVisiumControlState,
     setMerscopeImageState,
+    setMerscopeTranscripts,
     setAteraImageState,
     setImageCellsState,
   },
@@ -1407,6 +1412,7 @@ export function useDatasetLifecycle({
           setSpatialDataControlState(IDLE_SPATIALDATA_CONTROL_STATE)
           setVisiumControlState(IDLE_VISIUM_CONTROL_STATE)
           setMerscopeImageState(IDLE_MERSCOPE_IMAGE_STATE)
+          setMerscopeTranscripts(null)
           setAteraImageState(IDLE_ATERA_IMAGE_STATE)
           setImageCellsState?.(IDLE_IMAGE_CELLS_STATE)
           setDatasetWarmupState(IDLE_DATASET_WARMUP_STATE)
@@ -2318,7 +2324,8 @@ export function useDatasetLifecycle({
         }
 
         if (detection.platform === 'merscope') {
-          const { cellBoundaries, cellBoundariesByteLength } = detection.files
+          const { cellBoundaries, cellBoundariesByteLength, detectedTranscripts } =
+            detection.files
           // Boundaries are read whole, so a large file waits until they are
           // turned on. A size the host did not send counts as small.
           const boundariesTooLarge =
@@ -2326,6 +2333,12 @@ export function useDatasetLifecycle({
             cellBoundariesByteLength > MERSCOPE_BOUNDARIES_AUTOLOAD_MAX_BYTES
           whenCommitted(() => {
             setDatasetPlatform('merscope')
+            // Its Transcripts section reads the file when first opened.
+            setMerscopeTranscripts(
+              detectedTranscripts === undefined
+                ? null
+                : urlFileName(datasetFileUrl(detection.baseUrl, detectedTranscripts)),
+            )
             setShowCellBoundaries(
               restoreState.showCellBoundaries ??
                 (cellBoundaries !== undefined && !boundariesTooLarge),
@@ -3075,6 +3088,7 @@ export function useDatasetLifecycle({
     setSpatialDataControlState(IDLE_SPATIALDATA_CONTROL_STATE)
     setVisiumControlState(IDLE_VISIUM_CONTROL_STATE)
     setMerscopeImageState(IDLE_MERSCOPE_IMAGE_STATE)
+    setMerscopeTranscripts(null)
     setSpatialGridCells(EMPTY_GRID_CELL_COLUMNS)
     setFlatMorphologyImage(null)
     initialShareableStateRef.current = null

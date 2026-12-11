@@ -1383,7 +1383,7 @@ describe('runDatasetDiagnostics', () => {
     ])
   })
 
-  it('checks MERSCOPE tables and boundaries, and lists files not read yet', async () => {
+  it('checks MERSCOPE tables, boundaries and transcripts, and lists files not read yet', async () => {
     const detection: SpatialDatasetDetection = {
       platform: 'merscope',
       baseUrl: 'https://example.test/region_0',
@@ -1391,19 +1391,18 @@ describe('runDatasetDiagnostics', () => {
         cellByGene: 'cell_by_gene.csv',
         cellMetadata: 'cell_metadata.csv',
         cellBoundaries: 'cell_boundaries.parquet',
+        detectedTranscripts: 'detected_transcripts.csv',
       },
       checked: [],
     }
     const fetcher = vi.fn<typeof fetch>(async (input) => {
       const url = String(input)
 
-      if (url.endsWith('images/manifest.json')) {
-        return new Response(null, { status: 404 })
-      }
-
       return new Response(null, {
         headers: {
-          'Content-Length': url.endsWith('cell_metadata.csv') ? '400000000' : '1048576',
+          'Content-Length': /cell_metadata|transcripts/.test(url)
+            ? '400000000'
+            : '1048576',
         },
       })
     })
@@ -1425,12 +1424,18 @@ describe('runDatasetDiagnostics', () => {
         '381.5 MB is above the 300 MB browser load limit',
       ],
       ['merscope-cell-boundaries', 'pass', 'Readable (1.0 MB)'],
+      // Transcripts are optional, so a file over the limit warns.
+      [
+        'merscope-transcripts',
+        'warning',
+        '381.5 MB is above the 300 MB browser load limit',
+      ],
       [
         'merscope-vzg',
         'warning',
         'Not found; name it in the manifest (files.vzg) to show images',
       ],
-      ['merscope-transcripts', 'pass', 'Readable (1.0 MB); not shown yet'],
+      ['merscope-images', 'pass', 'Readable (1.0 MB); not shown yet'],
     ])
     expect(report.checks[0]).toMatchObject({ message: 'Detected MERSCOPE' })
     expect(fetcher.mock.calls.every(([, init]) => init?.method === 'HEAD')).toBe(true)
@@ -1446,7 +1451,7 @@ describe('runDatasetDiagnostics', () => {
         url: 'https://example.test/region_0/explorer.json',
         rootUrl: 'https://example.test/region_0',
         files: {},
-        absent: ['cellBoundaries', 'vzg'],
+        absent: ['cellBoundaries', 'detectedTranscripts', 'vzg'],
       },
       checked: [],
     }
@@ -1461,11 +1466,17 @@ describe('runDatasetDiagnostics', () => {
 
     expect(
       report.checks
-        .filter((check) => /^merscope-(cell-boundaries|vzg)$/.test(check.id))
+        .filter((check) => /^merscope-(cell-boundaries|transcripts|vzg)$/.test(check.id))
         .map((check) => [check.id, check.required, check.status, check.message]),
     ).toEqual([
       [
         'merscope-cell-boundaries',
+        false,
+        'pass',
+        'Declared absent in the dataset manifest, so not looked for',
+      ],
+      [
+        'merscope-transcripts',
         false,
         'pass',
         'Declared absent in the dataset manifest, so not looked for',
@@ -1478,7 +1489,9 @@ describe('runDatasetDiagnostics', () => {
       ],
     ])
     expect(
-      fetcher.mock.calls.filter(([input]) => /boundaries|\.vzg/.test(String(input))),
+      fetcher.mock.calls.filter(([input]) =>
+        /boundaries|transcripts|\.vzg/.test(String(input)),
+      ),
     ).toEqual([])
   })
 

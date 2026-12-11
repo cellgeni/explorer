@@ -5343,12 +5343,13 @@ test('loads a Space Ranger Visium folder as 55 um spots with its tissue image @s
 
 // A MERSCOPE region folder as the instrument writes it: three cells with
 // 19-digit IDs, three genes and two Blank columns, and boundaries with one row
-// per cell per z plane (src/test/fixtures/merscope). Other paths answer 404,
-// so detection falls through to MERSCOPE.
+// per cell per z plane (src/test/fixtures/merscope); `transcripts` adds its
+// detected_transcripts.csv. Other paths answer 404, so detection falls
+// through to MERSCOPE.
 async function routeMerscopeFixture(
   page: Page,
   folder = '/merscope-smoke',
-  options: { readonly vzg?: boolean } = {},
+  options: { readonly vzg?: boolean; readonly transcripts?: boolean } = {},
 ) {
   const fixtures = 'src/test/fixtures/merscope'
   const files: Record<string, { body: Buffer; type: string }> = {
@@ -5383,6 +5384,14 @@ async function routeMerscopeFixture(
       type: 'application/octet-stream',
       body: await readFile(`${fixtures}/cell_boundaries.parquet`),
     },
+    ...(options.transcripts === true
+      ? {
+          'detected_transcripts.csv': {
+            type: 'text/csv',
+            body: await readFile(`${fixtures}/detected_transcripts.csv`),
+          },
+        }
+      : {}),
   }
 
   await page.route(`**${folder}/**`, async (route) => {
@@ -5695,6 +5704,45 @@ test('loads a MERSCOPE region folder with its cell outlines and genes @smoke @cr
     { timeout: H5AD_LOAD_TIMEOUT_MS },
   )
   await expect(genesPanel.getByRole('button', { name: 'Blank-0' })).toHaveCount(0)
+})
+
+// detected_transcripts.csv is read whole when Transcripts is first shown:
+// its 8 transcripts are exact points, 6 in cells and 2 in none.
+test('shows the transcripts of a MERSCOPE region @smoke', async ({ page }) => {
+  await routeMerscopeFixture(page, '/merscope-transcripts', { transcripts: true })
+  const transcriptRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/detected_transcripts.csv')) {
+      transcriptRequests.push(request.method())
+    }
+  })
+  await page.goto('/')
+
+  await openControls(page, 'open-dataset')
+  await page
+    .getByLabel('Dataset or image URL')
+    .fill(new URL('/merscope-transcripts/', page.url()).toString())
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /MERSCOPE ready: 3 cells, 3 genes/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  // Detection asks only for its size.
+  expect(transcriptRequests).toEqual(['HEAD'])
+
+  const transcriptsPanel = await openControls(page, 'transcripts')
+  await page.getByRole('checkbox', { name: 'Show transcripts', exact: true }).check()
+  const summary = transcriptsPanel.getByLabel('Transcript overlay summary')
+  await expect(summary).toContainText('detected_transcripts.csv', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(summary).toContainText(/Rendered\s*8(?!\d)/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(transcriptsPanel.getByLabel('Top transcript groups')).toContainText(
+    'GENE_B',
+  )
+  expect(transcriptRequests).toEqual(['HEAD', 'GET'])
 })
 
 // A legacy CosMx run's flat files under their run prefix

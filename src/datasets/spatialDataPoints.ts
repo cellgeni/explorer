@@ -337,12 +337,14 @@ async function readFooter(
   }
 }
 
-type UnsortedPoints = Omit<SpatialDataPoints, 'grid'>
+// Points as read, before sortIntoGrid.
+export type UnsortedSpatialDataPoints = Omit<SpatialDataPoints, 'grid'>
 
 // Reorders the points by grid cell, a counting sort over cells whose side is
 // the power of two that puts about GRID_CELLS_PER_SIDE along the extent's
-// longer side.
-function sortIntoGrid(points: UnsortedPoints): SpatialDataPoints {
+// longer side. MERSCOPE transcripts are sorted the same way
+// (merscopeTranscripts.ts).
+export function sortIntoGrid(points: UnsortedSpatialDataPoints): SpatialDataPoints {
   const { count } = points
   let minX = Infinity
   let minY = Infinity

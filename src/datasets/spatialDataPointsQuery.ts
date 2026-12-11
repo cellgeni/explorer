@@ -40,6 +40,12 @@ export interface SpatialDataPointsDensityOptions {
 
 const DENSITY_FEATURE_SUMMARY_LIMIT = 4
 
+// Reads a dataset makes of points held whole (SpatialData's points element,
+// MERSCOPE's detected_transcripts.csv) when the caller names no limit.
+export const DEFAULT_TRANSCRIPT_POINT_LIMIT = 100_000
+export const DEFAULT_TRANSCRIPT_GROUP_LIMIT = 18
+export const DEFAULT_TRANSCRIPT_MAX_BINS = 1_500
+
 export function spatialDataPointsViewport(
   points: SpatialDataPoints,
   bbox: BBox,

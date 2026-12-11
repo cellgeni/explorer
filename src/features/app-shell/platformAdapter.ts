@@ -283,7 +283,8 @@ const VISIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
 
 // MERSCOPE cells, genes, and annotations come from an AnnData table built
 // from cell_by_gene.csv and cell_metadata.csv. Boundaries are read whole from
-// one Parquet file when first shown; transcripts and images are not read.
+// one Parquet file when first shown. Transcripts are on for a run with
+// detected_transcripts.csv (MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER).
 const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
   kind: 'merscope',
   labels: { embeddingElementPlural: 'cells' },
@@ -310,6 +311,17 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
     loadEnabled: loadState.status === 'ready',
   }),
   canDrawRoi: ({ loadState }) => loadState.status === 'ready',
+}
+
+// A run with detected_transcripts.csv: the dataset reads it whole. The file
+// has no quality score and no gene-only calls.
+const MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER: AppPlatformAdapter = {
+  ...MERSCOPE_PLATFORM_ADAPTER,
+  capabilities: {
+    ...MERSCOPE_PLATFORM_ADAPTER.capabilities,
+    transcripts: true,
+  },
+  effectiveTranscriptOverlay: (showTranscriptOverlay) => showTranscriptOverlay,
 }
 
 // CosMx cells, genes, and annotations come from an AnnData table built from
@@ -424,13 +436,14 @@ const PLATFORM_ADAPTERS: Readonly<Record<Platform, AppPlatformAdapter>> = {
 // The committed dataset's platform decides from its commit on, while its
 // load finishes too: the Xenium adapter in between offered Transcripts and
 // Cells sections for an image or an H5AD file that vanished once it was ready.
-// A failed or cancelled load clears the platform (clearUnreadyDataset). A
-// SpatialData store has transcripts when its view has a points element,
-// `spatialDataPoints`.
+// A failed or cancelled load clears the platform (clearUnreadyDataset).
+// `datasetTranscripts` names the transcripts a dataset reads whole, when it
+// has them: a SpatialData store's points element in its view, or a MERSCOPE
+// run's detected_transcripts.csv.
 export function appPlatformAdapterFor(
   loadState: DatasetLoadState,
   datasetPlatform: Platform | null,
-  spatialDataPoints?: string,
+  datasetTranscripts?: string,
 ): AppPlatformAdapter {
   if (
     datasetPlatform === null ||
@@ -439,9 +452,15 @@ export function appPlatformAdapterFor(
     return XENIUM_PLATFORM_ADAPTER
   }
 
-  return datasetPlatform === 'spatialdata' && spatialDataPoints !== undefined
-    ? SPATIALDATA_POINTS_PLATFORM_ADAPTER
-    : PLATFORM_ADAPTERS[datasetPlatform]
+  if (datasetTranscripts !== undefined && datasetPlatform === 'spatialdata') {
+    return SPATIALDATA_POINTS_PLATFORM_ADAPTER
+  }
+
+  if (datasetTranscripts !== undefined && datasetPlatform === 'merscope') {
+    return MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER
+  }
+
+  return PLATFORM_ADAPTERS[datasetPlatform]
 }
 
 // The adapter of a dataset's platform, whether or not it is the open one, as
@@ -832,9 +851,10 @@ export async function loadPlatformGeneExpression(
   })
 }
 
-// A dataset that reads its own transcripts: Atera's per selected gene, and
-// SpatialData's from its points element. Options a dataset has no use for
-// (Min QV for SpatialData) are left unread.
+// A dataset that reads its own transcripts: Atera's per selected gene,
+// SpatialData's from its points element, and MERSCOPE's from
+// detected_transcripts.csv. Options a dataset has no use for (Min QV for
+// SpatialData and MERSCOPE) are left unread.
 interface DatasetTranscriptSource {
   transcriptCapabilities(options?: {
     readonly signal?: AbortSignal
@@ -846,14 +866,20 @@ interface DatasetTranscriptSource {
 // Whether the platform's transcripts come from the dataset rather than the
 // Xenium transcript loaders.
 function readsDatasetTranscripts(adapter: AppPlatformAdapter): boolean {
+  return adapter.kind === 'atera' || readsWholeTranscripts(adapter)
+}
+
+// Whether the dataset holds its transcripts whole, all genes at once
+// (SpatialData points, MERSCOPE's CSV), rather than per selected gene.
+function readsWholeTranscripts(adapter: AppPlatformAdapter): boolean {
   return (
-    adapter.kind === 'atera' ||
-    (adapter.kind === 'spatialdata' && adapter.capabilities.transcripts)
+    (adapter.kind === 'spatialdata' || adapter.kind === 'merscope') &&
+    adapter.capabilities.transcripts
   )
 }
 
-// Atera and SpatialData transcripts come from the dataset; every other
-// platform keeps the Xenium transcript loaders.
+// Atera, SpatialData and MERSCOPE transcripts come from the dataset; every
+// other platform keeps the Xenium transcript loaders.
 export async function loadPlatformTranscriptCapabilities(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -898,7 +924,8 @@ export async function loadPlatformTranscriptAggregates(
 }
 
 // Atera transcripts are all genes, so the gene-only filter does not apply;
-// SpatialData points define no gene-only calls either.
+// SpatialData points and MERSCOPE transcripts define no gene-only calls
+// either.
 export async function loadPlatformTranscriptViewport(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -925,8 +952,9 @@ export async function loadPlatformTranscriptViewport(
 }
 
 // Atera exports the selected genes' transcripts from transcripts.zarr.zip,
-// and SpatialData the points in the selection, of the selected genes when
-// there are any; the other AnnData platforms have no transcripts to export.
+// and SpatialData and MERSCOPE the transcripts in the selection, of the
+// selected genes when there are any; the other AnnData platforms have no
+// transcripts to export.
 export async function loadPlatformRoiTranscripts(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -947,7 +975,7 @@ export async function loadPlatformRoiTranscripts(
       {
         ...options,
         featureNames: dependencies.selectedGenes,
-        allGenesWithoutSelection: adapter.kind === 'spatialdata',
+        allGenesWithoutSelection: readsWholeTranscripts(adapter),
       },
     )
   }
@@ -968,8 +996,9 @@ export async function loadPlatformRoiTranscripts(
 }
 
 // A selection's transcripts for its 3D view (plan 36): Atera's selected genes
-// from transcripts.zarr.zip, SpatialData's points (of the selected genes when
-// there are any), Xenium's from transcripts.parquet.
+// from transcripts.zarr.zip, SpatialData's points and MERSCOPE's transcripts
+// (of the selected genes when there are any), Xenium's from
+// transcripts.parquet.
 export async function loadPlatformRegionTranscripts(
   adapter: AppPlatformAdapter,
   dependencies: {
@@ -986,7 +1015,7 @@ export async function loadPlatformRegionTranscripts(
     return loadPerGeneRegionTranscripts(
       (bbox, readOptions) => dataset.transcriptViewport(bbox, readOptions),
       selection,
-      { ...options, allGenesWithoutSelection: adapter.kind === 'spatialdata' },
+      { ...options, allGenesWithoutSelection: readsWholeTranscripts(adapter) },
     )
   }
 

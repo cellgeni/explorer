@@ -289,8 +289,9 @@ every vertex; screenshots are simplified for their own pixel size.
 The app detects the source platform before loading. Platform-specific controls
 appear only when the active source supports them. For example, image-only
 sources have no Cells or Transcripts section, Magic Lens or cell cards, while
-Visium, Visium HD, MERSCOPE, CosMx, H5AD, and SpatialData have no
-Transcripts section.
+Visium, Visium HD, CosMx and H5AD have no Transcripts section. A SpatialData
+store has one when its view has a points element, and a MERSCOPE region when
+it has `detected_transcripts.csv`.
 
 ### Examples And Recent Datasets
 

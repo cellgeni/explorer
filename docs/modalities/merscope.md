@@ -5,9 +5,10 @@ instrument writes it, or as the Vizgen Postprocessing Tool (vpt) writes a
 re-segmentation. The cell tables become an in-memory AnnData table, as for
 [standard Visium](./visium.md), so cells, genes, annotations, metadata
 tracks, ROI, and expression use the [H5AD read paths](./h5ad.md#feature-read-paths).
-Cell outlines come from the boundary GeoParquet, and the image from the
-pyramids in the run's `.vzg` file, one stain and z plane at a time.
-Transcripts are not read (plan [Phase 18](../plan/phases/18-merscope.md)).
+Cell outlines come from the boundary GeoParquet, the image from the
+pyramids in the run's `.vzg` file, one stain and z plane at a time, and the
+transcripts from `detected_transcripts.csv`, read whole when they are first
+shown (plan [Phase 18](../plan/phases/18-merscope.md)).
 For hosting requirements see
 [Host your own data](../host-your-own-data.md#host-your-own-merscope-data).
 
@@ -18,13 +19,14 @@ For hosting requirements see
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) tries MERSCOPE
 after the `experiment.xenium`, `experiment.spatial`, and root Zarr metadata
 probes, alongside the standard Visium probes, so other datasets make no extra
-requests. Three `HEAD` requests run in parallel (`probeMerscopeOutputs`):
+requests. Four `HEAD` requests run in parallel (`probeMerscopeOutputs`):
 
-| Path                      | Needed                                          |
-| ------------------------- | ----------------------------------------------- |
-| `cell_by_gene.csv`        | Yes                                             |
-| `cell_metadata.csv`       | Yes                                             |
-| `cell_boundaries.parquet` | No; its `Content-Length` sets the boundary rule |
+| Path                       | Needed                                                         |
+| -------------------------- | -------------------------------------------------------------- |
+| `cell_by_gene.csv`         | Yes                                                            |
+| `cell_metadata.csv`        | Yes                                                            |
+| `cell_boundaries.parquet`  | No; its `Content-Length` sets the boundary rule                |
+| `detected_transcripts.csv` | No; gives the Transcripts section, and its size the size limit |
 
 The `.vzg` is named after the run and region
 (`202402231759_…_VMSC04501_region_0.vzg`), so it cannot be probed for: it is
@@ -37,9 +39,9 @@ from the manifest's `vzg`.
 ### Dataset Manifest
 
 A [dataset manifest](../dataset-manifest.md#merscope) with
-`"platform": "merscope"` can name each of the three files and the `.vzg`. Files it names
+`"platform": "merscope"` can name each of the four files and the `.vzg`. Files it names
 must answer `HEAD`; files it leaves out are probed at the instrument's names,
-and missing boundaries are left out. Three layouts need one:
+and missing boundaries and transcripts are left out. Three layouts need one:
 
 - **vpt re-segmentation**: `cellpose_cell_by_gene.csv`,
   `cellpose_cell_metadata.csv`, `cellpose_micron_space.parquet`, or the same
@@ -71,6 +73,12 @@ and missing boundaries are left out. Three layouts need one:
   - Library: fetch whole, gunzip when gzipped, `hyparquet` in the shapes worker
   - What is read: `Geometry` (WKB MultiPolygon in µm), `EntityID`, `ZIndex`
   - Used for: Cell boundaries
+- `detected_transcripts.csv`
+  - Required: No
+  - Library: fetch whole when Transcripts is first shown, gunzip when gzipped,
+    streamed in a worker (up to 300 MiB and 5,000,000 transcripts)
+  - What is read: `global_x`, `global_y`, `gene`, `cell_id`
+  - Used for: Transcripts
 - `<run>_region_<n>.vzg` (zip)
   - Required: No
   - Library: byte ranges; one entry inflated in a worker; `geotiff` from memory
@@ -118,8 +126,9 @@ micrometre.
 
 `useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
 
-1. Sets the platform to `merscope`. `Cell boundaries` starts on when the
-   boundary file is at most 100 MiB, or its size is unknown.
+1. Sets the platform to `merscope`, and notes whether the run has
+   `detected_transcripts.csv`. `Cell boundaries` starts on when the boundary
+   file is at most 100 MiB, or its size is unknown.
 2. Reads the tables and runs the shared AnnData overview (cells, genes,
    annotation sets, embedding options, metadata tracks). Each cell's
    transcript count is `transcript_count`, else `total_counts`.
@@ -133,8 +142,11 @@ micrometre.
 
 Gating is in `MERSCOPE_PLATFORM_ADAPTER`
 (`src/features/app-shell/platformAdapter.ts`): AnnData workflows and cell
-boundaries from `dataset.elements(bbox)`, and the Magic Lens; transcripts
-and nucleus boundaries are off.
+boundaries from `dataset.elements(bbox)`, and the Magic Lens; nucleus
+boundaries are off. A run with `detected_transcripts.csv` gets
+`MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER` instead, which adds the Transcripts
+section (see [Transcripts](#transcripts)); `appPlatformAdapterFor` picks it
+from the file name the load noted.
 
 ## Image
 
@@ -178,6 +190,50 @@ with the dataset only when it is at most 100 MiB; otherwise a notice says to
 choose a stain. The last image read is kept, so a reload for the same image
 does not download it again; others are downloaded when chosen.
 
+## Transcripts
+
+`detected_transcripts.csv` lists every decoded transcript, ordered by field
+of view, with no spatial order: a region's whole file has to be read to show
+any part of it. So it is read whole, the first time the Transcripts section
+asks for it (opening the section or turning on `Show transcripts`), not
+with the dataset. `transcriptCapabilities` waits for the read; the section
+names the file as its source.
+
+- **Read.** `readMerscopeTranscripts` (`src/datasets/merscopeTranscripts.ts`)
+  runs in a worker of its own (`merscopeTranscripts.worker.ts`). It streams
+  the file through `streamCsvRows` (`src/data/csvRowStream.ts`), gunzipping
+  it when its bytes are gzip, so the text is never held as one string.
+  Requests go through the retrying fetch, as EBI refuses a connection now
+  and then.
+- **Columns.** Only those Vizgen's output specification names: `global_x` and
+  `global_y` (µm, stage coordinates, as the cells), `gene`, and `cell_id`
+  when the file has it (the 2022 release does not). `cell_id` is kept as
+  text, since IDs are 19 digits; `-1` means no cell. A file without
+  `global_x`, `global_y` or `gene` fails with the missing names. Rows
+  without both coordinates are left out. `Blank-*` barcodes are kept as
+  genes, as written.
+- **No z.** `global_z` is the index of the z plane, and the region's files do
+  not say how far apart the planes are, so it is not read: the transcripts
+  have no z in the hover card, the export or the selection's 3D view.
+- **Limits.** A file whose size detection learned is refused above 300 MiB
+  before it is fetched, as is one whose `Content-Length` is; a gzipped file
+  stops once its text passes 300 MiB. A file with more than 5,000,000
+  transcripts stops there. Both fail with a message in the Transcripts
+  section.
+- **Kept.** The points are held as columns sorted into a grid of about 128
+  cells along the longer side, as a SpatialData points element is (`sortIntoGrid`
+  in `src/datasets/spatialDataPoints.ts`), and read with the same box queries
+  (`src/datasets/spatialDataPointsQuery.ts`): exact points in view, density
+  squares, and the per-grid-cell counts that let `Auto` choose between them.
+
+What the Transcripts section offers follows from the columns: no quality
+score (`Min QV` does not apply and `QV` colouring falls back to feature),
+no gene-only calls, no fields of view. The selection export and the
+selection's 3D view take the selected genes' transcripts, or every
+transcript when no gene is selected. In the S-BIAD2376 example the cells are
+Baysor's, while `cell_id` names the instrument's cells, so the cell a
+transcript's hover card names is not one of the cells drawn.
+
 ## Cell Boundaries
 
 The boundary file holds one row per cell per z plane (7 in instrument
@@ -200,11 +256,12 @@ the elements of cells still in view.
 ## Diagnostics
 
 `runMerscopeDiagnostics` (`src/data/datasetDiagnostics.ts`) checks both CSVs
-with `HEAD` (each fails above 300 MiB), the boundary file as optional, and the
+with `HEAD` (each fails above 300 MiB), the boundary file as optional,
+`detected_transcripts.csv` as optional (a warning above 300 MiB), and the
 `.vzg` with a byte-range request (optional; a warning says to name it in the
-manifest when it was not found). The tables and boundaries need no Range
-support: they are read whole. `detected_transcripts.csv` and
-`images/manifest.json` are listed when present, marked as not shown yet.
+manifest when it was not found). The tables, boundaries and transcripts need
+no Range support: they are read whole. `images/manifest.json` is listed when
+present, marked as not shown yet.
 
 ## Source Files
 
@@ -215,7 +272,13 @@ support: they are read whole. `detected_transcripts.csv` and
 - `src/workers/merscopeTable.worker.ts`, `merscopeTableCore.ts`,
   `merscopeTableMessages.ts`: Table worker
 - `src/datasets/merscopeDataset.ts`: `MerscopeDataset`: AnnData table,
-  boundaries, overview, image
+  boundaries, overview, image, transcripts
+- `src/datasets/merscopeTranscripts.ts`, `merscopeTranscriptsWorker.ts`:
+  Transcripts read whole, worker client
+- `src/workers/merscopeTranscripts.worker.ts`, `merscopeTranscriptsCore.ts`,
+  `merscopeTranscriptsMessages.ts`: Transcripts worker
+- `src/datasets/spatialDataPoints.ts`, `spatialDataPointsQuery.ts`: Points
+  sorted into a grid, box queries
 - `src/data/zipArchive.ts`, `zipEntryWorker.ts`, `src/workers/zipEntry*.ts`:
   ZIP64 directory, one entry fetched and inflated in a worker
 - `src/tiff/loader.ts`, `src/codecs/jpegSequential.ts`: Page pyramids from
@@ -227,7 +290,8 @@ support: they are read whole. `detected_transcripts.csv` and
 - `src/datasets/datasetFactory.ts`: Folder and manifest detection, construction
 - `src/features/app-shell/useDatasetLifecycle.ts`: Load sequence, boundary size
   rule, notices
-- `src/features/app-shell/platformAdapter.ts`: `MERSCOPE_PLATFORM_ADAPTER`
+- `src/features/app-shell/platformAdapter.ts`: `MERSCOPE_PLATFORM_ADAPTER`,
+  `MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER`
 - `src/data/datasetDiagnostics.ts`: `runMerscopeDiagnostics`
 
 ## Known Limitations
@@ -238,8 +302,9 @@ support: they are read whole. `detected_transcripts.csv` and
 - One stain and plane at a time, each read whole: up to a few hundred MB
   per image for large regions, held in memory while shown. The two smallest
   pyramid levels (32 px tiles) are left out.
-- No transcripts: `detected_transcripts.csv` has no spatial order and reaches
-  35 GB.
+- Transcripts are read whole, up to 300 MiB and 5,000,000 transcripts:
+  regions with more (the file reaches 35 GB) show none. They have no z
+  (`global_z` is a plane index without a spacing) and no quality score.
 - Each CSV is read whole, up to 300 MiB; large regions need splitting or
   conversion to `.h5ad`.
 - The boundary file is read whole, up to several hundred MB for large

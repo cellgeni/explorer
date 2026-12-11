@@ -2464,7 +2464,34 @@ describe('MERSCOPE output', () => {
     })
   })
 
-  it('needs both cell tables, and treats boundaries as optional', async () => {
+  it('finds the transcripts beside the cell tables, with their size', async () => {
+    const fetcher = fetcherForResponses({
+      '/region_0/cell_by_gene.csv': () => new Response(null),
+      '/region_0/cell_metadata.csv': () => new Response(null),
+      '/region_0/detected_transcripts.csv': () =>
+        new Response(null, { headers: { 'Content-Length': '9900000' } }),
+    })
+
+    await expect(
+      detectSpatialDataset('https://example.test/region_0/', { fetcher }),
+    ).resolves.toMatchObject({
+      platform: 'merscope',
+      files: {
+        detectedTranscripts: 'detected_transcripts.csv',
+        detectedTranscriptsByteLength: 9900000,
+      },
+    })
+    await expect(
+      createSpatialDataset('https://example.test/region_0', { fetcher }),
+    ).resolves.toMatchObject({
+      files: {
+        detectedTranscripts: 'https://example.test/region_0/detected_transcripts.csv',
+      },
+      detectedTranscriptsByteLength: 9900000,
+    })
+  })
+
+  it('needs both cell tables, and treats boundaries and transcripts as optional', async () => {
     await expect(
       detectSpatialDataset('https://example.test/region_0', {
         fetcher: fetcherForOkPaths(['/region_0/cell_by_gene.csv']),
@@ -2480,6 +2507,9 @@ describe('MERSCOPE output', () => {
     expect(detection).toMatchObject({ platform: 'merscope' })
     expect(
       detection.platform === 'merscope' ? detection.files.cellBoundaries : null,
+    ).toBe(undefined)
+    expect(
+      detection.platform === 'merscope' ? detection.files.detectedTranscripts : null,
     ).toBe(undefined)
   })
 
@@ -2704,6 +2734,75 @@ describe('manifests that declare files absent', () => {
       })
     } finally {
       create.mockRestore()
+      setDatasetManifest(baseUrl, undefined)
+    }
+  })
+
+  it('reads a GEO MERSCOPE transcripts name from a manifest, and skips transcripts declared absent', async () => {
+    const baseUrl = 'https://example.test/geo-merscope/explorer.json'
+    const manifest = (detectedTranscripts: string | null) => ({
+      version: 1,
+      platform: 'merscope',
+      files: {
+        cellByGene: 'GSM1_cell_by_gene.csv.gz',
+        cellMetadata: 'GSM1_cell_metadata.csv.gz',
+        cellBoundaries: null,
+        detectedTranscripts,
+      },
+    })
+    const tables = ok([
+      '/geo-merscope/GSM1_cell_by_gene.csv.gz',
+      '/geo-merscope/GSM1_cell_metadata.csv.gz',
+      '/geo-merscope/detected_transcripts.csv',
+    ])
+
+    try {
+      await expect(
+        detectSpatialDataset(baseUrl, {
+          fetcher: fetcherForResponses({
+            '/geo-merscope/explorer.json': () =>
+              Response.json(manifest('GSM1_detected_transcripts.csv.gz')),
+            ...tables,
+            '/geo-merscope/GSM1_detected_transcripts.csv.gz': () =>
+              new Response(null, { headers: { 'Content-Length': '3800000' } }),
+          }),
+        }),
+      ).resolves.toMatchObject({
+        platform: 'merscope',
+        files: {
+          detectedTranscripts: 'GSM1_detected_transcripts.csv.gz',
+          detectedTranscriptsByteLength: 3800000,
+        },
+      })
+      setDatasetManifest(baseUrl, undefined)
+      await expect(
+        detectSpatialDataset(baseUrl, {
+          fetcher: fetcherForResponses({
+            '/geo-merscope/explorer.json': () =>
+              Response.json(manifest('GSM1_detected_transcripts.csv.gz')),
+            ...tables,
+          }),
+        }),
+      ).rejects.toThrow(
+        /"files.detectedTranscripts" \(.*GSM1_detected_transcripts.csv.gz\) is not readable \(HTTP 404\)/,
+      )
+
+      setDatasetManifest(baseUrl, undefined)
+      const fetcher = fetcherForResponses({
+        '/geo-merscope/explorer.json': () => Response.json(manifest(null)),
+        ...tables,
+      })
+      const detection = await detectSpatialDataset(baseUrl, { fetcher })
+
+      expect(detection).toMatchObject({
+        platform: 'merscope',
+        manifest: { absent: ['cellBoundaries', 'detectedTranscripts'] },
+      })
+      expect(
+        detection.platform === 'merscope' ? detection.files.detectedTranscripts : null,
+      ).toBe(undefined)
+      expect(requested(fetcher)).not.toContain('/geo-merscope/detected_transcripts.csv')
+    } finally {
       setDatasetManifest(baseUrl, undefined)
     }
   })

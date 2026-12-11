@@ -1035,7 +1035,12 @@ export function App({ dependencies }: AppProps = {}) {
     },
     spatialData: { setSpatialDataControlState, spatialDataControlState },
     visium: { setVisiumControlState, visiumControlState },
-    merscope: { merscopeImageState, setMerscopeImageState },
+    merscope: {
+      merscopeImageState,
+      merscopeTranscripts,
+      setMerscopeImageState,
+      setMerscopeTranscripts,
+    },
     atera: { ateraImageState, setAteraImageState },
     visiumHd: {
       gridCellAssignmentState,
@@ -1555,9 +1560,11 @@ export function App({ dependencies }: AppProps = {}) {
   const platformAdapter = appPlatformAdapterFor(
     loadState,
     datasetPlatform,
-    spatialDataControlState.status === 'idle'
-      ? undefined
-      : spatialDataControlState.points,
+    datasetPlatform === 'merscope'
+      ? (merscopeTranscripts ?? undefined)
+      : spatialDataControlState.status === 'idle'
+        ? undefined
+        : spatialDataControlState.points,
   )
   // Points without a quality score (SpatialData) are coloured by feature
   // while Point color is on QV.
@@ -5174,6 +5181,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSpatialDataControlState,
       setVisiumControlState,
       setMerscopeImageState,
+      setMerscopeTranscripts,
       setAteraImageState,
       setImageCellsState,
     },

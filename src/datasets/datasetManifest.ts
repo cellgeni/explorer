@@ -122,6 +122,7 @@ export const VISIUM_MANIFEST_ABSENT_FILES = [
 
 export const MERSCOPE_MANIFEST_ABSENT_FILES = [
   'cellBoundaries',
+  'detectedTranscripts',
   ...MERSCOPE_OPTIONAL_FILES,
 ] as const
 

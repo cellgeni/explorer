@@ -7,9 +7,9 @@ From the capabilities in `src/features/app-shell/platformAdapter.ts`:
 | Feature                                        | Xenium                  | Atera                                       | Visium        | Visium HD         | MERSCOPE         | CosMx            | H5AD             | SpatialData      | Image            |
 | ---------------------------------------------- | ----------------------- | ------------------------------------------- | ------------- | ----------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- |
 | Cells section                                  | ✓                       | ✓                                           | Spots         | Bins              | ✓                | ✓                | ✓                | ✓                | —                |
-| Transcripts section                            | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
-| All-feature transcripts                        | Native density + exact  | Cell summary                                | —             | —                 | —                | —                | —                | —                | —                |
-| ROI transcript export                          | ✓                       | Selected genes                              | —             | —                 | —                | —                | —                | —                | —                |
+| Transcripts section                            | ✓                       | Selected genes                              | —             | —                 | With transcripts | —                | —                | With points      | —                |
+| All-feature transcripts                        | Native density + exact  | Cell summary                                | —             | —                 | Density + exact  | —                | —                | Density + exact  | —                |
+| ROI transcript export                          | ✓                       | Selected genes                              | —             | —                 | ✓                | —                | —                | ✓                | —                |
 | Magic Lens                                     | ✓                       | ✓                                           | Spots         | ✓                 | ✓                | ✓                | ✓                | ✓                | —                |
 | Cell card                                      | Cell Info + Z histogram | Observations + Z histogram (selected genes) | Observations  | Bin Info          | Observations     | Observations     | Observations     | Observations     | —                |
 | Cell-id annotations                            | ✓                       | ✓                                           | ✓             | —                 | ✓                | ✓                | ✓                | ✓                | —                |
@@ -26,3 +26,8 @@ From the capabilities in `src/features/app-shell/platformAdapter.ts`:
 | Visium image, library, and off-tissue controls | —                       | —                                           | ✓             | —                 | —                | —                | —                | —                | —                |
 | Boundary limit                                 | ✓                       | ✓                                           | ✓             | Disabled          | ✓                | ✓                | ✓                | ✓                | ✓                |
 | Morphology checkbox label                      | Morphology image        | Morphology image                            | Tissue image  | Tissue image      | Morphology image | Morphology image | Morphology image | Morphology image | Morphology image |
+
+MERSCOPE has transcripts for a run with `detected_transcripts.csv`, and
+SpatialData for a store whose view has a points element. Both are read whole
+the first time the Transcripts section asks for them (see
+[Transcripts](./layer-panel.md#transcripts)).

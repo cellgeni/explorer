@@ -1599,10 +1599,10 @@ async function runVisiumDiagnostics(
 }
 
 // HEAD, reporting the size; fails a file over `maxBytes`.
-// MERSCOPE tables and boundaries are read whole, so they need no Range
-// support; HEAD checks avoid downloading them. The .vzg is read by range.
-// Transcripts and the raw mosaics are listed when present, as the viewer
-// does not read them yet.
+// MERSCOPE tables, boundaries and transcripts are read whole, so they need
+// no Range support; HEAD checks avoid downloading them. The .vzg is read by
+// range. The raw mosaics are listed when present, as the viewer does not
+// read them yet.
 async function runMerscopeDiagnostics(
   detection: Extract<SpatialDatasetDetection, { readonly platform: 'merscope' }>,
   options: DatasetDiagnosticsOptions,
@@ -1610,7 +1610,7 @@ async function runMerscopeDiagnostics(
   const { baseUrl, files } = detection
   const absent = (key: DatasetManifestAbsentFile) =>
     manifestFileAbsent(detection.manifest, key)
-  const [cellByGene, cellMetadata, cellBoundaries, vzg, ...unread] = await Promise.all([
+  const [counts, metadata, boundaries, transcripts, vzg, mosaics] = await Promise.all([
     checkHeadFile(
       baseUrl,
       {
@@ -1661,6 +1661,35 @@ async function runMerscopeDiagnostics(
             false,
             options,
           ),
+    files.detectedTranscripts === undefined && absent('detectedTranscripts')
+      ? declaredAbsentCheck({
+          id: 'merscope-transcripts',
+          label: 'MERSCOPE transcripts',
+          path: baseUrl,
+        })
+      : files.detectedTranscripts === undefined
+        ? Promise.resolve(
+            diagnosticCheck({
+              id: 'merscope-transcripts',
+              label: 'MERSCOPE transcripts',
+              url: baseUrl,
+              required: false,
+              status: 'warning',
+              message: 'Not found',
+              startedAt: Date.now(),
+            }),
+          )
+        : checkHeadFile(
+            baseUrl,
+            {
+              id: 'merscope-transcripts',
+              label: 'MERSCOPE transcripts',
+              path: files.detectedTranscripts,
+            },
+            false,
+            options,
+            MERSCOPE_CSV_MAX_BYTES,
+          ),
     files.vzg === undefined && absent('vzg')
       ? declaredAbsentCheck({
           id: 'merscope-vzg',
@@ -1686,28 +1715,27 @@ async function runMerscopeDiagnostics(
             false,
             options,
           ),
-    ...[
-      {
-        id: 'merscope-transcripts',
-        label: 'MERSCOPE transcripts',
-        path: 'detected_transcripts.csv',
-      },
+    checkHeadFile(
+      baseUrl,
       {
         id: 'merscope-images',
         label: 'MERSCOPE mosaic images',
         path: 'images/manifest.json',
       },
-    ].map((file) => checkHeadFile(baseUrl, file, false, options)),
+      false,
+      options,
+    ),
   ])
 
   return [
-    cellByGene,
-    cellMetadata,
-    cellBoundaries,
+    counts,
+    metadata,
+    boundaries,
+    transcripts,
     vzg,
-    ...unread
-      .filter((check) => check.status === 'pass')
-      .map((check) => ({ ...check, message: `${check.message}; not shown yet` })),
+    ...(mosaics.status === 'pass'
+      ? [{ ...mosaics, message: `${mosaics.message}; not shown yet` }]
+      : []),
   ]
 }
 

@@ -1142,6 +1142,97 @@ describe('platformAdapter', () => {
     )
   })
 
+  it('gives a MERSCOPE run transcripts from the dataset only when it has detected_transcripts.csv', async () => {
+    const point = {
+      id: '6',
+      cellId: null,
+      cellAssignment: 'unassigned' as const,
+      featureName: 'GENE_A',
+      fovName: null,
+      position: { x: micrometers(1020), y: micrometers(2020) },
+      qv: Number.NaN,
+    }
+    const dataset = {
+      transcriptCapabilities: vi.fn(async () => ({ rawParquet: true, nativeZarr: true })),
+      transcriptAggregates: vi.fn(),
+      transcriptViewport: vi.fn(async () => ({
+        points: [point],
+        groups: [],
+        hitPointLimit: false,
+      })),
+    }
+    const getSpatialDataset = vi.fn(
+      async () => dataset,
+    ) as unknown as SpatialDatasetLoader
+    const loadTranscriptCapabilities = vi.fn()
+    const withTranscripts = appPlatformAdapterFor(
+      readyLoadState,
+      'merscope',
+      'detected_transcripts.csv',
+    )
+    const withoutTranscripts = appPlatformAdapterFor(readyLoadState, 'merscope')
+    const signal = new AbortController().signal
+
+    expect(withoutTranscripts.capabilities.transcripts).toBe(false)
+    expect(withoutTranscripts.effectiveTranscriptOverlay(true)).toBe(false)
+    expect(withTranscripts.kind).toBe('merscope')
+    expect(withTranscripts.capabilities).toMatchObject({
+      cells: true,
+      transcripts: true,
+      transcriptGeneOnlyFilter: false,
+      transcriptQualityScores: false,
+      cellTranscriptDistribution: false,
+      nucleusBoundaries: false,
+    })
+    expect(withTranscripts.effectiveTranscriptOverlay(true)).toBe(true)
+    // CosMx, which shares MERSCOPE's adapter, keeps no transcripts.
+    expect(
+      appPlatformAdapterFor(readyLoadState, 'cosmx', 'detected_transcripts.csv')
+        .capabilities.transcripts,
+    ).toBe(false)
+
+    await loadPlatformTranscriptCapabilities(
+      withTranscripts,
+      { getSpatialDataset, loadTranscriptCapabilities },
+      readyLoadState.url,
+      { signal },
+    )
+    expect(dataset.transcriptCapabilities).toHaveBeenCalledWith({ signal })
+    expect(loadTranscriptCapabilities).not.toHaveBeenCalled()
+
+    // Without selected genes, the export and the 3D view take every transcript.
+    await expect(
+      loadPlatformRoiTranscripts(
+        withTranscripts,
+        { getSpatialDataset, loadRoiTranscripts: vi.fn(), selectedGenes: [] },
+        readyLoadState.url,
+        selection,
+      ),
+    ).resolves.toMatchObject([{ featureName: 'GENE_A', cellId: null }])
+    await expect(
+      loadPlatformRegionTranscripts(
+        withTranscripts,
+        { getSpatialDataset, loadRegionTranscripts: vi.fn() },
+        readyLoadState.url,
+        selection,
+      ),
+    ).resolves.toEqual({ points: [point], hitPointLimit: false })
+    expect(dataset.transcriptViewport).toHaveBeenCalledWith(
+      selection.bbox,
+      expect.objectContaining({ featureNames: [] }),
+    )
+
+    // A run without the file keeps refusing the export.
+    await expect(
+      loadPlatformRoiTranscripts(
+        withoutTranscripts,
+        { getSpatialDataset, loadRoiTranscripts: vi.fn(), selectedGenes: [] },
+        readyLoadState.url,
+        selection,
+      ),
+    ).rejects.toThrow('MERSCOPE datasets do not support ROI transcript export.')
+  })
+
   it('exports and bins Atera transcripts for the selected genes only', async () => {
     const point = {
       id: '0,0:0',

@@ -640,6 +640,10 @@
           "$ref": "#/$defs/absentablePath",
           "description": "Cell boundary GeoParquet with EntityID and ZIndex columns, gzip allowed. Default cell_boundaries.parquet; vpt writes <method>_micron_space.parquet. Read whole. null: absent, so not looked for."
         },
+        "detectedTranscripts": {
+          "$ref": "#/$defs/absentablePath",
+          "description": "Transcripts CSV with global_x, global_y and gene columns, and cell_id when written, gzip allowed. Default detected_transcripts.csv. Read whole when Transcripts is first opened, up to 300 MiB and 5,000,000 transcripts. null: absent, so not looked for."
+        },
         "vzg": {
           "$ref": "#/$defs/absentablePath",
           "description": "The MERSCOPE Vizualizer .vzg zip, whose image pyramids are shown one stain and z plane at a time. Default: the one .vzg the folder's index page lists. Needs byte-range support. null: absent, so not looked for."

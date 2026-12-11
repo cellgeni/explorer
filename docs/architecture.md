@@ -221,7 +221,7 @@ match:
   - Platform: `visium`
 - 6b
   - Test: `cell_by_gene.csv` and `cell_metadata.csv` (probed alongside 6, with
-    `cell_boundaries.parquet`)
+    `cell_boundaries.parquet` and `detected_transcripts.csv`)
   - Platform: `merscope`
 - 7
   - Test: At least one complete `binned_outputs/square_*um` tier
