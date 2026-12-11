@@ -192,8 +192,9 @@ matrices.
   QPTIFF, SVS, NDPI, and page pyramids), with 8- or 16-bit samples and 1, 3,
   or 4 samples per pixel. Stripped levels are read in bands of whole rows
   (`src/tiff/strips.ts`); NDPI levels in bands of whole JPEG MCU rows,
-  decoded in blocks of restart intervals (`src/tiff/ndpi.ts`). NDPI files
-  over 4 GB are refused.
+  decoded in blocks of restart intervals (`src/tiff/ndpi.ts`), with IFDs
+  read at their 64-bit offsets (`src/tiff/ndpiDirectory.ts`), so files over
+  4 GB open too (since 2026-12-11).
 - Direct `.nd2` URLs, and Zenodo's `.nd2/content` ones (Nikon NIS-Elements,
   format versions 2 and 3, frames uncompressed or with lossless compression,
   8- or 16-bit samples), are read by their own loader

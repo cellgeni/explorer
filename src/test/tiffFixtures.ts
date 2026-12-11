@@ -53,10 +53,34 @@ export function buildTiff(images: readonly TestTiffImage[]): Uint8Array {
   return buildTiffFile(images).bytes
 }
 
-export function buildTiffFile(images: readonly TestTiffImage[]): TestTiffFile {
-  const bytes: number[] = [0x49, 0x49, 42, 0, 0, 0, 0, 0]
+// With `ndpi`, the layout a NanoZoomer writes (see src/tiff/ndpiDirectory.ts):
+// the header's first-IFD offset and each next-IFD offset are 8 bytes, and
+// each next-IFD offset is followed by the upper 32 bits of every entry's value
+// field. Everything after the 12-byte header stands `base` bytes further into
+// the file than in `bytes`, which tests serve sparsely to place IFDs and image
+// data past 4 GiB; `ifdOffsets` are where they stand in the file.
+export interface TestTiffFileOptions {
+  readonly ndpi?: { readonly base?: number }
+}
+
+export const NDPI_TEST_HEADER_BYTES = 12
+
+export function buildTiffFile(
+  images: readonly TestTiffImage[],
+  options: TestTiffFileOptions = {},
+): TestTiffFile {
+  const ndpi = options.ndpi !== undefined
+  const base = options.ndpi?.base ?? 0
+  const bytes: number[] = ndpi
+    ? [0x49, 0x49, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    : [0x49, 0x49, 42, 0, 0, 0, 0, 0]
   const ifdOffsets: number[] = []
   let nextIfdPointer = 4
+  // Where an offset in `bytes` stands in the file.
+  const absolute = (offset: number) =>
+    ndpi && offset >= NDPI_TEST_HEADER_BYTES ? offset + base : offset
+  const lowHigh = (value: number) =>
+    [value % 2 ** 32, Math.floor(value / 2 ** 32)] as const
 
   const append = (data: readonly number[]): number => {
     if (bytes.length % 2 === 1) {
@@ -140,7 +164,19 @@ export function buildTiffFile(images: readonly TestTiffImage[]): TestTiffFile {
     ]
     entries.sort((left, right) => left[0] - right[0])
 
-    const encoded = entries.map(([tag, type, values]) => {
+    const encoded = entries.map(([tag, type, givenValues]) => {
+      // Offsets to image data as they stand in the file, an NDPI's lower
+      // halves in a list of them.
+      const offsetTag =
+        ndpi && (tag === 273 || tag === 324) && typeof givenValues !== 'string'
+      const fileOffsets =
+        offsetTag && typeof givenValues !== 'string'
+          ? givenValues.map((value) => (value === 0 ? 0 : absolute(value)))
+          : []
+      const values =
+        offsetTag && typeof givenValues !== 'string'
+          ? fileOffsets.map((value) => value % 2 ** 32)
+          : givenValues
       const data =
         typeof values === 'string'
           ? [...new TextEncoder().encode(values), 0]
@@ -160,11 +196,21 @@ export function buildTiffFile(images: readonly TestTiffImage[]): TestTiffFile {
             ? values.length / 2
             : values.length
 
+      // A single offset to image data (StripOffsets, TileOffsets) keeps its
+      // upper half beside it in an NDPI, as tag data's offset does.
+      const [low, high] =
+        data.length <= 4
+          ? offsetTag && count === 1
+            ? lowHigh(fileOffsets[0] ?? 0)
+            : [-1, 0]
+          : lowHigh(absolute(append(data)))
+
       return {
         tag,
         type,
         count,
-        value: data.length <= 4 ? [...data, 0, 0, 0, 0].slice(0, 4) : u32(append(data)),
+        value: low < 0 ? [...data, 0, 0, 0, 0].slice(0, 4) : u32(low),
+        high,
       }
     })
     const ifdOffset = append([
@@ -175,13 +221,16 @@ export function buildTiffFile(images: readonly TestTiffImage[]): TestTiffFile {
         ...u32(count),
         ...value,
       ]),
-      ...u32(0),
+      ...(ndpi
+        ? [...u32(0), ...u32(0), ...encoded.flatMap(({ high }) => u32(high))]
+        : u32(0)),
     ])
+    const [ifdLow, ifdHigh] = lowHigh(absolute(ifdOffset))
 
-    u32(ifdOffset).forEach((byte, index) => {
+    ;[...u32(ifdLow), ...(ndpi ? u32(ifdHigh) : [])].forEach((byte, index) => {
       bytes[nextIfdPointer + index] = byte
     })
-    ifdOffsets.push(ifdOffset)
+    ifdOffsets.push(absolute(ifdOffset))
     nextIfdPointer = ifdOffset + 2 + encoded.length * 12
   }
 

@@ -29,9 +29,6 @@ export const NDPI_MCU_STARTS_TAG = 65426
 // Written by files over 4 GB, whose offsets need more than 32 bits.
 export const NDPI_MCU_STARTS_HIGH_BYTES_TAG = 65432
 
-export const NDPI_OVER_4GB_MESSAGE =
-  'The NDPI is larger than 4 GB, which stores offsets in a form this viewer does not read. Convert it to pyramidal OME-TIFF.'
-
 // NDPI levels are shown as tiles of this size, cut from decoded blocks.
 export const NDPI_TILE_SIZE = 512
 
@@ -562,7 +559,7 @@ export function ndpiBlockDecodeOptions(
     samplesPerPixel: geometry.samplesPerPixel,
     planarConfiguration: 1,
     ...(photometric === undefined ? {} : { photometric }),
-    ...(dcOnly ? { jpegDcOnly: true } : {}),
+    ...(dcOnly ? { jpegDcOnly: true } : { jpegBrowserDecode: true }),
     width,
     rowBytes: width * geometry.samplesPerPixel,
     stripRows: [height],

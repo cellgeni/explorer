@@ -113,6 +113,56 @@ export async function decodeJpegTileBitmap(
   }
 }
 
+// The RGB samples of a three-component tile `width` by `height` pixels, from
+// the browser's JPEG decoder, read back through a canvas. Undefined when the
+// browser cannot decode it here, or decodes it to another size.
+export async function decodeJpegTileSamples(
+  tile: JpegTileStream,
+  width: number,
+  height: number,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  if (typeof OffscreenCanvas !== 'function') {
+    return undefined
+  }
+
+  const bitmap = await decodeJpegTileBitmap(tile)
+
+  if (bitmap === undefined) {
+    return undefined
+  }
+
+  try {
+    if (bitmap.width !== width || bitmap.height !== height) {
+      return undefined
+    }
+
+    const context = new OffscreenCanvas(width, height).getContext('2d', {
+      willReadFrequently: true,
+    })
+
+    if (context === null) {
+      return undefined
+    }
+
+    context.drawImage(bitmap, 0, 0)
+
+    const rgba = context.getImageData(0, 0, width, height).data
+    const rgb = new Uint8Array(width * height * 3)
+
+    for (let source = 0, target = 0; target < rgb.length; source += 4, target += 3) {
+      rgb[target] = rgba[source] ?? 0
+      rgb[target + 1] = rgba[source + 1] ?? 0
+      rgb[target + 2] = rgba[source + 2] ?? 0
+    }
+
+    return rgb
+  } catch {
+    return undefined
+  } finally {
+    bitmap.close()
+  }
+}
+
 // JFIF YCbCr to RGB, in place, for interleaved 8-bit samples.
 export function convertYCbCrToRgb(samples: Uint8Array): void {
   for (let offset = 0; offset + 2 < samples.length; offset += 3) {

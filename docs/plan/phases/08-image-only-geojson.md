@@ -45,7 +45,7 @@ instead of extending cell-ID annotations. Shipped on 2026-07-09 (`f7ff9c5`,
       only image-only.
 - [x] Document converting unsupported NDPI to pyramidal OME-TIFF
       (`docs/image-only-and-geojson.md`). Since [Phase 19](19-ndpi.md), only
-      files over 4 GB need converting.
+      files over 4 GB needed converting, and since 2026-12-11 none do.
 
 ## Test Plan
 

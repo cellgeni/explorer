@@ -4,7 +4,6 @@ import { morphologyImageFromPyramidLoader } from '../data/morphologyImage'
 import { clearOpenTiffFiles, openTiff } from './loader'
 import {
   isNdpiUrl,
-  NDPI_OVER_4GB_MESSAGE,
   ndpiBandByteRange,
   ndpiBlockDecodeOptions,
   ndpiBlockJpeg,
@@ -19,13 +18,13 @@ import {
 } from './ndpi'
 import type { NdpiIfdSummary, NdpiLevelGeometry, NdpiPlanOptions } from './ndpi'
 import { svsChannelInfo } from './svs'
-import { readTiffHeader } from './tiffSniff'
 import {
   decodeWholeJpeg,
   mcuStarts,
   NDPI_FIXTURE_SIZES,
   ndpiFixtureFile,
   ndpiFixtureJpeg,
+  sparseNdpiFixture,
   withZeroFrameWidth,
 } from '../test/ndpiFixtures'
 import type { NdpiFixtureJpeg } from '../test/ndpiFixtures'
@@ -302,6 +301,7 @@ describe('NDPI blocks', () => {
           )
 
           expect([jpeg.width, jpeg.height]).toEqual([window.width, window.height])
+          expect(options.jpegBrowserDecode).toBe(true)
           expect(decoded).toEqual(crop(whole, width, window))
         }
       }
@@ -353,6 +353,7 @@ describe('NDPI blocks', () => {
           window.width,
           window.height,
         ])
+        expect(options.jpegBrowserDecode).toBeUndefined()
         expect(decoded).toEqual(crop(wholeDc, whole.width, window))
       }
     },
@@ -690,8 +691,28 @@ describe('openTiff with an NDPI', () => {
     )
   })
 
-  it('refuses files over 4 GB', async () => {
-    const url = 'https://example.test/slides/huge.ndpi'
+  it('reads McuStartsHighBytes as the upper halves of the restart offsets', async () => {
+    const url = 'https://example.test/slides/high-bytes.ndpi'
+    const level0 = withZeroFrameWidth(ndpiFixtureJpeg('level0'))
+    const zeros = mcuStarts(level0).map(() => 0)
+    stubRangeFetch(
+      url,
+      ndpiFixtureFile({
+        levelTags: (name) => (name === 'level0' ? [[65432, TIFF_LONG, zeros]] : []),
+      }),
+    )
+    const loader = await openTiff(url)
+
+    expect(
+      crop(await loader.fetchTileBytes(0, 0, 0), 512, {
+        left: 0,
+        top: 0,
+        width: 118,
+        height: 44,
+      }),
+    ).toEqual(await decodeWholeJpeg('level0'))
+
+    clearOpenTiffFiles()
     stubRangeFetch(
       url,
       ndpiFixtureFile({
@@ -699,28 +720,19 @@ describe('openTiff with an NDPI', () => {
       }),
     )
 
-    await expect(openTiff(url)).rejects.toThrow(NDPI_OVER_4GB_MESSAGE)
+    await expect((await openTiff(url)).fetchTileBytes(0, 0, 0)).rejects.toThrow(
+      'lists 6 restart intervals but 2 upper halves of their offsets',
+    )
   })
 
-  it('refuses a file over 4 GB on a host that hides the size, by its header', async () => {
-    // A 4.3 GB file as NanoZoomer writes one, served sparse: its first IFD is
-    // past 4 GiB, so the header's 4-byte offset points into the JPEG data,
-    // and the upper half follows it. The host answers `Content-Range: …/*`.
-    const fixture = ndpiFixtureFile()
-    const fixtureIfd = readTiffHeader(fixture.slice(0, 12))?.ifdOffsets[0] ?? 0
-    const ifd = fixture.slice(fixtureIfd, fixtureIfd + 2048)
-    const ifdOffset = 0x1_0000_0100
-    const header = new Uint8Array(12)
-    const view = new DataView(header.buffer)
-    header.set([0x49, 0x49, 42, 0])
-    view.setUint32(4, 0x100, true)
-    view.setUint32(8, 1, true)
-    const byteAt = (offset: number) =>
-      offset < 12
-        ? (header[offset] ?? 0)
-        : offset >= ifdOffset && offset < ifdOffset + ifd.length
-          ? (ifd[offset - ifdOffset] ?? 0)
-          : 0xab
+  // As NanoZoomer writes a slide over 4 GiB (plan 19): the levels and every
+  // IFD past it, offsets with their upper halves beside them, the header's
+  // first-IFD offset in 8 bytes. Served sparse, on a host that hides the
+  // size (`Content-Range: …/*`), as Zenodo does.
+  it('opens an NDPI over 4 GiB, by its name or its header, at every level', async () => {
+    const base = 2 ** 32 + 1_000
+    const file = sparseNdpiFixture(ndpiFixtureFile({ base }), base)
+    const requested: number[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -731,13 +743,13 @@ describe('openTiff with an NDPI', () => {
           return new Response(null, { status: 416 })
         }
         const start = Number(range[1])
-        const end = Number(range[2])
-        const body = Uint8Array.from({ length: end - start + 1 }, (_, index) =>
-          byteAt(start + index),
-        )
+        const body = file.range(start, Number(range[2]))
+        requested.push(start)
         return new Response(body, {
           status: 206,
-          headers: { 'Content-Range': `bytes ${start}-${end}/*` },
+          headers: {
+            'Content-Range': `bytes ${start}-${String(start + body.byteLength - 1)}/*`,
+          },
         })
       }),
     )
@@ -746,8 +758,45 @@ describe('openTiff with an NDPI', () => {
       'https://example.test/records/1/files/huge.ndpi/content',
       'https://example.test/files/huge',
     ]) {
-      await expect(openTiff(url)).rejects.toThrow(NDPI_OVER_4GB_MESSAGE)
+      clearOpenTiffFiles()
+      const loader = await openTiff(url)
+
+      expect([loader.numLevels, loader.imageWidth, loader.imageHeight]).toEqual([
+        3, 118, 44,
+      ])
+
+      for (const [level, name] of [
+        [0, 'level0'],
+        [1, 'level1'],
+        [2, 'level2'],
+      ] as const) {
+        const [width, height] = NDPI_FIXTURE_SIZES[name]
+
+        expect(
+          crop(await loader.fetchTileBytes(level, 0, 0), 512, {
+            left: 0,
+            top: 0,
+            width,
+            height,
+          }),
+          `${url} level ${String(level)}`,
+        ).toEqual(await decodeWholeJpeg(name))
+      }
+
+      const macro = await openTiff(`${url}#ifd=3`)
+
+      expect(
+        crop(await macro.fetchTileBytes(0, 0, 0), 256, {
+          left: 0,
+          top: 0,
+          width: 40,
+          height: 20,
+        }),
+      ).toEqual(await decodeWholeJpeg('macro'))
     }
+
+    // Nothing was read between the header's block and 4 GiB.
+    expect(requested.filter((start) => start >= 65_536 && start < 2 ** 32)).toEqual([])
   })
 })
 

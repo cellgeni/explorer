@@ -251,8 +251,9 @@ added. A PNG or JPEG found this way is read by the raster reader whatever its
 name (`raster` in `OpenImagePyramidOptions`).
 An NDPI over 4 GB keeps the upper half of the offset in the next 4 header
 bytes, which is tried when the 4-byte offset does not lead to an IFD. The
-loader then opens the file by its format tag, as it opens an NDPI saved under
-a `.tif` name.
+loader then opens the file as an NDPI, as it opens an NDPI saved under a
+`.tif` name, and reads its IFDs with their 64-bit offsets
+(`src/tiff/ndpiDirectory.ts`).
 
 Every probe is sent once and gives up after 15 s without bytes, its body
 included (`fetchWithRetry`, see
