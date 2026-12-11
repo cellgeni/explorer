@@ -171,6 +171,7 @@ import {
   usePanelCell,
   usePanelLens,
   usePanelPlatform,
+  usePanelUnitLabel,
   usePanelSelection,
 } from './usePanelTools'
 import {
@@ -1116,6 +1117,7 @@ function LinkedSectionPanel({
   }
   const showsSectionCells = cells !== null && showsCells
   const platform = usePanelPlatform(entry.url, toolLoaders, showsSectionCells)
+  const unitLabel = usePanelUnitLabel(entry.url, toolLoaders, showsSectionCells)
   const selectUnavailable =
     toolLoaders === null
       ? 'Not offered here'
@@ -1338,6 +1340,7 @@ function LinkedSectionPanel({
         state={selectionState}
         selectedGenes={coloring.genes}
         matrixLabel={sectionTable ? matrixLabel : undefined}
+        unitLabel={unitLabel ?? undefined}
         onShowGene={onShowGene}
         onClose={() => {
           setTools((current) => ({ ...current, selection: null }))
@@ -1351,6 +1354,7 @@ function LinkedSectionPanel({
         annotationLabels={pickClass === undefined ? NO_LABELS : [pickClass]}
         observations={sectionTable}
         matrixLabel={sectionTable ? matrixLabel : undefined}
+        unitLabel={unitLabel ?? undefined}
         onClose={() => {
           setTools((current) => ({ ...current, pick: null }))
         }}

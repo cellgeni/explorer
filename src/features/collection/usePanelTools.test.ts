@@ -46,6 +46,7 @@ const stats = (gene: string, cellCount: number): RoiGeneStats => ({
 function loaders(overrides: Partial<PanelToolLoaders> = {}) {
   return {
     platform: vi.fn(() => Promise.resolve('h5ad' as const)),
+    unitLabel: vi.fn(() => Promise.resolve('µm')),
     loadRoiCells: vi.fn<PanelToolLoaders['loadRoiCells']>(() => Promise.resolve([])),
     loadRoiGeneStats: vi.fn<PanelToolLoaders['loadRoiGeneStats']>((_url, cells) =>
       Promise.resolve(stats('CD3E', cells.length)),

@@ -135,7 +135,14 @@ describe('what a panel’s tools read', () => {
     hitCellLimit: false,
   }
 
-  function setup(platform: Platform, options: { readonly openUrl?: string } = {}) {
+  function setup(
+    platform: Platform,
+    options: {
+      readonly openUrl?: string
+      readonly unitSource?: 'declared' | 'unknown'
+      readonly coordinateEmbedding?: string
+    } = {},
+  ) {
     const overview: CellOverviewPoint[] = [
       { cellId: 'a' as CellId, position: point(0, 0), transcriptCount: 0 },
       {
@@ -146,7 +153,17 @@ describe('what a panel’s tools read', () => {
       },
     ]
     const dataset = {
-      meta: vi.fn(() => Promise.resolve({ platform })),
+      meta: vi.fn(() =>
+        Promise.resolve({
+          platform,
+          ...(options.coordinateEmbedding === undefined
+            ? {}
+            : { coordinateEmbedding: options.coordinateEmbedding }),
+        }),
+      ),
+      ...(options.unitSource === undefined
+        ? {}
+        : { units: vi.fn(() => Promise.resolve({ source: options.unitSource })) }),
       cells: vi.fn(() => Promise.resolve(CELLS)),
       matrix: vi.fn(() => Promise.resolve({ cells: new Map(), genes: [] })),
       overview: vi.fn(() => Promise.resolve(overview)),
@@ -189,6 +206,19 @@ describe('what a panel’s tools read', () => {
       loadCellRow,
     }
   }
+
+  it('gives the unit of the section’s areas as the main view does (plan 30)', async () => {
+    await expect(
+      setup('spatialdata', { unitSource: 'unknown' }).loaders.unitLabel(URL),
+    ).resolves.toBe('units')
+    await expect(
+      setup('spatialdata', { unitSource: 'declared' }).loaders.unitLabel(URL),
+    ).resolves.toBe('µm')
+    await expect(
+      setup('h5ad', { coordinateEmbedding: 'X_umap' }).loaders.unitLabel(URL),
+    ).resolves.toBe('units')
+    await expect(setup('xenium').loaders.unitLabel(URL)).resolves.toBe('µm')
+  })
 
   it('opens the section as its preview does, planned once', async () => {
     const { loaders, previewLoaders, getSpatialDataset } = setup('xenium')

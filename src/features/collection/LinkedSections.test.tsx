@@ -956,9 +956,10 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     { id: 'b' as CellId, position: { x: micrometers(10), y: micrometers(10) } },
   ]
 
-  function toolLoaders(platform: Platform = 'h5ad') {
+  function toolLoaders(platform: Platform = 'h5ad', unitLabel = 'µm') {
     return {
       platform: vi.fn(() => Promise.resolve(platform)),
+      unitLabel: vi.fn(() => Promise.resolve(unitLabel)),
       loadRoiCells: vi.fn<PanelToolLoaders['loadRoiCells']>(() => Promise.resolve(CELLS)),
       loadRoiGeneStats: vi.fn(() => Promise.resolve(STATS)),
       loadCell: vi.fn((_url: string, pick: PanelCellPick) =>
@@ -1005,6 +1006,20 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear the selection in s2' }))
     expect(screen.queryByRole('region', { name: 'Selection in s2' })).toBeNull()
     expect(document.querySelector('.linked-section-selection')).toBeNull()
+  })
+
+  it('gives a section without units its area in units² (plan 30)', async () => {
+    const loaders = toolLoaders('spatialdata', 'units')
+    await renderPanel({ toolLoaders: loaders })
+
+    choosePanelTool('Box selection')
+    drag([100, 100], [300, 250])
+
+    const card = await screen.findByRole('region', { name: 'Selection in s2' })
+    await waitFor(() => {
+      expect(card).toHaveTextContent(/2 cells · [\d,.]+ units²/)
+    })
+    expect(loaders.unitLabel).toHaveBeenCalledWith(SECTION.url, expect.any(AbortSignal))
   })
 
   it('reads a selection drawn over a turned section in the section’s coordinates', async () => {

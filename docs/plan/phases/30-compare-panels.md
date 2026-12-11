@@ -416,8 +416,13 @@ Known gaps:
       has no outline shape metrics or z-axis histogram.
 - [ ] A panel's tool, selection, cell and lens are not in the link or in
       screenshots.
-- [ ] Areas are in µm², as the panel's Measure gives lengths: a SpatialData
-      section whose units are unknown is not told apart.
+- [x] Areas were in µm², as the panel's Measure gives lengths: a SpatialData
+      section whose units are unknown was not told apart. Since 2026-12-11
+      a panel's Selection and Cell cards give areas in the section's own
+      unit (`unitLabel` among the panel's loaders), `units²` as the main
+      view's where the section's units are unknown.
+- [ ] A panel's Measure labels lengths µm whatever the units of the
+      coordinates it shows.
 
 ## Later
 
