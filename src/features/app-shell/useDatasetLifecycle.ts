@@ -2247,6 +2247,21 @@ export function useDatasetLifecycle({
               setSpatialDataControlState(spatialDataControlReady(summary, selection))
             })
             appendDebugEvent(spatialDataViewLogLine(summary))
+
+            // A link, manifest or collection can name a coordinate system the
+            // store lacks, and a section would then be shown out of its
+            // registration.
+            if (
+              selection.coordinateSystem !== undefined &&
+              selection.coordinateSystem !== summary.coordinateSystem
+            ) {
+              notifyFallbackWhenCommitted({
+                source: 'SpatialData view',
+                message: `The store has no coordinate system ${selection.coordinateSystem}, so it opened in ${summary.coordinateSystem}.`,
+                action: `Name one of its coordinate systems (${summary.coordinateSystems.join(', ')}), or choose one in View options.`,
+                coalesceKey: `spatialdata-coordinate-system:${requestedUrl}`,
+              })
+            }
           }
 
           if (!(await loadAnnDataOverview(dataset, 'SpatialData'))) {

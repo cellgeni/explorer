@@ -2,6 +2,7 @@ import { datasetFetch } from '../data/datasetFetch'
 import { S3AccessError } from '../data/s3Access'
 import {
   collectionImageFor,
+  collectionStoreCoordinateSystemFor,
   datasetFileUrl,
   datasetImageFor,
   datasetManifestFor,
@@ -483,8 +484,9 @@ export function visiumViewFor(baseUrl: string): AnnDataVisiumView {
 }
 
 // The viewer's selection (`selection`, else the one set for the URL), else
-// the dataset manifest's `options`. A manifest only sets the starting view:
-// any selection made since replaces it whole, because images and units
+// the dataset manifest's `options`, with the coordinate system a collection
+// entry names over them. A manifest or collection only sets the starting
+// view: any selection made since replaces it whole, because images and units
 // belong to one coordinate system.
 export function spatialDataSelectionFor(
   baseUrl: string,
@@ -492,13 +494,18 @@ export function spatialDataSelectionFor(
 ): SpatialDataSelection {
   const key = normalizeBaseUrl(baseUrl)
   const chosen = selection ?? spatialDataSelections.get(key)
-  const manifest = datasetManifestFor(key)
 
-  return chosen !== undefined && Object.keys(chosen).length > 0
-    ? chosen
-    : manifest?.platform === 'spatialdata'
-      ? manifest.options
-      : {}
+  if (chosen !== undefined && Object.keys(chosen).length > 0) {
+    return chosen
+  }
+
+  const manifest = datasetManifestFor(key)
+  const manifestOptions = manifest?.platform === 'spatialdata' ? manifest.options : {}
+  const coordinateSystem = collectionStoreCoordinateSystemFor(key)
+
+  return coordinateSystem === undefined
+    ? manifestOptions
+    : { ...manifestOptions, coordinateSystem }
 }
 const DATASET_PROBE_TIMEOUT_MS = 15_000
 // The folder index only saves requests, so a slow one is not waited for long.
