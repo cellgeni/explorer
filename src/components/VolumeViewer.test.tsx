@@ -667,6 +667,24 @@ describe('VolumeViewer overlay', () => {
     expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
   })
 
+  it('hides the tooltip on Escape until the pointer reaches another item', () => {
+    const { view } = renderViewer({ overlay: overlayOf({}) })
+
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 1))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toBeNull()
+    act(() => {
+      deckGlMock.props.onHover?.(pick(VOLUME_CELLS_LAYER_ID, 0))
+    })
+    expect(view.querySelector('.overview-cell-hover-tooltip')).toHaveTextContent('cell-a')
+  })
+
   it('shows no tooltip with Hover tooltips off, but still tells of a hovered transcript', () => {
     const onTranscriptHover = vi.fn()
     const { view } = renderViewer({

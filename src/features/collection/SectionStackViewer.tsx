@@ -22,6 +22,7 @@ import {
   Slider,
   Switch,
 } from '../../components/ui'
+import { useEscapeHiddenTip } from '../../components/ui/useEscapeHidesTip'
 import { fittedVolumeViewState } from '../../components/volumeViewerModel'
 import { OrbitAxes } from '../../components/OrbitAxes'
 import { viewAlongAxis, type OrbitAxisName } from '../../components/orbitAxesModel'
@@ -523,6 +524,10 @@ export function SectionStackViewer({
     },
     [cellsMode, genes, hoverTooltips, inputs, sections, stack.targets],
   )
+  // Escape hides the tip until the pointer reaches another item.
+  const hoverHidden = useEscapeHiddenTip(
+    hover === null || !hoverTooltips ? null : hover.text,
+  )
   // Stays the same while nothing moves, as the axes are redrawn on each hover
   // otherwise.
   const lookAlong = useCallback(
@@ -990,7 +995,7 @@ export function SectionStackViewer({
           </p>
         ) : null}
       </div>
-      {hover === null || !hoverTooltips ? null : (
+      {hover === null || hoverHidden || !hoverTooltips ? null : (
         <PointerTooltip x={hover.x} y={hover.y} className="linked-section-tooltip">
           {hover.text}
         </PointerTooltip>

@@ -961,7 +961,7 @@ GeoJSON shapes, on all platforms (`src/features/annotations/geometricAnnotationM
 - `Import GeoJSON`: `.geojson` / `.json` FeatureCollection, Feature or bare
   array of features (QuPath's export); Polygon and MultiPolygon features, other
   features skipped
-- `Export GeoJSON`: Downloads `geometric-annotations.geojson` in the
+- `Export GeoJSON`: Downloads `{dataset}-geometric-annotations.geojson` in the
   `Shape coordinates` units, as QuPath reads annotations: the saved
   selections (name, colour, visibility) and then the shapes. Enabled when
   there is either

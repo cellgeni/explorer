@@ -592,6 +592,11 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Export GeoJSON' }))
 
       expect(downloadClickSpy).toHaveBeenCalledTimes(1)
+      // Named after the dataset, as the other exports are.
+      expect(downloadClickSpy.mock.contexts[0]).toHaveProperty(
+        'download',
+        'sample-geometric-annotations.geojson',
+      )
       const blob = createObjectUrlSpy.mock.calls[0]?.[0]
       expect(blob).toBeInstanceOf(Blob)
 

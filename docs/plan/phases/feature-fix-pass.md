@@ -167,12 +167,9 @@ moved here:
   - the 2D Legend stays behind a 3D view (F10, ISS-172);
   - Redraw has no visible pressed style (F11);
   - `cell_area` names no unit, and the export Background and PNG size are
-    not remembered (F12; the Selection GeoJSON names `coordinate_unit` only
-    for known units since 2026-12-11);
+    not remembered (F12);
   - the collection description is in Dataset info only; no manifest field
-    for class colours; position colours can repeat across two sets (F12);
-  - `geometric-annotations.geojson` has no dataset prefix (F12);
-  - the 3D views' hover tooltips have no Escape (F12).
+    for class colours; position colours can repeat across two sets (F12).
 - [ ] Wave 5, design system consolidation (outside this review's fix
       stage, owner 2026-12-09):
   - controls onto the primitives (ISS-009 to ISS-013, ISS-018);
@@ -181,6 +178,11 @@ moved here:
   - shared chrome for windows, the legend and the sheet (ISS-032).
 - [ ] Deferred features (owner, 2026-12-09): two genes shown apart
       (ISS-132) and a marker-gene ranking for a class (ISS-150).
+- [x] Closed since the review (2026-12-11): the Selection GeoJSON names
+      `coordinate_unit` only where the dataset's lengths are micrometres; the
+      shapes export is `{dataset}-geometric-annotations.geojson`; Escape hides
+      the 3D views' hover tooltips until the pointer reaches another item
+      (all F12).
 - [ ] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
       part in this review (D7, D8).

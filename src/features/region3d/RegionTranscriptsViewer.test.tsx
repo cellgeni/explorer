@@ -420,6 +420,29 @@ describe('RegionTranscriptsViewer', () => {
     expect(screen.getByText('Cell cell-b')).toBeTruthy()
   })
 
+  it('hides the tooltip on Escape until the pointer reaches another transcript', async () => {
+    await renderViewer()
+    const hover = (index: number) => {
+      act(() => {
+        deckGlMock.props.onHover?.({
+          layer: { id: REGION_TRANSCRIPTS_LAYER_ID },
+          index,
+          x: 5,
+          y: 5,
+        })
+      })
+    }
+
+    hover(1)
+    expect(screen.getByText('KRT19')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText('KRT19')).toBeNull()
+    hover(1)
+    expect(screen.queryByText('KRT19')).toBeNull()
+    hover(0)
+    expect(screen.getByText('EPCAM')).toBeTruthy()
+  })
+
   it('reads again when the selection changes, cancelling the read before', async () => {
     const signals: AbortSignal[] = []
     const shown = props({

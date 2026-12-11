@@ -275,6 +275,34 @@ describe('SectionStackViewer', () => {
     expect(stackRenders()).toHaveLength(before)
   })
 
+  it('hides the hover tip on Escape until the pointer reaches another cell', () => {
+    deck.renders.length = 0
+    render(<CellView depths={[0, 5, 10]} />)
+    const hover = (index: number) => {
+      act(() => {
+        deck.renders
+          .filter(({ viewId }) => viewId === 'section-stack')
+          .at(-1)
+          ?.props.onHover?.({
+            index,
+            x: 20,
+            y: 10,
+            layer: { id: 'section-stack-0-cells' },
+          })
+      })
+    }
+
+    hover(1)
+    expect(screen.getByText(/z 5 µm/)).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText(/z 5 µm/)).toBeNull()
+    // The same cell keeps it hidden; another shows its own.
+    hover(1)
+    expect(screen.queryByText(/z 5 µm/)).toBeNull()
+    hover(2)
+    expect(screen.getByText(/z 10 µm/)).toBeInTheDocument()
+  })
+
   it('moves from the keyboard on its named canvas, and Home resets it (EXP-319)', () => {
     deck.renders.length = 0
     render(<CellView depths={[0, 5, 10]} />)

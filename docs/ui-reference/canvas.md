@@ -515,7 +515,10 @@ above it where the view's right or bottom edge would cut it off
 for it either way, it keeps as far inside as it goes. Escape hides it until the
 pointer reaches another cell, bin, outline or transcript, or leaves and comes
 back (WCAG 1.4.13; `hoverCardsKey` in `src/components/viewerHoverModel.ts`).
-That Escape does nothing else, such as leaving the active tool.
+That Escape does nothing else, such as leaving the active tool. The 3D views
+(the volume, the section stack and its 3D cells, and a selection's
+transcripts) hide their tooltips on Escape in the same way, until the pointer
+reaches another item (`useEscapeHiddenTip`, `src/components/ui/useEscapeHidesTip.ts`).
 
 With the setting off and no transcripts drawn, ViewerCore gives deck.gl
 `onHover={null}` rather than leaving the prop out: deck.gl merges props, so a

@@ -26,6 +26,7 @@ import {
   Slider,
   Switch,
 } from '../../components/ui'
+import { useEscapeHiddenTip } from '../../components/ui/useEscapeHidesTip'
 import { noWebgl2Notice, useDeckWebgl2 } from '../../components/useDeckDeviceLoss'
 import { TranscriptHoverTooltip } from '../../components/viewerHoverTooltips'
 import { VolumeViewerHint } from '../../components/VolumeViewerHint'
@@ -125,6 +126,8 @@ interface RegionHover {
   readonly pick: RegionPick
   readonly x: number
   readonly y: number
+  // The picked layer and object, which Escape hides the tip for.
+  readonly key: string
 }
 
 // @deck.gl/react redraws every layer after each render of <DeckGL>, even
@@ -384,10 +387,21 @@ export function RegionTranscriptsViewer({
   const handleHover = useCallback(
     (info: PickingInfo) => {
       const pick = regionPick(info, layerInput)
-      setHover(pick === null ? null : { pick, x: info.x, y: info.y })
+      setHover(
+        pick === null
+          ? null
+          : {
+              pick,
+              x: info.x,
+              y: info.y,
+              key: `${info.layer?.id ?? ''}:${info.index.toString()}`,
+            },
+      )
     },
     [layerInput],
   )
+  // Escape hides the tip until the pointer reaches another item.
+  const hoverHidden = useEscapeHiddenTip(hover?.key ?? null)
   const handleClick = useCallback(
     (info: PickingInfo) => {
       const pick = regionPick(info, layerInput)
@@ -737,7 +751,7 @@ export function RegionTranscriptsViewer({
           </p>
         ) : null}
       </div>
-      {hover === null ? null : (
+      {hover === null || hoverHidden ? null : (
         <RegionHoverTooltip
           hover={hover}
           points={points}

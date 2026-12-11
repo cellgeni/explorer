@@ -378,6 +378,7 @@ import {
 } from './features/morphology/morphologyFrame'
 import { useTimePointPlayback } from './features/morphology/useTimePointPlayback'
 import { morphologyTimePointDescription } from './features/morphology/morphologyTimePoint'
+import { plotFileName } from './features/plots/plotExport'
 import { useChannelSets } from './features/morphology/useChannelSets'
 import { formatChannelSetsLink } from './features/morphology/channelSets'
 import { MorphologyVolumeView } from './features/morphology/MorphologyVolumeView'
@@ -4106,8 +4107,10 @@ export function App({ dependencies }: AppProps = {}) {
         return
       }
 
+      // `{dataset}-geometric-annotations.geojson`, named as the other
+      // exports are (a11y-ui review F12).
       downloadTextFile(
-        'geometric-annotations.geojson',
+        plotFileName(loadedDatasetUrl ?? '', 'geometric-annotations', null, 'geojson'),
         geometricAnnotationsToGeoJson(
           [...selectionsAsGeometricAnnotations(selections), ...geometricAnnotations],
           {
@@ -4121,7 +4124,12 @@ export function App({ dependencies }: AppProps = {}) {
         `GeoJSON annotations exported: ${selections.length.toLocaleString()} selections and ${geometricAnnotations.length.toLocaleString()} shapes in ${unit}s`,
       )
     },
-    [appendDebugEvent, geometricAnnotationPixelFrame, geometricAnnotations],
+    [
+      appendDebugEvent,
+      geometricAnnotationPixelFrame,
+      geometricAnnotations,
+      loadedDatasetUrl,
+    ],
   )
   const handleClearGeometricAnnotations = useCallback(() => {
     if (geometricAnnotations.length === 0) {

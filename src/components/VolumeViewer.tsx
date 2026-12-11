@@ -28,6 +28,7 @@ import { OverviewCellHoverTooltip, TranscriptHoverTooltip } from './viewerHoverT
 import { volumePick, type VolumeOverlay, type VolumePick } from './volumeOverlayPicking'
 import { noWebgl2Notice, useDeckWebgl2 } from './useDeckDeviceLoss'
 import { Button, FitIcon, IconButton, Segmented, Select, Slider } from './ui'
+import { useEscapeHiddenTip } from './ui/useEscapeHidesTip'
 import {
   fittedVolumeViewState,
   volumeLayerStatus,
@@ -84,6 +85,8 @@ interface VolumeHover {
   readonly pick: VolumePick
   readonly x: number
   readonly y: number
+  // The picked layer and object, which Escape hides the tip for.
+  readonly key: string
 }
 
 const VOLUME_VIEW = new OrbitView({ id: 'volume', orbitAxis: 'Y', fovy: 50 })
@@ -248,10 +251,20 @@ export function VolumeViewer({
           ? { transcript: pick.transcript, screen: { x: info.x, y: info.y } }
           : null,
       )
-      setHover(pick === null ? null : { pick, x: info.x, y: info.y })
+      setHover(
+        pick === null
+          ? null
+          : {
+              pick,
+              x: info.x,
+              y: info.y,
+              key: `${info.layer?.id ?? ''}:${info.index.toString()}`,
+            },
+      )
     },
     [interaction, overlay],
   )
+  const hoverHidden = useEscapeHiddenTip(hover?.key ?? null)
   // A click opens the card the 2D view opens for the same cell or transcript.
   const handleClick = useCallback(
     (info: PickingInfo) => {
@@ -507,6 +520,7 @@ export function VolumeViewer({
         ))}
       </div>
       {hover === null ||
+      hoverHidden ||
       interaction === undefined ||
       !interaction.hoverTooltips ? null : (
         <VolumeHoverTooltip hover={hover} interaction={interaction} />
