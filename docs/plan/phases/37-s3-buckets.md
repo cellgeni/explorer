@@ -241,11 +241,17 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 
 - [ ] M2's 150 ms RTT comparison with a public run, and a check on a private
       Sanger bucket.
-- [ ] CI does not run the `@private-s3` tests: it would need a store (MinIO)
-      started in the job.
 
 ## Closed Open Items
 
+- [x] CI did not run the `@private-s3` tests: they need a store. Since
+      2026-12-11 the `E2E private S3` job builds MinIO from its
+      RELEASE.2025-10-15T17-29-55Z commit (MinIO no longer publishes
+      binaries or images), caches the binary, starts it on port 9200 and
+      runs them, with `E2E_S3_REQUIRED=1` so a missing store fails rather
+      than skips. **DECISION** (2026-12-11, Claude): a job of its own that
+      reports without blocking, as the cross-browser job did, until it has
+      passed on the runner; then it can join the smoke job.
 - [x] A manifest or collection could not give its own endpoint settings: its
       absolute S3 entries took those of the S3 address it was opened by, or
       the link's. Since 2026-12-11 a top-level `s3` object (`endpoint`,

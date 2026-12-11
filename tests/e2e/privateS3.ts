@@ -10,7 +10,8 @@ import { SignatureV4 } from '@smithy/signature-v4'
 //
 // E2E_S3_ENDPOINT (default http://127.0.0.1:9200), E2E_S3_ROOT_USER and
 // E2E_S3_ROOT_PASSWORD name the store. Without the credentials, or with the
-// store unreachable, the tests are skipped and say why.
+// store unreachable, the tests are skipped and say why, unless
+// E2E_S3_REQUIRED=1 (CI) makes that a failure.
 
 export interface PrivateS3Store {
   readonly endpoint: string

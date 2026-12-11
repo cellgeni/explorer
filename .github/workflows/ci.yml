@@ -108,6 +108,66 @@ jobs:
             test-results/
           retention-days: 7
 
+  # The @private-s3 tests (plan 37) against MinIO on this runner. MinIO no
+  # longer publishes binaries or images, so it is built from its release
+  # commit, and the binary cached by that commit. Not required until it has
+  # passed on this runner.
+  e2e-private-s3:
+    name: E2E private S3 (Chromium, MinIO; not required)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    continue-on-error: true
+    env:
+      # RELEASE.2025-10-15T17-29-55Z
+      MINIO_COMMIT: 9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a
+      E2E_S3_ROOT_USER: explorer-root
+      E2E_S3_ROOT_PASSWORD: explorer-root-secret-1
+      E2E_S3_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - id: minio-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/minio-bin/minio
+          key: minio-${{ runner.os }}-${{ env.MINIO_COMMIT }}
+      - if: ${{ steps.minio-cache.outputs.cache-hit != 'true' }}
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+          cache: false
+      - if: ${{ steps.minio-cache.outputs.cache-hit != 'true' }}
+        run: GOBIN="$HOME/minio-bin" go install "github.com/minio/minio@$MINIO_COMMIT"
+      - name: Start MinIO
+        run: |
+          mkdir -p "$RUNNER_TEMP/minio-data"
+          MINIO_ROOT_USER="$E2E_S3_ROOT_USER" MINIO_ROOT_PASSWORD="$E2E_S3_ROOT_PASSWORD" \
+            nohup "$HOME/minio-bin/minio" server "$RUNNER_TEMP/minio-data" \
+            --address 127.0.0.1:9200 > "$RUNNER_TEMP/minio.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:9200/minio/health/ready; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/minio.log"
+          exit 1
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vite build
+      - run: npx playwright test --grep @private-s3 --project chromium
+      - if: ${{ failure() }}
+        run: mkdir -p test-results && cp "$RUNNER_TEMP/minio.log" test-results/
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: playwright-report-private-s3
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
   # The @cross-browser flows in Firefox and WebKit. Not required until it has
   # passed on this runner: locally (macOS) Playwright's Firefox crashed its
   # content process in WebGL on other smoke tests, so only flows that pass in
