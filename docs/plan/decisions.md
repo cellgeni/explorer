@@ -414,8 +414,9 @@ Amendments made in later phases:
   OME-Zarr chunks share a separate 256 MiB cache.
 - Absent chunks read as fill values, so an interrupted upload loads with
   empty data; since 2026-12-09 Data access notes list them. Diagnostics send a `HEAD` for each table chunk (at
-  most 2,000 over HTTP, spread over the arrays), and missing string chunks
-  fail fast.
+  most 2,000 over HTTP, spread over the arrays, with every chunk checked
+  against the folder listings of a host that lists them since 2026-12-11),
+  and missing string chunks fail fast.
 - **Zipped SpatialData (2026-11-13).** A `.zip` URL is read through zarrita's
   `ZipFileStore` over the cached range reader (`src/zarr/zarrZipStore.ts`).
   The central directory is read once and shared by detection, the dataset,

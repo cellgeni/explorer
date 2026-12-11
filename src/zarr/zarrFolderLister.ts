@@ -17,6 +17,8 @@ export interface FolderEntries {
   // Child folder names, without a trailing '/'.
   readonly folders: readonly string[]
   readonly files: readonly ListedFile[]
+  // More children than the pages read (an S3 listing of a large folder).
+  readonly truncated?: true
 }
 
 export interface ZarrFolderLister {
@@ -157,7 +159,11 @@ async function listS3Folder(
     maxPages: MAX_S3_LISTING_PAGES,
   })
   return response?.kind === 'listed'
-    ? { folders: response.folders, files: response.files }
+    ? {
+        folders: response.folders,
+        files: response.files,
+        ...(response.truncated ? { truncated: true } : {}),
+      }
     : null
 }
 
