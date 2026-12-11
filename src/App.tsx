@@ -7738,6 +7738,7 @@ export function App({ dependencies }: AppProps = {}) {
             lensRadius={magicLensRadiusMicrometers}
             onShowGene={showGene}
             matrixLabel={expressionMatrixPath}
+            unitLabel={dataUnitLabel}
             channelSets={channelSets}
           />
         )}

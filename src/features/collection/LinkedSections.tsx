@@ -153,6 +153,7 @@ import {
   type PanelBoundaryLoaders,
   type PanelSize,
 } from './panelBoundaries'
+import { MICROMETERS } from '../../data/units'
 import { PanelMeasureLayer } from './PanelMeasureLayer'
 import { PanelCellCard, PanelSelectionCard } from './PanelToolCard'
 import { PanelSelectionOutline, PanelSelectLayer } from './PanelToolLayer'
@@ -295,6 +296,10 @@ interface LinkedSectionsProps {
   // The AnnData matrix the genes are read from, by path, when the open
   // dataset's table offers a choice of them.
   readonly matrixLabel?: string | undefined
+  // The unit of the open dataset's lengths, as the main view's Measure
+  // gives them: a panel's Measure over a section a transform moves into its
+  // coordinates takes it.
+  readonly unitLabel?: string
   // The app's channel sets, which a panel's Channels popover lists to turn
   // its own channels on and off (plan 44).
   readonly channelSets?: ChannelSetsModel | null
@@ -368,6 +373,7 @@ export function LinkedSections({
   lensRadius = DEFAULT_LENS_RADIUS_MICROMETERS,
   onShowGene,
   matrixLabel,
+  unitLabel = MICROMETERS,
   channelSets = null,
 }: LinkedSectionsProps) {
   useCollectionPreviewUpdates(store)
@@ -472,6 +478,7 @@ export function LinkedSections({
             lensRadius={lensRadius}
             onShowGene={onShowGene}
             matrixLabel={matrixLabel}
+            openUnitLabel={unitLabel}
           />
         )
       })}
@@ -572,6 +579,7 @@ interface LinkedSectionPanelProps {
   readonly lensRadius: number
   readonly onShowGene: ((gene: string) => void) | undefined
   readonly matrixLabel: string | undefined
+  readonly openUnitLabel: string
 }
 
 interface PanelHover {
@@ -625,6 +633,7 @@ function LinkedSectionPanel({
   lensRadius,
   onShowGene,
   matrixLabel,
+  openUnitLabel,
 }: LinkedSectionPanelProps) {
   const source = useId()
   const panelRef = useRef<HTMLElement>(null)
@@ -1117,7 +1126,11 @@ function LinkedSectionPanel({
   }
   const showsSectionCells = cells !== null && showsCells
   const platform = usePanelPlatform(entry.url, toolLoaders, showsSectionCells)
-  const unitLabel = usePanelUnitLabel(entry.url, toolLoaders, showsSectionCells)
+  const unitLabel = usePanelUnitLabel(
+    entry.url,
+    toolLoaders,
+    showsSectionCells || tools.tool === 'measure',
+  )
   const selectUnavailable =
     toolLoaders === null
       ? 'Not offered here'
@@ -1513,6 +1526,7 @@ function LinkedSectionPanel({
             enabled={tool === 'measure'}
             viewState={viewState}
             size={size}
+            unitLabel={moved ? openUnitLabel : (unitLabel ?? MICROMETERS)}
           />
           {tool !== 'magic-lens' || tools.lens === null || size === null ? null : (
             <MagicLensOverlay

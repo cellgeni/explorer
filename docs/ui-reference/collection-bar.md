@@ -202,7 +202,9 @@ showed it, or else to the canvas.
 A panel's tools act on it alone (`panelTools.ts`), and its tool starts at
 Pan. Box and Lasso selection draw as the main view's (`PanelToolLayer.tsx`),
 then return to Pan, the selection outlined in the panel; Measure draws as
-the main view's Measure; the Magic Lens's circle and summary follow the
+the main view's Measure, in the unit of the coordinates the panel shows:
+the section's own, `units` where they have none, or the open dataset's
+for a section a transform moves; the Magic Lens's circle and summary follow the
 pointer over the panel, in place of its tooltips, at the main view's
 `Radius`. With Pan, a click on a cell marks it with the main view's ring
 and shows its card; a click beside the cells clears it. The card

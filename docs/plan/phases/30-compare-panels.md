@@ -421,8 +421,10 @@ Known gaps:
       a panel's Selection and Cell cards give areas in the section's own
       unit (`unitLabel` among the panel's loaders), `units²` as the main
       view's where the section's units are unknown.
-- [ ] A panel's Measure labels lengths µm whatever the units of the
-      coordinates it shows.
+- [x] A panel's Measure labelled lengths µm whatever the units of the
+      coordinates it shows. Since 2026-12-11 it labels them in the section's
+      unit, or in the open dataset's for a section a transform moves into
+      its coordinates (`PanelMeasureLayer`'s `unitLabel`).
 
 ## Later
 
