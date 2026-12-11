@@ -108,6 +108,11 @@ folder, is refused. The version is the object's alone: an `.h5ad` file's
 `.json` reference beside it is read at its current version, while the chunks
 it names are read from the version given.
 
+A dataset manifest or a collection can give its own settings for the S3
+addresses it names, in an `s3` object
+([Paths](./dataset-manifest.md#paths)), so a manifest on another host can
+name a bucket on Sanger's endpoint without the link carrying it.
+
 A changed setting is another place to read from: it applies when the address
 is loaded again, and the settings a link carries apply to its S3 addresses
 only. A link writes one set of settings; an address opened with others is

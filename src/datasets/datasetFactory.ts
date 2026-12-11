@@ -1829,7 +1829,7 @@ async function detectVisiumFromManifest(
   // `named`: the manifest names the file.
   const probe = async (path: string, named = false) => {
     const result = await probeDirectDatasetUrl(
-      resolveManifestPath(rootUrl, path),
+      resolveManifestPath(rootUrl, path, manifest.s3),
       path,
       options,
       { named },
@@ -2035,7 +2035,7 @@ async function detectMerscopeFromManifest(
     const named = files[role]?.path
     const path = named ?? MERSCOPE_FILE_DEFAULTS[role]
     const result = await probeDirectDatasetUrl(
-      resolveManifestPath(rootUrl, path),
+      resolveManifestPath(rootUrl, path, manifest.s3),
       path,
       options,
       { byteLength: role === 'cellBoundaries', named: named !== undefined },
@@ -2290,7 +2290,7 @@ async function detectCosmxFromManifest(
     for (const gzip of [run.gzip, !run.gzip]) {
       const name = cosmxFileName(run.prefix, role, gzip)
       const path = siblingFilePath(exprMatFile.path, name)
-      const url = resolveManifestPath(manifest.rootUrl, path)
+      const url = resolveManifestPath(manifest.rootUrl, path, manifest.s3)
 
       if (listedAsFolderOnly(url, name)) {
         continue
@@ -2414,9 +2414,14 @@ async function detectVisiumHdFromManifest(
         })
         const probes = await Promise.all(
           visiumHdRequiredBinPaths(descriptor).map((path) =>
-            probeDirectDatasetUrl(resolveManifestPath(rootUrl, path), path, options, {
-              byteLength: path === descriptor.tissuePositionsPath,
-            }),
+            probeDirectDatasetUrl(
+              resolveManifestPath(rootUrl, path, manifest.s3),
+              path,
+              options,
+              {
+                byteLength: path === descriptor.tissuePositionsPath,
+              },
+            ),
           ),
         )
         checked.push(...probes)

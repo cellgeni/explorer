@@ -7,6 +7,7 @@ import {
   DATASET_MANIFEST_DEFAULT_KEYS,
   DATASET_MANIFEST_PLATFORMS,
   DATASET_MANIFEST_SOURCE_KEYS,
+  DATASET_MANIFEST_S3_KEYS,
   DATASET_MANIFEST_TOP_LEVEL_KEYS,
   DATASET_IMAGE_COORDINATES,
   DatasetManifestError,
@@ -76,6 +77,11 @@ describe('dataset manifest JSON Schema', () => {
     expect(keys(schema)).toEqual([...DATASET_MANIFEST_TOP_LEVEL_KEYS].sort())
     expect(schema.properties?.platform?.enum).toEqual([...DATASET_MANIFEST_PLATFORMS])
     expect(keys(definition('source'))).toEqual([...DATASET_MANIFEST_SOURCE_KEYS].sort())
+    expect(keys(schema.properties?.s3)).toEqual([...DATASET_MANIFEST_S3_KEYS].sort())
+    expect(enumValues(schema.properties?.s3?.properties?.style)).toEqual([
+      'virtual',
+      'path',
+    ])
   })
 
   it('lists the platform files the parser accepts', () => {

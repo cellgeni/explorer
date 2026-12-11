@@ -243,12 +243,17 @@ on another origin with a 110 MB, 24-row-group Parquet file:
       Sanger bucket.
 - [ ] CI does not run the `@private-s3` tests: it would need a store (MinIO)
       started in the job.
-- [ ] A manifest or collection cannot give its own endpoint settings: its
-      absolute S3 entries take those of the S3 address it was opened by, or the
-      link's.
 
 ## Closed Open Items
 
+- [x] A manifest or collection could not give its own endpoint settings: its
+      absolute S3 entries took those of the S3 address it was opened by, or
+      the link's. Since 2026-12-11 a top-level `s3` object (`endpoint`,
+      `region`, `style`) gives them, checked as a link's are, in both
+      schemas. **DECISION** (2026-12-11, Claude): the file's own `s3` comes
+      before the settings it was opened by, which come before the link's,
+      and applies to absolute S3 addresses only: relative paths in a file
+      opened by an S3 address stay in its bucket, read as the file was.
 - [x] A public bucket's folder listing guessed virtual or path style from
       the HTTPS address (`zarrFolderLister.ts`), so a path-style endpoint
       was first asked at its root. Since 2026-12-11 a store under an address

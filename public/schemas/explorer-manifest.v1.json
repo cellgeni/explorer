@@ -42,6 +42,27 @@
       "$ref": "#/$defs/path",
       "description": "Base for relative paths instead of the manifest's folder. Relative to the manifest, an http(s) URL, or an S3 address."
     },
+    "s3": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "An S3-compatible endpoint, such as https://cog.sanger.ac.uk: https (plain http only for localhost), no user name, password, query or fragment. Left out for Amazon S3."
+        },
+        "region": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "The bucket's region; us-east-1 when left out. On Amazon it names the host."
+        },
+        "style": {
+          "enum": ["virtual", "path"],
+          "description": "Virtual-hosted (bucket.host/key) or path-style (host/bucket/key) addressing. Left out: virtual-hosted on Amazon, path style elsewhere."
+        }
+      },
+      "description": "Endpoint settings for this file's absolute S3 addresses (s3://bucket/key), as a link's s3Endpoint=, s3Region= and s3Style= give them. They take the place of the settings of the S3 address this file was opened by, or else the link's. Relative paths in a file opened by an S3 address stay in its bucket, read as it was."
+    },
     "files": { "type": "object" },
     "options": { "type": "object" },
     "defaults": { "$ref": "#/$defs/defaults" }

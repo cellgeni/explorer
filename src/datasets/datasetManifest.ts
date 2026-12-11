@@ -8,11 +8,13 @@ import { isIcechunkUrl } from '../zarr/icechunkUrl'
 import {
   activeS3Settings,
   isS3Address,
+  normalizeS3Settings,
   parseS3Address,
   resolveS3Address,
   resolveS3Path,
   s3ParentOf,
   s3SourceOf,
+  type S3Settings,
 } from '../utils/s3Address'
 import {
   isSegmentationFormat,
@@ -275,6 +277,8 @@ interface DatasetManifestBase {
   readonly url: string
   // Base URL for relative paths: the manifest's folder, or `root`.
   readonly rootUrl: string
+  // The endpoint settings of its absolute S3 addresses, from `s3` (plan 37).
+  readonly s3?: S3Settings
   readonly name?: string
   readonly description?: string
   readonly source?: DatasetManifestSource
@@ -542,18 +546,20 @@ export function parseDatasetManifest(
   // The manifest's folder keeps the manifest address's query: a host that
   // grants the folder by query (an Azure SAS token) wants it on every file.
   const manifestFolderUrl = `${parentUrl(manifestUrl)}${new URL(manifestUrl).search}`
+  const s3 = parseManifestS3Settings(json.s3, fail)
   const root = optionalPath(json, 'root', '', fail)
   const rootUrl =
     root === undefined
       ? manifestFolderUrl
-      : trimTrailingSlashes(resolve(manifestFolderUrl, root))
+      : trimTrailingSlashes(resolve(manifestFolderUrl, root, s3))
   const name = optionalString(json, 'name', '', fail)
   const description = optionalString(json, 'description', '', fail)
   const source = parseSource(json.source, fail)
-  const defaults = parseDefaults(json.defaults, rootUrl, fail)
+  const defaults = parseDefaults(json.defaults, rootUrl, fail, s3)
   const base: DatasetManifestBase = {
     url: manifestUrl,
     rootUrl,
+    ...(s3 === undefined ? {} : { s3 }),
     ...(name === undefined ? {} : { name }),
     ...(description === undefined ? {} : { description }),
     ...(source === undefined ? {} : { source }),
@@ -563,7 +569,7 @@ export function parseDatasetManifest(
   const options = optionalRecord(json, 'options', '', fail)
   const file = (key: string): DatasetManifestFile | undefined => {
     const path = optionalPath(files, key, 'files.', fail)
-    return path === undefined ? undefined : { path, url: resolve(rootUrl, path) }
+    return path === undefined ? undefined : { path, url: resolve(rootUrl, path, s3) }
   }
   const requiredFile = (key: string): DatasetManifestFile =>
     file(key) ?? fail(`"files.${key}" is required for platform "${platform}".`)
@@ -803,6 +809,7 @@ export function parseDatasetManifest(
       },
       rootUrl,
       fail,
+      s3,
     )
 
     return {
@@ -994,6 +1001,7 @@ export function parseImageAttachment(
   },
   rootUrl: string,
   fail: Fail,
+  s3?: S3Settings,
 ): DatasetImageAttachment | undefined {
   const { image, labels, coordinates, labelsFormat, labelsCoordinates, labelColumn } =
     fields
@@ -1035,7 +1043,7 @@ export function parseImageAttachment(
   const labelFields = {
     ...(labels === undefined
       ? {}
-      : { labels: { path: labels, url: resolve(rootUrl, labels) } }),
+      : { labels: { path: labels, url: resolve(rootUrl, labels, s3) } }),
     ...(labelsFormat === undefined
       ? {}
       : { labelsFormat: labelsFormat as SegmentationFormat }),
@@ -1064,7 +1072,7 @@ export function parseImageAttachment(
 
   return {
     path: image,
-    url: resolve(rootUrl, image),
+    url: resolve(rootUrl, image, s3),
     coordinates: (coordinates as DatasetImageCoordinates | undefined) ?? 'micrometers',
     ...labelFields,
   }
@@ -1134,8 +1142,14 @@ export function manifestSegmentationSource(
 }
 
 // Resolve a manifest path against a base URL. Absolute URLs pass through.
-export function resolveManifestPath(baseUrl: string, path: string): string {
-  return resolve(baseUrl, path)
+// `s3`: the manifest's or collection's own endpoint settings, for an absolute
+// S3 address.
+export function resolveManifestPath(
+  baseUrl: string,
+  path: string,
+  s3?: S3Settings,
+): string {
+  return resolve(baseUrl, path, s3)
 }
 
 export function isAbsoluteUrl(path: string): boolean {
@@ -1150,6 +1164,7 @@ export const DATASET_MANIFEST_TOP_LEVEL_KEYS = [
   'description',
   'source',
   'root',
+  's3',
   'files',
   'options',
   'defaults',
@@ -1240,11 +1255,12 @@ export function parseSource(
   return source
 }
 
-// `baseUrl` resolves the paths of `customImages`.
+// `baseUrl` and `s3` resolve the paths of `customImages`.
 export function parseDefaults(
   value: unknown,
   baseUrl: string,
   fail: Fail,
+  s3?: S3Settings,
 ): DatasetManifestDefaults | undefined {
   if (value === undefined) {
     return undefined
@@ -1334,6 +1350,7 @@ export function parseDefaults(
       'defaults.customImages',
       baseUrl,
       fail,
+      s3,
     )
   }
 
@@ -1388,6 +1405,7 @@ export function parseCustomImages(
   field: string,
   baseUrl: string,
   fail: Fail,
+  s3?: S3Settings,
 ): readonly DatasetManifestCustomImage[] {
   if (!Array.isArray(value)) {
     return fail(`"${field}" must be an array of objects with a "url".`)
@@ -1409,7 +1427,7 @@ export function parseCustomImages(
       return fail(`"${name}.url" is required.`)
     }
 
-    const url = resolve(baseUrl, path)
+    const url = resolve(baseUrl, path, s3)
 
     // The viewer opens an image once, so a second entry would be dropped.
     if (urls.has(url)) {
@@ -1769,6 +1787,42 @@ export function optionalPath(
   return !isAbsoluteUrl(value) && isAbsoluteUrl(relative) ? `./${relative}` : relative
 }
 
+export const DATASET_MANIFEST_S3_KEYS = ['endpoint', 'region', 'style'] as const
+
+// A manifest's or collection's `s3`: the endpoint settings of its absolute S3
+// addresses, as a link's `s3Endpoint=`, `s3Region=` and `s3Style=` give them.
+export function parseManifestS3Settings(
+  value: unknown,
+  fail: Fail,
+): S3Settings | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+
+  if (!isRecord(value)) {
+    return fail('"s3" must be an object.')
+  }
+
+  checkKeys(value, DATASET_MANIFEST_S3_KEYS, 's3.', fail)
+  const endpoint = optionalString(value, 'endpoint', 's3.', fail)
+  const region = optionalString(value, 'region', 's3.', fail)
+  const style = value.style
+
+  if (style !== undefined && style !== 'virtual' && style !== 'path') {
+    return fail('"s3.style" must be "virtual" or "path".')
+  }
+
+  try {
+    return normalizeS3Settings({
+      ...(endpoint === undefined ? {} : { endpoint }),
+      ...(region === undefined ? {} : { region }),
+      ...(style === undefined ? {} : { style }),
+    })
+  } catch (error) {
+    return fail(`"s3": ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 function hasControlCharacter(value: string): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index)
@@ -1813,14 +1867,14 @@ function optionalRecord(
 // Relative paths resolve inside the base folder. A query on the base, such as
 // a token that grants the folder, is kept on the files it resolves. In a
 // folder opened by an S3 address (`s3://bucket/key`), a path resolves as the
-// S3 address it stands for, inside the bucket, and an absolute S3 address
-// takes the folder's endpoint settings; elsewhere it takes the link's. Either
+// S3 address it stands for, inside the bucket. An absolute S3 address takes
+// the file's own settings (`s3`), else the folder's, else the link's. Either
 // is read at its HTTPS address, which links write as the S3 address again.
-function resolve(baseUrl: string, path: string): string {
+function resolve(baseUrl: string, path: string, s3?: S3Settings): string {
   const s3Base = s3SourceOf(baseUrl)
 
   if (isS3Address(path)) {
-    return resolveS3Address(path, s3Base?.settings ?? activeS3Settings()).url
+    return resolveS3Address(path, s3 ?? s3Base?.settings ?? activeS3Settings()).url
   }
 
   if (isAbsoluteUrl(path)) {

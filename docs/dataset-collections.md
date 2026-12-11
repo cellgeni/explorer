@@ -132,6 +132,11 @@ after `Stack in 3D` (34 MB more).
   - Required: No
   - Value: Base for relative dataset paths instead of the collection's folder.
     Relative to the collection, or a URL
+- `s3`
+  - Required: No
+  - Value: Endpoint settings for the collection's absolute S3 addresses, as a
+    [manifest's](./dataset-manifest.md#paths) `s3`. A manifest opened from such
+    an address reads its own S3 addresses with them, unless it has its own
 - `defaults`
   - Required: No
   - Value: Display settings for the first dataset opened, and channel colours

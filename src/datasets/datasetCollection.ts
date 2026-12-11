@@ -14,6 +14,7 @@ import {
   parseCustomImages,
   parseDefaults,
   parseImageAttachment,
+  parseManifestS3Settings,
   parseSource,
   resolveManifestPath,
   trimTrailingSlashes,
@@ -25,7 +26,7 @@ import {
 } from './datasetManifest'
 import { FetchTimeoutError, fetchWithRetry } from '../data/fetchRetry'
 import { isWebAddress } from './datasetDetectionError'
-import { isS3Address, s3AddressProblem } from '../utils/s3Address'
+import { isS3Address, s3AddressProblem, type S3Settings } from '../utils/s3Address'
 import type { Affine2D } from './spatialDataTransforms'
 
 export const DATASET_COLLECTION_VERSION = 1
@@ -37,6 +38,7 @@ export const DATASET_COLLECTION_TOP_LEVEL_KEYS = [
   'description',
   'source',
   'root',
+  's3',
   'datasets',
   'defaults',
 ] as const
@@ -121,6 +123,8 @@ export interface DatasetCollection {
   readonly datasets: readonly DatasetCollectionEntry[]
   // Applied to the first dataset opened from the collection.
   readonly defaults?: DatasetCollectionDefaults
+  // The endpoint settings of its absolute S3 addresses, from `s3` (plan 37).
+  readonly s3?: S3Settings
 }
 
 export class DatasetCollectionError extends Error {
@@ -164,15 +168,16 @@ export function parseDatasetCollection(
   checkKeys(json, DATASET_COLLECTION_TOP_LEVEL_KEYS, '', fail)
 
   const collectionFolderUrl = parentUrl(collectionUrl)
+  const s3 = parseManifestS3Settings(json.s3, fail)
   const root = optionalPath(json, 'root', '', fail)
   const rootUrl =
     root === undefined
       ? collectionFolderUrl
-      : trimTrailingSlashes(resolveManifestPath(collectionFolderUrl, root))
+      : trimTrailingSlashes(resolveManifestPath(collectionFolderUrl, root, s3))
   const name = optionalString(json, 'name', '', fail)
   const description = optionalString(json, 'description', '', fail)
   const source = parseSource(json.source, fail)
-  const datasets = parseEntries(json.datasets, rootUrl, fail)
+  const datasets = parseEntries(json.datasets, rootUrl, fail, s3)
   checkSectionDepths(datasets, fail)
   let defaults: DatasetCollectionDefaults | undefined
 
@@ -182,7 +187,7 @@ export function parseDatasetCollection(
     }
 
     checkKeys(json.defaults, DATASET_COLLECTION_DEFAULT_KEYS, 'defaults.', fail)
-    defaults = parseDefaults(json.defaults, rootUrl, fail)
+    defaults = parseDefaults(json.defaults, rootUrl, fail, s3)
   }
 
   return {
@@ -192,6 +197,7 @@ export function parseDatasetCollection(
     ...(source === undefined ? {} : { source }),
     datasets,
     ...(defaults === undefined ? {} : { defaults }),
+    ...(s3 === undefined ? {} : { s3 }),
   }
 }
 
@@ -199,6 +205,7 @@ function parseEntries(
   value: unknown,
   rootUrl: string,
   fail: Fail,
+  s3: S3Settings | undefined,
 ): readonly DatasetCollectionEntry[] {
   if (value === undefined) {
     return fail('"datasets" is required.')
@@ -227,7 +234,7 @@ function parseEntries(
     const path =
       optionalPath(entry, 'dataset', prefix, fail) ??
       fail(`"${prefix}dataset" is required.`)
-    const url = resolveManifestPath(rootUrl, path)
+    const url = resolveManifestPath(rootUrl, path, s3)
     const earlier = seen.get(url)
 
     // The address names the open dataset by URL, so each must be distinct.
@@ -238,11 +245,17 @@ function parseEntries(
     seen.set(url, index)
     const name = optionalString(entry, 'name', prefix, fail)
     const group = optionalString(entry, 'group', prefix, fail)
-    const image = parseEntryImage(entry, rootUrl, prefix, fail)
+    const image = parseEntryImage(entry, rootUrl, prefix, fail, s3)
     const customImages =
       entry.customImages === undefined
         ? undefined
-        : parseCustomImages(entry.customImages, `${prefix}customImages`, rootUrl, fail)
+        : parseCustomImages(
+            entry.customImages,
+            `${prefix}customImages`,
+            rootUrl,
+            fail,
+            s3,
+          )
     const coordinateSystem = optionalString(entry, 'coordinateSystem', prefix, fail)
     const z = optionalFiniteNumber(entry, 'z', prefix, fail)
     const transform = parseTransform(entry.transform, `${prefix}transform`, fail)
@@ -365,6 +378,7 @@ function parseEntryImage(
   rootUrl: string,
   prefix: string,
   fail: Fail,
+  s3: S3Settings | undefined,
 ): DatasetImageAttachment | undefined {
   return parseImageAttachment(
     {
@@ -385,6 +399,7 @@ function parseEntryImage(
     },
     rootUrl,
     fail,
+    s3,
   )
 }
 
