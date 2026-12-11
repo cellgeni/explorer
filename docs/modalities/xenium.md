@@ -519,7 +519,15 @@ tiles hold x, y and z but no cell, and the Parquet holds `cell_id` and
 reader's own DuckDB client as `Export Transcripts` does: the box's
 `BETWEEN` bounds (cast to FLOAT, so row groups are skipped), `ST_Within` for
 a lasso, `qv >=`, `is_gene` and the gene filter, `LIMIT` one over the
-budget and no `ORDER BY`. The cells' outlines come from the boundary reader
+budget and no `ORDER BY`. Over the budget, two more queries: a `count(*)`
+with the same filter, and a reservoir sample of the budget
+(`USING SAMPLE reservoir(N ROWS) REPEATABLE (36)`) of the filtered rows, so
+the view shows an even sample, the same each time, rather than the first
+rows in file order, which come a field of view at a time and, within one,
+grouped by gene. A 200 µm box (`roi=box:1203,1820,1403,2020`, 306,340
+transcripts at QV ≥ 20 over two fields of view) took 14.7 s and 38.6 MB:
+the first 100,000 rows held 4,412 of its 4,950 genes and missed parts of
+the box (97 of its 20 µm squares), the sample 4,566 genes in 112 squares. The cells' outlines come from the boundary reader
 the 2D view uses.
 
 Measured 2026-12-02 on the demo, headless Chromium on the Mac's GPU: a 100 ×

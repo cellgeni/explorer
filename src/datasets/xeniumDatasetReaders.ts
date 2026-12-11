@@ -688,7 +688,7 @@ export async function readXeniumTranscriptsInRegion(
 ): Promise<TranscriptRegionResult> {
   const pointLimit = Math.max(1, Math.floor(options.pointLimit ?? 100_000))
   const filter = transcriptRegionFilterSql(normalizeRoiSelection(selectionInput), options)
-  const stmt = await conn.prepare(`
+  const region = `
 SELECT transcript_id,
        cell_id,
        feature_name,
@@ -701,18 +701,49 @@ SELECT transcript_id,
        nucleus_distance,
        is_gene
 FROM read_parquet( ? )
-WHERE ${filter.sql}
+WHERE ${filter.sql}`
+  const rows = await conn
+    .prepare(
+      `${region}
 LIMIT ?
-`)
-  const rows = await stmt
-    .query(transcriptUrl, ...filter.params, pointLimit + 1)
+`,
+    )
+    .then((stmt) => stmt.query(transcriptUrl, ...filter.params, pointLimit + 1))
     .then((result) => result.toArray())
 
+  if (rows.length <= pointLimit) {
+    return { points: rows.map(parseTranscriptPointRow), hitPointLimit: false }
+  }
+
+  // Over the budget: how many the selection holds, and an even sample of
+  // them rather than the first in file order, which come a field of view at a
+  // time. The seed draws the same sample each time the selection is read.
+  const [count] = await conn
+    .prepare(
+      `SELECT count(*) AS n FROM read_parquet( ? ) WHERE ${filter.sql}
+`,
+    )
+    .then((stmt) => stmt.query(transcriptUrl, ...filter.params))
+    .then((result) => result.toArray())
+  const sampled = await conn
+    .prepare(
+      `SELECT * FROM (${region}
+) AS region USING SAMPLE reservoir(${pointLimit.toString()} ROWS) REPEATABLE (${REGION_SAMPLE_SEED.toString()})
+`,
+    )
+    .then((stmt) => stmt.query(transcriptUrl, ...filter.params))
+    .then((result) => result.toArray())
+  const regionCount = Number((count as { readonly n?: unknown } | undefined)?.n)
+
   return {
-    points: rows.slice(0, pointLimit).map(parseTranscriptPointRow),
-    hitPointLimit: rows.length > pointLimit,
+    points: sampled.slice(0, pointLimit).map(parseTranscriptPointRow),
+    hitPointLimit: true,
+    sampled: true,
+    ...(Number.isFinite(regionCount) ? { regionCount } : {}),
   }
 }
+
+const REGION_SAMPLE_SEED = 36
 
 export async function readXeniumGeneExpression(options: {
   // DuckDB, started only when the cells are read from the file.

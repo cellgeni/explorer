@@ -462,6 +462,15 @@ describe('regionSummaryText', () => {
     )
   })
 
+  it('says when the read is an even sample of the selection, and of how many', () => {
+    expect(regionLimitText(100_000, { regionCount: 412_345 })).toBe(
+      "An even sample of 100,000 of the selection's 412,345 transcripts, the Exact budget: draw a smaller region, or raise Exact budget in the Transcripts section.",
+    )
+    expect(regionLimitText(100_000, {})).toContain(
+      "An even sample of 100,000 of the selection's transcripts",
+    )
+  })
+
   it('says where the budget stopped the read', () => {
     expect(regionLimitText(100_000)).toContain('100,000 transcripts')
   })

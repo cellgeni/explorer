@@ -137,6 +137,10 @@ export interface TranscriptViewportResult {
 export interface TranscriptRegionResult {
   readonly points: readonly TranscriptPoint[]
   readonly hitPointLimit: boolean
+  // Over the limit: the points are an even sample of the selection's
+  // (Xenium's Parquet), not the first read, and how many it holds.
+  readonly sampled?: true
+  readonly regionCount?: number
 }
 
 export interface TranscriptAggregateResult {

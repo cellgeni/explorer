@@ -627,8 +627,21 @@ export function regionSummaryText(
   return `${transcripts} at QV ≥ ${minQv.toLocaleString()} ${inCells}${unassigned}${depth}.`
 }
 
-export function regionLimitText(limit: number): string {
-  return `Stopped at the Exact budget of ${limit.toLocaleString()} transcripts: draw a smaller region, or raise Exact budget in the Transcripts section.`
+// Over the budget: where the read stopped, or, where the reader drew an even
+// sample of the selection (Xenium), of how many.
+export function regionLimitText(
+  limit: number,
+  sample?: { readonly regionCount?: number | undefined },
+): string {
+  if (sample === undefined) {
+    return `Stopped at the Exact budget of ${limit.toLocaleString()} transcripts: draw a smaller region, or raise Exact budget in the Transcripts section.`
+  }
+
+  const of =
+    sample.regionCount === undefined
+      ? "the selection's transcripts"
+      : `the selection's ${sample.regionCount.toLocaleString()} transcripts`
+  return `An even sample of ${limit.toLocaleString()} of ${of}, the Exact budget: draw a smaller region, or raise Exact budget in the Transcripts section.`
 }
 
 function plural(count: number, one: string, many: string): string {
