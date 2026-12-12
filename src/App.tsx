@@ -62,6 +62,7 @@ import { useTranscriptsSectionModel } from './features/sections/transcriptsSecti
 import { useViewSettingsModel } from './features/sections/viewSettingsModel'
 import { useLayerPanelModel, type LayerReveal } from './features/shell/layerPanelModel'
 import { useImportedSegmentation } from './features/segmentation/useImportedSegmentation'
+import { useRunSegmentation } from './features/segmentation/useRunSegmentation'
 import { useSegmentRegion } from './features/segmentation/useSegmentRegion'
 import {
   IDLE_IMAGE_CELLS_STATE,
@@ -5725,6 +5726,33 @@ export function App({ dependencies }: AppProps = {}) {
     datasetCollection.state.url === collectionOpened.url &&
     (datasetCollection.state.status === 'loading' ||
       (datasetCollection.state.status === 'ready' && isLoading))
+  // Saved selections (15.4-A): drawing adds one, and the Selection card
+  // shows the active one. They belong to the dataset and its frame: the
+  // Visium library, or the SpatialData coordinate system and scale.
+  const selectionList = useSelectionList({
+    datasetKey: selectionDatasetKey(loadedDatasetUrl, {
+      ...(visiumControlState.status === 'idle'
+        ? {}
+        : { visiumLibrary: visiumControlState.summary.libraryId }),
+      ...(spatialDataControlState.status === 'idle'
+        ? {}
+        : {
+            spatialDataFrame: `${spatialDataControlState.coordinateSystem}@${spatialDataControlState.units.micrometersPerUnit}`,
+          }),
+    }),
+    enabled: platformAdapter.kind !== 'image',
+    canRun: canDrawRoi,
+    activeSelection: activeRoiSelection,
+    initialSharedSelectionRef: initialSharedRoiSelectionRef,
+    runSelection: isVisiumHdDataset ? handleVisiumHdRoiComplete : handleRoiComplete,
+    clearActiveSelection: handleClearActiveRoi,
+    setRoiName,
+    offerUndo,
+    appendDebugEvent,
+    zoomToBbox,
+    drawing: roiMode !== 'idle',
+    setDrawMode: handleRoiModeChange,
+  })
   const segmentRegionChannelIds = useMemo(
     () =>
       new Set(
@@ -5734,13 +5762,46 @@ export function App({ dependencies }: AppProps = {}) {
       ),
     [morphologyChannelSettings],
   )
+  // A region is the view, a selection (newest first) or a GeoJSON shape;
+  // images draw shapes rather than selections.
+  const segmentRegionShapes = useMemo(
+    () => [
+      ...[...selectionsAsGeometricAnnotations(selectionList.selections)].reverse(),
+      ...geometricAnnotations,
+    ],
+    [geometricAnnotations, selectionList.selections],
+  )
+  // A Xenium or Atera run's cells and nuclei, to match a preview of its image
+  // with (plan 45, D21).
+  const runSegmentation = useRunSegmentation({
+    datasetUrl:
+      platformAdapter.capabilities.segmentRegion &&
+      !platformAdapter.capabilities.segmentationImport &&
+      loadState.status === 'ready'
+        ? loadState.url
+        : null,
+    nuclei: nucleusBoundaryControlsVisibleFor(
+      platformAdapter,
+      spatialDataControlState.status === 'idle'
+        ? undefined
+        : spatialDataControlState.nuclei,
+      nucleusSegmentation,
+    ),
+    limit: boundaryCellLimit,
+    cells: overviewCells,
+    loadCells: loadActiveBoundaryElements,
+    loadNuclei: loadActiveNucleusBoundaryElements,
+  })
   const segmentRegion = useSegmentRegion({
-    image: platformAdapter.capabilities.segmentationImport ? morphologyImage : null,
+    image: platformAdapter.capabilities.segmentRegion ? morphologyImage : null,
     enabledChannelIds: segmentRegionChannelIds,
-    shapes: geometricAnnotations,
+    shapes: segmentRegionShapes,
     viewport: currentViewportDetail?.bbox ?? null,
     hasImportedSegmentation: importedSegmentation.state.status !== 'idle',
-    onUseAsSegmentation: importedSegmentation.load,
+    onUseAsSegmentation: platformAdapter.capabilities.segmentationImport
+      ? importedSegmentation.load
+      : null,
+    runSegmentation,
     createSegmenter: createCellposeSegmenter,
     unsupportedReason: cellposeUnsupportedReason,
     appendDebugEvent,
@@ -5948,33 +6009,6 @@ export function App({ dependencies }: AppProps = {}) {
       setSelectedCellMetadataTrackId,
     ],
   )
-  // Saved selections (15.4-A): drawing adds one, and the Selection card
-  // shows the active one. They belong to the dataset and its frame: the
-  // Visium library, or the SpatialData coordinate system and scale.
-  const selectionList = useSelectionList({
-    datasetKey: selectionDatasetKey(loadedDatasetUrl, {
-      ...(visiumControlState.status === 'idle'
-        ? {}
-        : { visiumLibrary: visiumControlState.summary.libraryId }),
-      ...(spatialDataControlState.status === 'idle'
-        ? {}
-        : {
-            spatialDataFrame: `${spatialDataControlState.coordinateSystem}@${spatialDataControlState.units.micrometersPerUnit}`,
-          }),
-    }),
-    enabled: platformAdapter.kind !== 'image',
-    canRun: canDrawRoi,
-    activeSelection: activeRoiSelection,
-    initialSharedSelectionRef: initialSharedRoiSelectionRef,
-    runSelection: isVisiumHdDataset ? handleVisiumHdRoiComplete : handleRoiComplete,
-    clearActiveSelection: handleClearActiveRoi,
-    setRoiName,
-    offerUndo,
-    appendDebugEvent,
-    zoomToBbox,
-    drawing: roiMode !== 'idle',
-    setDrawMode: handleRoiModeChange,
-  })
   // The link's ROI is applied once it is in the list (as "Shared ROI", or as
   // the saved selection with its outline), which a drawn one also ends.
   // Image datasets take no selections.
@@ -7020,6 +7054,7 @@ export function App({ dependencies }: AppProps = {}) {
     segmentation: platformAdapter.capabilities.segmentationImport
       ? segmentationSection
       : null,
+    segmentRegion: segmentRegion.model,
     setLayerVisibility,
     transcripts: transcriptsSection,
   })
@@ -7947,6 +7982,9 @@ export function App({ dependencies }: AppProps = {}) {
         annotations={annotationsSection}
         segmentation={
           platformAdapter.capabilities.segmentationImport ? segmentationSection : null
+        }
+        segmentRegion={
+          platformAdapter.capabilities.segmentationImport ? null : segmentRegion.model
         }
         cards={cards}
         embedding={shellPanelAvailability.embedding ? embedding : null}

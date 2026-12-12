@@ -240,9 +240,11 @@ Each row has:
 
 ## Segmentation
 
-Image sources only (`src/features/sections/SegmentationSectionBlocks.tsx`):
+On image sources (`src/features/sections/SegmentationSectionBlocks.tsx`):
 a segmentation imported onto the image and drawn as outlines, which
-`Measure Cells` turns into the image's cells. See
+`Measure Cells` turns into the image's cells. On Xenium and Atera the
+section holds the Segment Region group alone (see
+[On A Xenium Or Atera Run](#on-a-xenium-or-atera-run)). See
 [Imported Segmentations](../image-only-and-geojson.md#imported-segmentations)
 and [Cells From A Segmentation](../image-only-and-geojson.md#cells-from-a-segmentation).
 With none imported, the section is the import form:
@@ -359,8 +361,9 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
   - Notes: `Add Input` adds one, up to three. Each channel is normalised
     before an input merges them
 - `Region`
-  - Type: Select: Current view, then each drawn shape, newest first
-  - Default: The newest shape, or the view
+  - Type: Select: Current view, then each selection (on a run) and drawn
+    shape, newest first
+  - Default: The newest selection or shape, or the view
   - Notes: A shape's box is segmented; only cells whose centre lies inside
     the shape are kept
 - `Resolution`
@@ -395,10 +398,22 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
     diameter changed since the run. The preview is cyan until `Preview
 colour` changes it, which shows on H&E and fluorescence and apart from
     the imported segmentation's green
+- `Compare with`
+  - Type: Select: Cells, Nuclei
+  - Default: Cells
+  - Notes: On a Xenium or Atera run; Nuclei where the run has them. Shown
+    with two choices
+- Agreement line
+  - Type: Text
+  - Notes: On a run: "2,049 run cells · 1,439 matched at IoU ≥ 0.5 · F1
+    0.72 · median IoU 0.71 · 127 split, 109 merged"; "Reading the run's
+    cells in the region..." first; over the boundary limit it says so
+    instead
 - `Use as Segmentation`
   - Type: Button
-  - Notes: Makes the preview the image's imported segmentation, after a
-    question when one is open, so `Measure Cells` measures it
+  - Notes: Image sources only. Makes the preview the image's imported
+    segmentation, after a question when one is open, so `Measure Cells`
+    measures it
 - `Download Mask`
   - Type: Button
   - Notes: The preview's label mask at its level as `cellpose_masks.npy`
@@ -422,6 +437,26 @@ dataset manifest or collection can set them
 when the image opens; nothing is downloaded or run until `Run`. Channels or
 a level the image lacks are named in the group's notice. Another image
 starts the group again from them.
+
+### On A Xenium Or Atera Run
+
+A run's segmentation comes with it, so its Segmentation section imports
+none: it holds the Segment Region group alone, run on the run's morphology
+image (plan 45, D20). The header's checkbox shows and hides the preview, and
+its summary is the preview's cell count, "Running · 40%", "Hidden" or "No
+preview". `Region` lists the run's selections as well as drawn shapes.
+
+After a run the group reads the run's cell outlines in the region, through
+the reads the view uses, and matches them with the preview (plan 45, D21):
+each outline is filled through the pixel centres at the run's level, and
+cells pair when their intersection over union (IoU) is at least 0.5, as
+`scripts/cellpose-fidelity/compare.py` pairs them. A run's cell holding half
+or more of each of two preview cells or more counts as split; a preview cell
+holding half or more of each of two run cells or more, as merged. A
+threshold change matches the new masks without reading the outlines again.
+A region holding more of the run's cells than the boundary limit is not
+matched. The export's script stops over HTTP when a picked stain is in
+another file of the image, which `tifffile` reads only from a local copy.
 
 ## Cells, Spots or Bins
 

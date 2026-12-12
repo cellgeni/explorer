@@ -552,6 +552,10 @@ script it exports. The controls are listed in
   default is its successor) and `normalize=False`.
   `scripts/cellpose-fidelity/compare.py` compares a preview's mask with
   Python's from its settings.
+- **Xenium and Atera.** The group also runs on a Xenium or Atera run's
+  image, in a Segmentation section of its own, and matches the preview with
+  the run's cells or nuclei; see
+  [Layer panel › On A Xenium Or Atera Run](./ui-reference/layer-panel.md#on-a-xenium-or-atera-run).
 - **Links and manifests.** The link keeps the inputs, level, normalisation,
   diameter and thresholds (`segment=`, see
   [Shareable URL](./ui-reference/shareable-url.md)), and a dataset manifest's

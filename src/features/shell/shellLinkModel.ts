@@ -153,12 +153,15 @@ export function availableLayerSections(capabilities: {
   readonly cells: boolean
   readonly transcripts: boolean
   readonly segmentationImport?: boolean | undefined
+  readonly segmentRegion?: boolean | undefined
   readonly geometricAnnotations: boolean
 }): readonly LayerSectionId[] {
   return [
     'image',
     ...(capabilities.cells ? (['cells'] as const) : []),
-    ...(capabilities.segmentationImport === true ? (['segmentation'] as const) : []),
+    ...(capabilities.segmentationImport === true || capabilities.segmentRegion === true
+      ? (['segmentation'] as const)
+      : []),
     ...(capabilities.transcripts ? (['transcripts'] as const) : []),
     ...(capabilities.geometricAnnotations ? (['annotations'] as const) : []),
   ]

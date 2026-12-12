@@ -7220,6 +7220,51 @@ test('fills Segment Region from a link without fetching the model @smoke', async
   expect(modelRequests).toEqual([])
 })
 
+// Plan 45, M3: a Xenium run's image has a Segmentation section of its own,
+// holding Segment Region alone; CI has no GPU, so nothing is run.
+test("offers Segment Region on a Xenium run's image without fetching the model @smoke", async ({
+  page,
+  baseURL,
+}) => {
+  const folder = 'tests/e2e/fixtures/private-s3/xenium'
+  const names = [
+    'cell_boundaries.parquet',
+    'cells.parquet',
+    'experiment.xenium',
+    'explorer.json',
+    'gene_panel.json',
+    'morphology.ome.tif',
+  ]
+  await routeRangeFiles(
+    page,
+    '/segment-xenium-smoke',
+    Object.fromEntries(
+      await Promise.all(
+        names.map(async (name) => [name, await readFile(`${folder}/${name}`)] as const),
+      ),
+    ),
+  )
+  const modelRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('huggingface.co')) modelRequests.push(request.url())
+  })
+  const url = new URL('/segment-xenium-smoke/', baseURL).toString()
+  await page.goto(`/#dataset=${encodeURIComponent(url)}&panel=segmentation`)
+
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+  const layers = page.getByRole('complementary', { name: 'Layers' })
+  await expect(layers.getByRole('button', { name: /^Segmentation/ })).toContainText(
+    'No preview',
+  )
+  const group = page.locator('.segment-region')
+  await expect(group).toContainText('Segment Region')
+  await expect(group.getByLabel('Region', { exact: true })).toHaveValue('view')
+  await expect(group.getByRole('button', { name: 'Run', exact: true })).toBeVisible()
+  // A run's segmentation comes with it: there is nothing to import.
+  await expect(page.getByRole('form', { name: 'Import segmentation' })).toHaveCount(0)
+  expect(modelRequests).toEqual([])
+})
+
 // Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
 // chunks, that looks as the screen does.
 test('saves a 2× screenshot of the view that matches the screen @smoke @cross-browser', async ({

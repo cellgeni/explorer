@@ -101,8 +101,10 @@ blocks to fetch.
   `.npy` writer for Segment Region's mask
 - `src/segmentation/`: Segment Region's Cellpose-SAM (plan 45): the model and
   its settings, the region reader, the inputs and their normalisation,
-  Cellpose 4's mask steps in TypeScript, the ONNX initializer scale, and the
-  exported Python script; see [Segmentation](./ui-reference/layer-panel.md#segmentation)
+  Cellpose 4's mask steps in TypeScript, the ONNX initializer scale, the
+  match with a run's own cells (`src/segmentation/segmentAgreement.ts`),
+  and the exported Python script; see
+  [Segmentation](./ui-reference/layer-panel.md#segmentation)
 - `src/workers/`: Worker entry points (`*.worker.ts`) with their handlers
   (`*Core.ts`) and messages, the decode pools, `runWorkerOnce`, and the H5
   range-read file; see [Workers](./architecture/workers.md)

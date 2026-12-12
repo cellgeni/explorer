@@ -68,6 +68,18 @@ workerScope.onmessage = (event: MessageEvent<SegmentationWorkerRequest>) => {
         post({ type: 'label-mask', id: request.id, mask, width, height }, [mask.buffer])
         return
       }
+      case 'reference': {
+        if (kept === null) {
+          throw new Error('Run the model before matching its masks.')
+        }
+
+        post({
+          type: 'agreement',
+          id: request.id,
+          agreement: kept.setReference(request.key, request.outlines, request.shapes),
+        })
+        return
+      }
     }
   } catch (error) {
     post({

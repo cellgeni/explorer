@@ -40,6 +40,10 @@ export interface CellposeExport {
   readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
   readonly diameter: number | null
   readonly masks: CellposeMaskSettings
+  // Files beside the image that hold picked channels (a multi-file OME-TIFF,
+  // as a Xenium or Atera run's stains): tifffile reads them only from a local
+  // copy, and over HTTP fills them with zeros (plan 45, D22).
+  readonly otherFiles: readonly string[]
 }
 
 export function cellposeSettingsJson(settings: CellposeExport): string {
@@ -141,6 +145,23 @@ const READERS: Readonly<Record<ScriptImageReader, string>> = {
     raise NotImplementedError("Read the image with the reader for its format.")`,
 }
 
+// The picked channels' other files, and a stop where tifffile cannot read
+// them; nothing for an image in one file.
+function otherFilesBlock(files: readonly string[]): string {
+  if (files.length === 0) return ''
+
+  return `# Picked channels are in other files beside IMAGE, which tifffile reads
+# only from a local copy of the folder: over HTTP it fills them with zeros.
+OTHER_FILES = [${files.map(py).join(', ')}]
+if IMAGE.startswith(("http://", "https://")):
+    raise SystemExit(
+        "Picked channels are in other files beside the image ("
+        + ", ".join(OTHER_FILES)
+        + "). Download them with the image and set IMAGE to the local copy."
+    )
+`
+}
+
 export function cellposePythonScript(settings: CellposeExport): string {
   const inputs = settings.inputs
     .map((input) => {
@@ -209,7 +230,7 @@ SETTINGS = dict(
     min_size=${py(settings.masks.minSize)},
     niter=${py(settings.masks.niter)},
 )
-
+${otherFilesBlock(settings.otherFiles)}
 
 ${READERS[settings.reader]}
 

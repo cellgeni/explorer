@@ -232,6 +232,35 @@ describe('buildCellposeExport and previewSummary', () => {
     ).toBe('https://host/a.lif#image=2')
   })
 
+  // Plan 45, D22: a Xenium run's stains, one OME-TIFF each.
+  it('lists the other files of a multi-file OME-TIFF that the picked channels are in', () => {
+    const inFile = (id: string, index: number, fileName: string) => {
+      const option = channel(id, index)
+      return { ...option, info: { ...option.info, fileName } }
+    }
+    const options = segmentChannelOptions([
+      inFile('DAPI', 0, 'morphology_focus_0000.ome.tif'),
+      inFile('CD20', 5, 'morphology_focus_0001.ome.tif'),
+      inFile('CD3', 9, 'morphology_focus_0002.ome.tif'),
+    ])
+    const url = 'https://host/run/morphology_focus/morphology_focus_0000.ome.tif'
+
+    expect(
+      buildCellposeExport(url, RUN, options, DEFAULT_CELLPOSE_MASK_SETTINGS).otherFiles,
+    ).toEqual(['morphology_focus_0001.ome.tif', 'morphology_focus_0002.ome.tif'])
+    expect(
+      buildCellposeExport(
+        url,
+        {
+          ...RUN,
+          network: { ...RUN.network, inputs: [{ channels: ['DAPI'], merge: 'max' }] },
+        },
+        options,
+        DEFAULT_CELLPOSE_MASK_SETTINGS,
+      ).otherFiles,
+    ).toEqual([])
+  })
+
   it('draws the preview in a colour of its own, beside the imported segmentation', () => {
     expect(DEFAULT_PREVIEW_COLOR).toBe('#22d3ee')
     expect(DEFAULT_PREVIEW_COLOR).not.toBe(DEFAULT_SEGMENTATION_OUTLINE_COLOR)

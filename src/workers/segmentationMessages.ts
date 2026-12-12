@@ -3,6 +3,10 @@ import type {
   CellposeMaskSettings,
   ChannelNormalisation,
 } from '../segmentation/cellposeSettings'
+import type {
+  ReferenceOutlines,
+  SegmentAgreement,
+} from '../segmentation/segmentAgreement'
 
 // The segmentation worker (plan 45, D9, D11): builds Cellpose's inputs from a
 // region's channels, keeps the network's flows for the last run, and
@@ -22,12 +26,21 @@ export interface PreviewOutlines {
   readonly pixelCounts: Uint32Array
   // Cells the mask had before those outside the shape were left out.
   readonly maskCount: number
+  // How the cells match the run's own outlines, once the worker has them
+  // (plan 45, D21).
+  readonly agreement?: KeyedSegmentAgreement
   readonly timings: {
     readonly dynamicsMs: number
     readonly flowCheckMs: number
     readonly fillMs: number
     readonly traceMs: number
   }
+}
+
+// How a preview's cells match the run's outlines sent under `key`.
+export interface KeyedSegmentAgreement {
+  readonly key: string
+  readonly agreement: SegmentAgreement
 }
 
 export type SegmentationWorkerRequest =
@@ -66,6 +79,16 @@ export type SegmentationWorkerRequest =
     }
   // The label mask behind the last masks' outlines.
   | { readonly type: 'label-mask'; readonly id: number }
+  // The run's outlines in the region's level pixels, which each later mask is
+  // matched with (plan 45, D21), until the next run or outlines.
+  | {
+      readonly type: 'reference'
+      readonly id: number
+      readonly key: string
+      readonly outlines: ReferenceOutlines
+      // As for masks: only outlines whose centre lies inside one are kept.
+      readonly shapes: readonly Float64Array[] | null
+    }
 
 export type SegmentationWorkerResponse =
   | {
@@ -82,5 +105,11 @@ export type SegmentationWorkerResponse =
       readonly mask: Uint32Array
       readonly width: number
       readonly height: number
+    }
+  // How the last masks match the outlines; null before any masks.
+  | {
+      readonly type: 'agreement'
+      readonly id: number
+      readonly agreement: KeyedSegmentAgreement | null
     }
   | { readonly type: 'error'; readonly id: number; readonly message: string }

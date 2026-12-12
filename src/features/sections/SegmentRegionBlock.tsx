@@ -7,6 +7,11 @@ import {
   REGION_MAX_PIXELS,
   type InputMerge,
 } from '../../segmentation/cellposeSettings'
+import {
+  agreementSummary,
+  overLimitMessage,
+  type RunOutlineKind,
+} from '../segmentation/segmentComparisonModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
@@ -70,7 +75,7 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       ) : null}
       <Select<string>
         label="Region"
-        title="The view or a drawn shape; only cells whose centre lies inside a shape are kept"
+        title="The view, a selection or a drawn shape; only cells whose centre lies inside a shape are kept"
         value={model.region}
         disabled={running}
         options={model.regionOptions}
@@ -474,6 +479,7 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
           again to see them; the thresholds apply now.
         </p>
       ) : null}
+      <SegmentComparisonBlock model={model} />
       {model.confirmingReplace ? (
         <div className="segmentation-cells-confirm" role="alert">
           <p>Replace the imported segmentation with the preview?</p>
@@ -498,14 +504,16 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
         </div>
       ) : null}
       <div className="roi-action-row">
-        <button
-          type="button"
-          className="secondary-action"
-          title="Make the preview the image's segmentation, so Measure Cells can measure it"
-          onClick={model.onUseAsSegmentation}
-        >
-          Use as Segmentation
-        </button>
+        {model.onUseAsSegmentation === null ? null : (
+          <button
+            type="button"
+            className="secondary-action"
+            title="Make the preview the image's segmentation, so Measure Cells can measure it"
+            onClick={model.onUseAsSegmentation}
+          >
+            Use as Segmentation
+          </button>
+        )}
         <button
           type="button"
           className="secondary-action"
@@ -544,4 +552,74 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
       </div>
     </div>
   )
+}
+
+// The preview matched with the run's own cells or nuclei (plan 45, D21).
+function SegmentComparisonBlock({ model }: { readonly model: SegmentRegionModel }) {
+  const { comparison, compare } = model
+
+  if (comparison === null || compare === null) return null
+
+  return (
+    <div
+      className="segment-region-compare"
+      role="group"
+      aria-label="Compared with the run"
+    >
+      {model.compareOptions.length > 1 ? (
+        <Select<RunOutlineKind>
+          label="Compare with"
+          title="The run's own outlines the preview is matched with"
+          value={compare}
+          options={model.compareOptions}
+          onChange={model.onCompareChange}
+        />
+      ) : null}
+      <ComparisonLine model={model} compare={compare} />
+    </div>
+  )
+}
+
+function ComparisonLine({
+  model,
+  compare,
+}: {
+  readonly model: SegmentRegionModel
+  readonly compare: RunOutlineKind
+}) {
+  const { comparison } = model
+  const noun = compare === 'cells' ? 'cells' : 'nuclei'
+
+  switch (comparison?.kind) {
+    case undefined:
+      return null
+    case 'reading':
+      return (
+        <p className="segmentation-status" role="status">
+          Reading the run&apos;s {noun} in the region...
+        </p>
+      )
+    case 'ready':
+      return (
+        <p
+          className="segmentation-status"
+          role="status"
+          title={`Cells pair when their intersection over union (IoU) is at least 0.5. Split: run ${noun} that each hold half or more of two preview cells or more. Merged: preview cells that each hold half or more of two run ${noun} or more.`}
+        >
+          {agreementSummary(comparison.agreement, compare)}
+        </p>
+      )
+    case 'over-limit':
+      return (
+        <p className="annotation-import-notice">
+          {overLimitMessage(comparison.count, model.compareLimit, compare)}
+        </p>
+      )
+    case 'error':
+      return (
+        <p className="annotation-import-error" role="alert">
+          Could not read the run&apos;s {noun}: {comparison.message}
+        </p>
+      )
+  }
 }

@@ -33,6 +33,7 @@ const EXPORT: CellposeExport = {
   },
   diameter: null,
   masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, flowThreshold: 0.6 },
+  otherFiles: [],
 }
 
 describe('cellposePythonScript', () => {
@@ -93,6 +94,24 @@ describe('cellposePythonScript', () => {
     )
     expect(script).toContain('handle = open(IMAGE, "rb")')
     expect(script).toContain('with handle, tifffile.TiffFile(handle) as tif:')
+  })
+
+  // Plan 45, D22: over HTTP tifffile fills another file's channels with
+  // zeros, which Cellpose would segment without a word.
+  it("stops over HTTP when picked channels are in the image's other files", () => {
+    expect(script).not.toContain('OTHER_FILES')
+
+    const multiFile = cellposePythonScript({
+      ...EXPORT,
+      otherFiles: ['morphology_focus_0001.ome.tif', 'morphology_focus_0002.ome.tif'],
+    })
+
+    expect(multiFile).toContain(
+      'OTHER_FILES = ["morphology_focus_0001.ome.tif", "morphology_focus_0002.ome.tif"]\n' +
+        'if IMAGE.startswith(("http://", "https://")):\n' +
+        '    raise SystemExit(',
+    )
+    expect(multiFile).toContain('set IMAGE to the local copy.')
   })
 
   it('reads OME-Zarr with zarr', () => {

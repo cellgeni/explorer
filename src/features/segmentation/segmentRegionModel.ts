@@ -375,6 +375,27 @@ export function buildCellposeExport(
   }
 
   const reader = scriptImageReader(imageUrl)
+  const exportInputs = run.network.inputs.map((input) => ({
+    merge: input.merge,
+    channels: input.channels.map(channel),
+  }))
+  // Only tifffile reads a file's channels from its neighbours (plan 45, D22).
+  const imageFile = urlFileName(imageUrl)
+  const otherFiles =
+    reader === 'tifffile'
+      ? [
+          ...new Set(
+            exportInputs.flatMap((input) =>
+              input.channels.flatMap((exported) => {
+                const fileName = options.find((option) => option.key === exported.key)
+                  ?.channel.info.fileName
+
+                return fileName === undefined || fileName === imageFile ? [] : [fileName]
+              }),
+            ),
+          ),
+        ]
+      : []
 
   return {
     // A fragment (an OME-Zarr's `#t=39`) is the viewer's, and breaks the
@@ -391,13 +412,24 @@ export function buildCellposeExport(
       ...(run.plane.p === undefined ? {} : { p: run.plane.p }),
     },
     region: run.rect,
-    inputs: run.network.inputs.map((input) => ({
-      merge: input.merge,
-      channels: input.channels.map(channel),
-    })),
+    inputs: exportInputs,
     normalisation: run.network.normalisation,
     diameter: run.network.diameter,
     masks,
+    otherFiles,
+  }
+}
+
+// The file an address names, as OME-XML names it beside it: the last part of
+// its path, decoded.
+function urlFileName(url: string): string {
+  const path = url.split(/[?#]/)[0] ?? ''
+  const name = path.slice(path.lastIndexOf('/') + 1)
+
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
   }
 }
 

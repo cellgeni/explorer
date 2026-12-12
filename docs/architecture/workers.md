@@ -95,7 +95,8 @@ Part of [Architecture](../architecture.md).
   - Purpose: Segment Region (plan 45): normalises and merges a region's
     channels into Cellpose-SAM's inputs, keeps the network's output for the
     last run, and computes, traces and filters its masks for each change of
-    thresholds (one while the group has a run)
+    thresholds; on a Xenium or Atera run, fills the run's outlines in the
+    region and matches each mask with them (one while the group has a run)
 - `cellpose-js`'s inference worker
   - Created by: `createCellposeSegmenter`, through `cellpose-js`
   - Purpose: Cellpose-SAM on ONNX Runtime Web's WebGPU backend: tiles,
