@@ -5,17 +5,28 @@ import type { DatasetCell, Platform } from '../../datasets/spatialDataset'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import { isAbortError } from '../../utils/abort'
 import { createStructuredLoadError } from '../errors/loadErrorModel'
+import { asCellId } from '../../data/cellid'
+import {
+  CELL_TRANSCRIPT_DISTRIBUTION_BIN_COUNT,
+  CELL_TRANSCRIPT_DISTRIBUTION_LIMIT,
+  DEFAULT_CELL_TRANSCRIPT_MIN_QV,
+} from '../../data/cellTranscripts'
 import {
   CELL_GENE_EXPRESSION_LIMIT,
   IDLE_CELL_DETAIL_STATE,
+  IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE,
   cellDetailFailed,
   cellDetailLoading,
   cellDetailReady,
   cellExpressionSummaryFromStats,
+  cellTranscriptDistributionFailed,
+  cellTranscriptDistributionLoading,
+  cellTranscriptDistributionReady,
   loadSelectedCellBoundary,
   summarizeCellShape,
   type CellBoundaryElementsLoader,
   type CellDetailState,
+  type CellTranscriptDistributionState,
 } from '../cells/cellDetailModel'
 import {
   IDLE_MAGIC_LENS_STATE,
@@ -431,6 +442,125 @@ export function usePanelCell({
   if (read !== null && read.url === url && read.pick === pick) return read.state
 
   return { cell: pickedCellDatum(pick), detail: cellDetailLoading(url, pick.id) }
+}
+
+// A clicked cell's transcripts by depth, as the main view's cell card draws
+// them (its z-axis histogram): read inside the cell's outline once its
+// details are, at the main view's Min QV, limit and bins, where `visible`
+// (Xenium, Atera). Without an outline there are none to count, and the card
+// says so, as the main view's does. Atera counts `genes`.
+export function usePanelCellTranscripts({
+  url,
+  loaders,
+  visible,
+  cell,
+  genes,
+}: {
+  readonly url: string
+  readonly loaders: PanelToolLoaders | null
+  readonly visible: boolean
+  readonly cell: PanelCellState
+  readonly genes: readonly string[]
+}): CellTranscriptDistributionState {
+  const { detail } = cell
+  const cellId = cell.cell?.id ?? null
+  const load = loaders?.loadCellTranscriptDistribution
+  const ready =
+    visible &&
+    load !== undefined &&
+    cellId !== null &&
+    detail.status === 'ready' &&
+    detail.cellId === cellId
+  const ring =
+    ready && detail.boundary?.geometry.kind === 'polygon'
+      ? (detail.boundary.geometry.rings[0] ?? null)
+      : null
+  const boundaryPolygon = ring !== null && ring.length >= 3 ? ring : null
+  const key = boundaryPolygon === null ? null : JSON.stringify([url, cellId, genes])
+  const [read, setRead] = useState<{
+    readonly key: string
+    readonly state: CellTranscriptDistributionState
+  } | null>(null)
+
+  useEffect(() => {
+    if (
+      key === null ||
+      cellId === null ||
+      boundaryPolygon === null ||
+      load === undefined
+    ) {
+      return undefined
+    }
+
+    const controller = new AbortController()
+    const { signal } = controller
+    // An ID the platform does not read fails the read, not the panel.
+    const read = async () =>
+      load(url, asCellId(cellId), genes, {
+        signal,
+        limit: CELL_TRANSCRIPT_DISTRIBUTION_LIMIT,
+        minQv: DEFAULT_CELL_TRANSCRIPT_MIN_QV,
+        binCount: CELL_TRANSCRIPT_DISTRIBUTION_BIN_COUNT,
+        boundaryPolygon,
+      })
+    read().then(
+      (distribution) => {
+        if (signal.aborted) return
+        setRead({
+          key,
+          state: cellTranscriptDistributionReady(url, cellId, distribution),
+        })
+      },
+      (error: unknown) => {
+        if (signal.aborted || isAbortError(error)) return
+        setRead({
+          key,
+          state: cellTranscriptDistributionFailed(
+            url,
+            cellId,
+            createStructuredLoadError('Cell transcripts', error),
+          ),
+        })
+      },
+    )
+
+    return () => {
+      controller.abort()
+    }
+    // The cell's outline, `url`, `cellId` and `genes` are named by `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, load])
+
+  if (!visible || load === undefined || cellId === null) {
+    return IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE
+  }
+  if (detail.status === 'error' && detail.cellId === cellId) {
+    return cellTranscriptDistributionFailed(
+      url,
+      cellId,
+      createStructuredLoadError(
+        'Cell transcripts',
+        new Error(
+          'Cell details failed before the selected-cell transcript z distribution could load.',
+        ),
+      ),
+    )
+  }
+  if (!ready) return cellTranscriptDistributionLoading(url, cellId)
+  if (key === null) {
+    return cellTranscriptDistributionFailed(
+      url,
+      cellId,
+      createStructuredLoadError(
+        'Cell transcripts',
+        new Error(
+          'Selected cell boundary is unavailable, so cell-only transcript z locations cannot be computed.',
+        ),
+      ),
+    )
+  }
+
+  return read?.key === key ? read.state : cellTranscriptDistributionLoading(url, cellId)
 }
 
 function pickedCellDatum(pick: PanelCellPick): OverviewCellDatum {

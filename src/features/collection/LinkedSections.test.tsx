@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
+import { summarizeCellTranscriptZDistribution } from '../../data/cellTranscripts'
 import { micrometers } from '../../data/coords'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
@@ -1164,6 +1165,55 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
       SECTION.url,
       expect.objectContaining({ minX: expect.any(Number) }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+  })
+
+  it('gives a clicked Xenium cell’s card its z-axis histogram, inside its outline', async () => {
+    const id = 'aaaadhgj-1'
+    const ring = [
+      { x: micrometers(8), y: micrometers(8) },
+      { x: micrometers(12), y: micrometers(8) },
+      { x: micrometers(12), y: micrometers(12) },
+    ]
+    const boundaryLoaders: PanelBoundaryLoaders = {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn(() =>
+        Promise.resolve({
+          elements: [{ id, geometry: { kind: 'polygon' as const, rings: [ring] } }],
+        }),
+      ),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    const loadCellTranscriptDistribution = vi.fn(() =>
+      Promise.resolve(
+        summarizeCellTranscriptZDistribution([{ zLocation: 1 }, { zLocation: 3 }]),
+      ),
+    )
+    await renderPanel({
+      cells: cellsAt({ cellIds: ['aaaaaaaa-1', id] }),
+      toolLoaders: { ...toolLoaders('xenium'), loadCellTranscriptDistribution },
+      boundaryLoaders,
+    })
+
+    act(() => {
+      rendered.decks.at(-1)?.onClick?.({
+        index: 1,
+        layer: { id: 'linked-section-cells' },
+        x: 200,
+        y: 150,
+      })
+    })
+
+    const card = await screen.findByRole('region', { name: 'Cell in s2' })
+    const histogram = within(card).getByLabelText('Cell transcript z-axis distribution')
+    await waitFor(() => {
+      expect(histogram).toHaveTextContent('2 z records')
+    })
+    expect(loadCellTranscriptDistribution).toHaveBeenCalledWith(
+      SECTION.url,
+      id,
+      [],
+      expect.objectContaining({ boundaryPolygon: ring }),
     )
   })
 
