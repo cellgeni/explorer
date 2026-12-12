@@ -211,8 +211,9 @@ and shows its card; a click beside the cells clears it. The card
 (`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
 under its header, however many lines that takes, at most 320 px wide and scrolling where the panel is
 short) is the selection's or the cell's, whichever was picked last:
-`Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
-card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,
+`Selection in {label}`, with "{n} cells · {area} µm²", the Selection
+card's Genes tab and its `Export GeoJSON` and `Export Cells`
+(`Clear the selection in {label}`), or `Cell in {label}`,
 with the main view's cell card for the section's platform, without its
 z-axis histogram (`Clear the selected cell in {label}`). Areas are in the
 section's own unit, as the main view's: `units²` for a SpatialData section
@@ -222,6 +223,17 @@ section's dataset, opened as its preview opens it (`previewDatasetOptions`),
 by the main view's own reads (`platformRoiLoaders.ts`), with genes from the
 matrix the main view colours by; a section a transform moves has what is
 drawn over it taken back into its own coordinates first.
+
+`Export GeoJSON` and `Export Cells` (`panelSelectionExport.ts`) save the
+selection and the cells inside it as the main view's Selection card saves
+its own, in the section's own coordinates: the selection as drawn there (a
+box stays a box under a scale and move, a lens a circle or a lasso) and each
+cell's centroid, with `_um` on the coordinate columns only where the
+section's lengths are µm. Files are named after the section's dataset and
+the panel, `{dataset}-selection-in-{label}-cells.csv` and
+`{dataset}-selection-in-{label}-roi.geojson`, and the GeoJSON's
+`dataset_url` is the section's, without a signature. The CSV has no class
+columns: the main view's come from the open dataset's loaded annotations.
 
 A panel coloured by an annotation set of its own (plan 30-D10: niche in the
 main view, cell state beside it, in one section or two) draws its cells in

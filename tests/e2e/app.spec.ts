@@ -4794,6 +4794,20 @@ test('selects cells in a panel beside the view, and shows their genes in its car
   await expect(tools).not.toHaveClass(/is-active/)
   await expect(panel.locator('.linked-section-selection')).toHaveCount(1)
 
+  // Its cells export as the main card's do, a row per cell the card counts.
+  const counted = Number(
+    /^Selection in s2(\d+) cells/.exec((await card.textContent()) ?? '')?.[1] ??
+      Number.NaN,
+  )
+  const cellsDownload = page.waitForEvent('download')
+  await card.getByRole('button', { name: 'Export Cells' }).click()
+  expect((await cellsDownload).suggestedFilename()).toBe(
+    'sections-3d-selection-in-s2-cells.csv',
+  )
+  const cellsCsv = await readFile(await (await cellsDownload).path(), 'utf8')
+  expect(cellsCsv.split('\n')[0]).toMatch(/^cell_id,x_centroid_um,y_centroid_um/)
+  expect(cellsCsv.trimEnd().split('\n')).toHaveLength(counted + 1)
+
   await card.getByRole('button', { name: 'Clear the selection in s2' }).click()
   await expect(card).toHaveCount(0)
   await expect(panel.locator('.linked-section-selection')).toHaveCount(0)
