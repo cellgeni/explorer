@@ -208,6 +208,16 @@ The model and the library, as checked on 2026-12-12:
   for every dataset it lists. Why: the inputs, normalisation and thresholds
   are tuned together; mixing one source's inputs with another's
   normalisation would give settings neither chose.
+- **D19 — The preview is cyan by default.** DECISION (user, 2026-12-12,
+  on Claude's recommendation): the preview's outlines start cyan
+  (`#22d3ee`) on every image, not pink (`#f472b6`); `Preview colour` still
+  changes them. Why: the pink was 6 to 8 from eosin in CIEDE2000, so its
+  outlines disappeared on H&E. Cyan is 57 or more from typical hematoxylin
+  and eosin colours and 71 from black, and stays apart from the imported
+  segmentation's green (`#4ade80`) under red-green colour blindness (39),
+  where yellow (15) and lime (12) do not. The colour is not picked from the
+  image's pixels, a guess that would change from region to region, nor from
+  its type, which gains nothing once one colour suits both.
 
 ## M1. Preview With Cellpose-SAM
 
@@ -346,9 +356,6 @@ Built 2026-12-12 in PR #675 (Claude).
       and it keeps 5% more small cells (F1 0.966; Validation). Level 0 of
       the same slide matches (0.998). Trace it in the network, as D16 traced
       the neck: another float16 overflow is a candidate.
-- [ ] The preview's default colour (`#f472b6`) is close to eosin: on both
-      H&E slides its outlines could not be told from the tissue until
-      `Preview colour` was changed.
 - [ ] Memory and time on an 8 GB laptop, and timings on the Xenium demo's
       morphology image, are not measured yet (Risks).
 
@@ -358,6 +365,9 @@ Built 2026-12-12 in PR #675 (Claude).
       and an NDPI, and on OME-Zarr 0.4, 0.5 (sharded) and `bioformats2raw`
       stores (2026-12-12, Validation); the exported script's reads fixed on
       the way.
+- [x] The preview's default colour, pink (`#f472b6`), was close to eosin:
+      on both H&E slides its outlines could not be told from the tissue.
+      It is cyan (`#22d3ee`) since 2026-12-12 (D19).
 
 ## Reference Datasets
 

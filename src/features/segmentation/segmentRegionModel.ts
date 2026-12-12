@@ -35,7 +35,10 @@ import { formatMicrometersPerPixel } from '../query/cellQueryModel'
 // state, so it can be tested.
 
 export const PREVIEW_LABEL = `${CELLPOSE_SAM_MODEL.name} preview`
-export const DEFAULT_PREVIEW_COLOR = '#f472b6'
+// Cyan: seen on H&E (pink was eosin's colour) and on fluorescence, and apart
+// from the imported segmentation's green for red-green colour blindness
+// (plan 45, D19).
+export const DEFAULT_PREVIEW_COLOR = '#22d3ee'
 export const VIEW_REGION = 'view'
 
 // A channel Cellpose can take, or one sample of an RGB channel.

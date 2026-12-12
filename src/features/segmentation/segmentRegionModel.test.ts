@@ -4,8 +4,10 @@ import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../../segmentation/cellposeSettings'
 import type { RegionLevel } from '../../segmentation/regionGeometry'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
+import { DEFAULT_SEGMENTATION_OUTLINE_COLOR } from '../sections/segmentationSectionModel'
 import {
   buildCellposeExport,
+  DEFAULT_PREVIEW_COLOR,
   defaultSegmentInputs,
   previewGeoJson,
   previewSummary,
@@ -228,6 +230,11 @@ describe('buildCellposeExport and previewSummary', () => {
         DEFAULT_CELLPOSE_MASK_SETTINGS,
       ).imageUrl,
     ).toBe('https://host/a.lif#image=2')
+  })
+
+  it('draws the preview in a colour of its own, beside the imported segmentation', () => {
+    expect(DEFAULT_PREVIEW_COLOR).toBe('#22d3ee')
+    expect(DEFAULT_PREVIEW_COLOR).not.toBe(DEFAULT_SEGMENTATION_OUTLINE_COLOR)
   })
 
   it('says how many cells, over what and how long the network took', () => {

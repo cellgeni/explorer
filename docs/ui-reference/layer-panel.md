@@ -392,7 +392,9 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
   - Type: Checkbox, count and `x`; `Preview colour`; a summary
   - Notes: "324 cells · 1,536 × 512 px at level 0 · Cellpose-SAM 14.5 s, 24
     tiles"; a notice when the inputs, region, level, normalisation or
-    diameter changed since the run
+    diameter changed since the run. The preview is cyan until `Preview
+colour` changes it, which shows on H&E and fluorescence and apart from
+    the imported segmentation's green
 - `Use as Segmentation`
   - Type: Button
   - Notes: Makes the preview the image's imported segmentation, after a
