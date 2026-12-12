@@ -1056,6 +1056,57 @@ describe('spatial dataset detection', () => {
     }
   })
 
+  it("opens a store in the coordinate system its collection entry names, over its manifest's", () => {
+    const manifestUrl = 'https://example.test/sections/s02.json'
+    const storeUrl = 'https://example.test/sections/s03.zarr'
+    setDatasetManifest(
+      manifestUrl,
+      parseDatasetManifest(
+        {
+          version: 1,
+          platform: 'spatialdata',
+          files: { store: 's02.zarr' },
+          options: { coordinateSystem: 'global', micrometersPerUnit: 0.2125 },
+        },
+        manifestUrl,
+      ),
+    )
+
+    try {
+      expect(spatialDataSelectionFor(manifestUrl)).toEqual({
+        coordinateSystem: 'global',
+        micrometersPerUnit: 0.2125,
+      })
+
+      registerCollectionDatasets(
+        parseDatasetCollection(
+          {
+            version: 1,
+            datasets: [
+              { dataset: 's02.json', storeCoordinateSystem: 'aligned' },
+              { dataset: 's03.zarr', storeCoordinateSystem: 'aligned' },
+            ],
+          },
+          'https://example.test/sections/collection.json',
+        ),
+      )
+
+      expect(spatialDataSelectionFor(manifestUrl)).toEqual({
+        coordinateSystem: 'aligned',
+        micrometersPerUnit: 0.2125,
+      })
+      expect(spatialDataSelectionFor(storeUrl)).toEqual({ coordinateSystem: 'aligned' })
+
+      // A view chosen since replaces it whole.
+      setSpatialDataSelection(storeUrl, { coordinateSystem: 'global' })
+      expect(spatialDataSelectionFor(storeUrl)).toEqual({ coordinateSystem: 'global' })
+    } finally {
+      setSpatialDataSelection(storeUrl, undefined)
+      clearCollectionDatasets()
+      setDatasetManifest(manifestUrl, undefined)
+    }
+  })
+
   it("opens a load's SpatialData selection, set for the URL only once given (EXP-002)", async () => {
     const url = 'https://example.test/stores/pending.zarr'
     const selection = { coordinateSystem: 'pixels' }

@@ -202,6 +202,11 @@ Unknown fields are errors, as in a dataset manifest.
   - Value: A 2D affine, `[[a, b, tx], [c, d, ty]]`, placing the section in its
     coordinate system's frame. See [Transforms](#transforms). Needs
     `coordinateSystem`
+- `storeCoordinateSystem`
+  - Required: No
+  - Value: For a SpatialData store, the store's own coordinate system to open
+    it in, such as one that registers it to the other sections. Replaces a
+    manifest's `options.coordinateSystem`. See [Transforms](#transforms)
 - `customImages`
   - Required: No
   - Value: Images to open over the dataset's own, for any platform:
@@ -854,11 +859,35 @@ Limits:
   or cell boundaries, which are placed in the section's own coordinates: those
   buttons are off, saying why. The stack does draw them, through the
   transform, as it draws the cells (see [3D Stack](#3d-stack)).
-- The viewer does not read a SpatialData store's own transformations for the
-  collection. A manifest's `coordinateSystem` option already opens a section
-  in the coordinate system that registers it, as the
-  [LYNX liver collection](../examples/zenodo/21110855-liver-sections.json)
-  does; `transform` is for a registration that is not in the store.
+- A SpatialData store that registers its section itself, in a coordinate
+  system of its own such as spatialdata's `aligned`, needs no `transform`:
+  `storeCoordinateSystem` opens it in that coordinate system, and the store's
+  own transformations place its cells, image and outlines there. A
+  manifest's `options.coordinateSystem` does the same, as in the
+  [LYNX liver collection](../examples/zenodo/21110855-liver-sections.json);
+  the entry's field replaces it. A store without that coordinate system opens
+  in the one the viewer chooses, and a notice names the systems it has.
+  A store that declares no length unit still needs a manifest's
+  `micrometersPerUnit` to be shown in micrometres, as the LYNX stores do.
+  `transform` is for a registration that is not in the store.
+
+  ```json
+  {
+    "version": 1,
+    "datasets": [
+      { "dataset": "s04.zarr", "coordinateSystem": "liver", "z": 15 },
+      {
+        "dataset": "s05.zarr",
+        "coordinateSystem": "liver",
+        "z": 20,
+        "storeCoordinateSystem": "aligned"
+      }
+    ]
+  }
+  ```
+
+  Here `coordinateSystem` is the collection's name for the shared frame, and
+  `storeCoordinateSystem` the store's own coordinate system that is in it.
 
 ### Showing Sections
 
