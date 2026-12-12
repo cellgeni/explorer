@@ -219,8 +219,13 @@ match:
     (no request without one; several runs are an error naming them)
   - Platform: `cosmx`
 - 5
-  - Test: `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds
+  - Test: `HEAD <url>/zarr.json` or `<url>/.zattrs` succeeds (run alongside
+    the 8 µm positions probe of 5b)
   - Platform: `spatialdata`, `h5ad`, or `image`, as in 2
+- 5b
+  - Test: `HEAD <url>/binned_outputs/square_008um/spatial/tissue_positions.parquet`
+    succeeds, and at least one complete `binned_outputs/square_*um` tier
+  - Platform: `visium-hd`
 - 6
   - Test: `spatial/tissue_positions.csv` (or `…_list.csv`),
     `spatial/scalefactors_json.json`, `filtered_feature_bc_matrix.h5`
@@ -230,7 +235,8 @@ match:
     `cell_boundaries.parquet` and `detected_transcripts.csv`)
   - Platform: `merscope`
 - 7
-  - Test: At least one complete `binned_outputs/square_*um` tier
+  - Test: At least one complete `binned_outputs/square_*um` tier (a run
+    without the 8 µm positions file, or one 5b did not match)
   - Platform: `visium-hd`
 - 8
   - Test: `GET <url>/obs/.zattrs` has `encoding-type: dataframe` (AnnData before

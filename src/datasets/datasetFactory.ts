@@ -337,6 +337,15 @@ const VISIUM_HD_BINS: readonly {
   { size: 16, outputPath: 'binned_outputs/square_016um' },
 ]
 
+// The 8 µm tier's positions file, probed with the Zarr metadata, so that a
+// Visium HD run's tiers are probed next rather than after the Visium and
+// MERSCOPE probes (R4 lead 5). Its HEAD serves the tier probe too. Xenium and
+// Atera folders, found before, make no extra request (plan 18, D8).
+const VISIUM_HD_MARKER_PATH = visiumHdBinDescriptor(
+  8,
+  'binned_outputs/square_008um',
+).tissuePositionsPath
+
 const VISIUM_HD_SEGMENTED_OUTPUT_PROBES = [
   {
     key: 'scalefactorsPath',
@@ -789,7 +798,13 @@ async function detectSpatialDatasetLayout(
     return detectCosmxRun(normalizedBaseUrl, listedCosmx, options, checked)
   }
 
-  const zarrMetadataProbes = await probeZarrMetadata(normalizedBaseUrl, options)
+  // The 8 µm tier's positions file is probed alongside the Zarr metadata.
+  const [zarrMetadataProbes, visiumHdMarker] = await Promise.all([
+    probeZarrMetadata(normalizedBaseUrl, options),
+    probeDatasetPath(normalizedBaseUrl, VISIUM_HD_MARKER_PATH, options, {
+      byteLength: true,
+    }),
+  ])
   checked.push(...zarrMetadataProbes)
   const zarrMetadataProbe = zarrMetadataProbes.find((probe) => probe.ok)
   const rootContent = await probeZarrRootContent(
@@ -816,6 +831,25 @@ async function detectSpatialDatasetLayout(
       imageKind: 'ome-zarr',
       checked,
     }
+  }
+
+  // A folder with the 8 µm tier's positions file is looked at for Visium HD
+  // before the Visium and MERSCOPE probes. When no tier is complete,
+  // detection goes on, and the probes made here are listed where the Visium
+  // HD probes are.
+  const earlyVisiumHd = visiumHdMarker.ok
+    ? await probeVisiumHdOutputs(normalizedBaseUrl, options, [visiumHdMarker])
+    : undefined
+
+  if (earlyVisiumHd !== undefined && earlyVisiumHd.bins.length > 0) {
+    checked.push(...earlyVisiumHd.probes)
+    return visiumHdDetection(
+      normalizedBaseUrl,
+      earlyVisiumHd.bins,
+      earlyVisiumHd.segmentedOutputs,
+      undefined,
+      checked,
+    )
   }
 
   // Standard Visium and MERSCOPE are probed together, after the Xenium,
@@ -845,11 +879,13 @@ async function detectSpatialDatasetLayout(
     }
   }
 
-  const { bins, segmentedOutputs } = await probeVisiumHdOutputs(
-    normalizedBaseUrl,
-    options,
-    checked,
-  )
+  const {
+    bins,
+    segmentedOutputs,
+    probes: visiumHdProbes,
+  } = earlyVisiumHd ??
+  (await probeVisiumHdOutputs(normalizedBaseUrl, options, [visiumHdMarker]))
+  checked.push(...visiumHdProbes)
 
   if (bins.length > 0) {
     return visiumHdDetection(
@@ -1067,7 +1103,8 @@ async function detectWithReader(
       : { platform: 'merscope', baseUrl: url, files, checked }
   }
 
-  const { bins, segmentedOutputs } = await probeVisiumHdOutputs(url, options, checked)
+  const { bins, segmentedOutputs, probes } = await probeVisiumHdOutputs(url, options)
+  checked.push(...probes)
 
   return bins.length === 0
     ? unknown
@@ -2500,7 +2537,7 @@ async function detectVisiumHdFromManifest(
   let bins: VisiumHdBinDescriptor[]
 
   if (manifest.bins === undefined) {
-    const probed = await probeVisiumHdBins(rootUrl, options)
+    const probed = await probeVisiumHdBins(rootUrl, options, [])
     checked.push(...probed.probes)
     bins = probed.bins
 
@@ -2590,9 +2627,11 @@ function visiumHdDetection(
 // filtered barcodes), scalefactors, and a filtered matrix. Every tier is
 // probed at once; a tier at a time took a round of requests each (O11 in the
 // optimization pass). The probes come back a tier at a time, in that order.
+// `made` holds probes already sent, which are not sent again.
 async function probeVisiumHdBins(
   rootUrl: string,
   options: DetectSpatialDatasetOptions,
+  made: readonly DatasetProbeResult[],
 ): Promise<{
   readonly bins: VisiumHdBinDescriptor[]
   readonly probes: DatasetProbeResult[]
@@ -2601,10 +2640,12 @@ async function probeVisiumHdBins(
     VISIUM_HD_BINS.map(async (bin) => {
       const descriptor = visiumHdBinDescriptor(bin.size, bin.outputPath)
       const probes = await Promise.all(
-        visiumHdRequiredBinPaths(descriptor).map((path) =>
-          probeDatasetPath(rootUrl, path, options, {
-            byteLength: path === descriptor.tissuePositionsPath,
-          }),
+        visiumHdRequiredBinPaths(descriptor).map(
+          (path) =>
+            made.find((probe) => probe.path === path) ??
+            probeDatasetPath(rootUrl, path, options, {
+              byteLength: path === descriptor.tissuePositionsPath,
+            }),
         ),
       )
       return { descriptor: withTissuePositionsHead(descriptor, probes), probes }
@@ -2620,21 +2661,25 @@ async function probeVisiumHdBins(
 }
 
 // The bins and the segmented outputs, probed together; their probes are
-// listed bins first.
+// listed bins first. `made` holds probes already sent.
 async function probeVisiumHdOutputs(
   rootUrl: string,
   options: DetectSpatialDatasetOptions,
-  checked: DatasetProbeResult[],
+  made: readonly DatasetProbeResult[] = [],
 ): Promise<{
   readonly bins: VisiumHdBinDescriptor[]
   readonly segmentedOutputs: VisiumHdSegmentedOutputPaths
+  readonly probes: readonly DatasetProbeResult[]
 }> {
   const [bins, segmented] = await Promise.all([
-    probeVisiumHdBins(rootUrl, options),
+    probeVisiumHdBins(rootUrl, options, made),
     probeVisiumHdSegmentedOutputs(rootUrl, options),
   ])
-  checked.push(...bins.probes, ...segmented.probes)
-  return { bins: bins.bins, segmentedOutputs: segmented.outputs }
+  return {
+    bins: bins.bins,
+    segmentedOutputs: segmented.outputs,
+    probes: [...bins.probes, ...segmented.probes],
+  }
 }
 
 // The bin with its positions file's size and validator from detection's HEAD,

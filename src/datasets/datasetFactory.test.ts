@@ -192,7 +192,7 @@ describe('spatial dataset detection', () => {
     })
   })
 
-  it('probes every Visium HD bin size and the segmented outputs in one round', async () => {
+  it('probes the other Visium HD bin sizes and the segmented outputs in one round', async () => {
     const answer = fetcherForOkPaths([
       '/visium/binned_outputs/square_002um/filtered_feature_bc_matrix/barcodes.tsv.gz',
       '/visium/binned_outputs/square_002um/spatial/scalefactors_json.json',
@@ -235,7 +235,8 @@ describe('spatial dataset detection', () => {
       .map((probe) => probe.path)
       .filter((path) => path.includes('_outputs/'))
 
-    expect(rounds).toEqual([outputProbes.length])
+    // The 8 µm positions file first, with the Zarr metadata (R4 lead 5).
+    expect(rounds).toEqual([1, outputProbes.length - 1])
     if (detection.platform !== 'visium-hd') {
       throw new Error('Expected Visium HD detection.')
     }
@@ -297,11 +298,122 @@ describe('spatial dataset detection', () => {
         hiresImage: 'spatial/tissue_hires_image.png',
       },
     })
+    // Only the 8 µm positions file, probed with the Zarr metadata.
     expect(
       vi
         .mocked(fetcher)
-        .mock.calls.some(([url]) => String(url).includes('binned_outputs')),
-    ).toBe(false)
+        .mock.calls.map(([url]) => String(url))
+        .filter((url) => url.includes('_outputs/')),
+    ).toEqual([
+      'https://example.test/visium/binned_outputs/square_008um/spatial/tissue_positions.parquet',
+    ])
+  })
+
+  it('reaches the Visium HD tiers in the round after the Zarr probes (R4 lead 5)', async () => {
+    const answer = fetcherForOkPaths([
+      '/visium/binned_outputs/square_008um/spatial/tissue_positions.parquet',
+      '/visium/binned_outputs/square_008um/spatial/scalefactors_json.json',
+      '/visium/binned_outputs/square_008um/filtered_feature_bc_matrix.h5',
+      '/visium/binned_outputs/square_016um/spatial/tissue_positions.parquet',
+      '/visium/binned_outputs/square_016um/spatial/scalefactors_json.json',
+      '/visium/binned_outputs/square_016um/filtered_feature_bc_matrix.h5',
+    ])
+    // Every request waits until released, a round at a time.
+    let held: { readonly path: string; readonly release: () => void }[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname.replace(/^\/visium\/?/, '')
+      await new Promise<void>((release) => held.push({ path, release }))
+      return answer(input, init)
+    }) as unknown as typeof fetch
+    let settled = false
+    const detecting = detectSpatialDataset('https://example.test/visium/', {
+      fetcher,
+    }).finally(() => {
+      settled = true
+    })
+    const rounds: string[][] = []
+
+    while (!settled) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      if (held.length > 0) {
+        rounds.push(held.map(({ path }) => path).sort())
+        const release = held
+        held = []
+        release.forEach(({ release: resolve }) => resolve())
+      }
+    }
+
+    await expect(detecting).resolves.toMatchObject({ platform: 'visium-hd' })
+    expect(rounds.slice(0, 3)).toEqual([
+      // The folder's index page.
+      [''],
+      ['experiment.spatial', 'experiment.xenium', 'explorer.json'],
+      [
+        '.zattrs',
+        'binned_outputs/square_008um/spatial/tissue_positions.parquet',
+        'zarr.json',
+      ],
+    ])
+    expect(rounds).toHaveLength(4)
+    expect(rounds[3]).toHaveLength(16)
+    expect(rounds[3]?.every((path) => /^(binned|segmented)_outputs\//.test(path))).toBe(
+      true,
+    )
+  })
+
+  it('goes on to the other platforms when the 8 µm positions file is not a tier', async () => {
+    const fetcher = fetcherForOkPaths([
+      '/visium/binned_outputs/square_008um/spatial/tissue_positions.parquet',
+      '/visium/spatial/tissue_positions.csv',
+      '/visium/spatial/scalefactors_json.json',
+      '/visium/filtered_feature_bc_matrix.h5',
+    ])
+
+    const detection = await detectSpatialDataset('https://example.test/visium/', {
+      fetcher,
+    })
+
+    expect(detection.platform).toBe('visium')
+    const requested = vi.mocked(fetcher).mock.calls.map(([url]) => String(url))
+    expect(new Set(requested).size).toBe(requested.length)
+    // Listed where the Visium HD probes are when no platform matches.
+    const unknown = await detectSpatialDataset('https://example.test/other/', {
+      fetcher: fetcherForOkPaths([
+        '/other/binned_outputs/square_008um/spatial/tissue_positions.parquet',
+      ]),
+    })
+    expect(unknown.platform).toBe('unknown')
+    const paths = unknown.checked.map((probe) => probe.path)
+    expect(paths.indexOf('cell_by_gene.csv')).toBeLessThan(
+      paths.indexOf('binned_outputs/square_008um/spatial/tissue_positions.parquet'),
+    )
+    expect(
+      paths.filter(
+        (path) => path === 'binned_outputs/square_008um/spatial/tissue_positions.parquet',
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('detects a Visium HD run without an 8 µm tier at the last step, probing each file once', async () => {
+    const fetcher = fetcherForOkPaths([
+      '/visium/binned_outputs/square_016um/spatial/tissue_positions.parquet',
+      '/visium/binned_outputs/square_016um/spatial/scalefactors_json.json',
+      '/visium/binned_outputs/square_016um/filtered_feature_bc_matrix.h5',
+    ])
+
+    const detection = await detectSpatialDataset('https://example.test/visium/', {
+      fetcher,
+    })
+
+    expect(
+      detection.platform === 'visium-hd'
+        ? detection.bins.map((bin) => bin.binSizeMicrometers)
+        : [],
+    ).toEqual([16])
+    const requested = vi.mocked(fetcher).mock.calls.map(([url]) => String(url))
+    expect(new Set(requested).size).toBe(requested.length)
+    expect(requested.some((url) => url.endsWith('/cell_by_gene.csv'))).toBe(true)
   })
 
   // A host that answers the folder itself, as one serving its index page at

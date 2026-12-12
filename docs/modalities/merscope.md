@@ -18,8 +18,11 @@ For hosting requirements see
 
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) tries MERSCOPE
 after the `experiment.xenium`, `experiment.spatial`, and root Zarr metadata
-probes, alongside the standard Visium probes, so other datasets make no extra
-requests. Four `HEAD` requests run in parallel (`probeMerscopeOutputs`):
+probes, alongside the standard Visium probes, so Xenium, Atera and Zarr
+datasets make no extra requests. A MERSCOPE folder makes one `HEAD` for Visium
+HD's 8 µm positions file alongside the Zarr probes
+([Visium HD › Detection](visium-hd.md#detection)). Four `HEAD` requests run in
+parallel (`probeMerscopeOutputs`):
 
 | Path                       | Needed                                                         |
 | -------------------------- | -------------------------------------------------------------- |
