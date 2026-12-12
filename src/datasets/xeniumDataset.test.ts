@@ -1272,7 +1272,6 @@ describe('XeniumDataset', () => {
       [
         { ...row, transcript_id: 12, cell_id: cellId },
         { ...row, transcript_id: 13, cell_id: 'UNASSIGNED' },
-        { ...row, transcript_id: 14, cell_id: cellId },
       ],
     ])
     const dataset = makeDataset(conn)
@@ -1288,7 +1287,8 @@ describe('XeniumDataset', () => {
       { pointLimit: 2, minQv: 30, geneOnly: true, featureNames: ['Actb'] },
     )
 
-    expect(result.hitPointLimit).toBe(true)
+    expect(result).toMatchObject({ hitPointLimit: false })
+    expect(result.sampled).toBeUndefined()
     expect(
       result.points.map((point) => [point.transcriptId, point.cellId, point.zLocation]),
     ).toEqual([
@@ -1310,6 +1310,62 @@ describe('XeniumDataset', () => {
       'Actb',
       3,
     ])
+  })
+
+  it('draws an even sample of a selection over the budget, the same each time (plan 36)', async () => {
+    const row = {
+      feature_name: 'Actb',
+      x_location: 2,
+      y_location: 3,
+      z_location: 14.5,
+      qv: 35,
+      fov_name: 'FOV-001',
+      is_gene: true,
+      cell_id: 'UNASSIGNED',
+    }
+    const conn = new FakeConnection([
+      // The first rows in file order, one over the budget.
+      [
+        { ...row, transcript_id: 1 },
+        { ...row, transcript_id: 2 },
+        { ...row, transcript_id: 3 },
+      ],
+      [{ n: 41 }],
+      [
+        { ...row, transcript_id: 17 },
+        { ...row, transcript_id: 33 },
+      ],
+    ])
+    const dataset = makeDataset(conn)
+    const bbox = {
+      minX: micrometers(0),
+      maxX: micrometers(10),
+      minY: micrometers(1),
+      maxY: micrometers(20),
+    }
+
+    const result = await dataset.transcriptsInRegion(
+      { kind: 'box', bbox },
+      { pointLimit: 2, minQv: 30, geneOnly: true },
+    )
+
+    expect(result).toMatchObject({ hitPointLimit: true, sampled: true, regionCount: 41 })
+    expect(result.points.map((point) => point.transcriptId)).toEqual(['17', '33'])
+    expect(conn.preparedSql).toHaveLength(3)
+    expect(conn.preparedSql[1]).toContain('SELECT count(*) AS n FROM read_parquet( ? )')
+    expect(conn.preparedSql[2]).toContain(
+      'AS region USING SAMPLE reservoir(2 ROWS) REPEATABLE (36)',
+    )
+    const filterParams = [
+      'https://example.test/xenium/transcripts.parquet',
+      micrometers(0),
+      micrometers(10),
+      micrometers(1),
+      micrometers(20),
+      30,
+    ]
+    expect(conn.statements[1]?.params).toEqual(filterParams)
+    expect(conn.statements[2]?.params).toEqual(filterParams)
   })
 
   it("reads a lasso's transcripts through the spatial extension (plan 36)", async () => {
