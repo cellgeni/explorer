@@ -1300,8 +1300,9 @@ the entry.
   no embedding of its own (the open dataset's can be docked beside the
   view). A section a transform moves draws only its cells. Sections that are
   not registered are lined up by hand, by moving and zooming only.
-- A panel's transcripts are Xenium's and Atera's only, read where the
-  panels' share of the exact point limit allows. Its tool, selection, cell
+- A panel's transcripts are those of Xenium, Atera, a MERSCOPE run with
+  `detected_transcripts.csv` and a SpatialData store with a points element,
+  read where the panels' share of the exact point limit allows. Its tool, selection, cell
   and Measure line are not kept in the link or drawn in screenshots.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
