@@ -15,12 +15,19 @@ import {
 } from './spatialDataShapes'
 import { withCellMetadata } from '../test/cellMetadataFixtures'
 import { byteRangeFetcher, zipArchive, type ZipFixtureFile } from '../test/zipFixtures'
-import { readSpatialDataPoints, type SpatialDataPointsReader } from './spatialDataPoints'
+import {
+  readSpatialDataPoints,
+  readSpatialDataPointsRowGroups,
+  surveySpatialDataPoints,
+  type SpatialDataPointsReader,
+  type SpatialDataPointsRowGroupReader,
+  type SpatialDataPointsSurveyor,
+} from './spatialDataPoints'
 import {
   SPATIALDATA_POINTS_FIXTURE_PARTS,
   spatialDataPointsFixtureBytes,
+  withSpatialDataPointsFixtureFiles,
 } from '../test/spatialDataPointsFixtures'
-import { asyncBufferFromBytes } from '../test/xeniumCellsFixtures'
 import { clearMissingZarrChunks, missingZarrChunks } from '../zarr/zarrMissingChunks'
 
 const STORE_URL = 'https://example.test/sample.sdata.zarr'
@@ -1877,18 +1884,87 @@ describe('SpatialDataDataset points', () => {
     expect(readPoints).not.toHaveBeenCalled()
   })
 
-  it('says when the points are too many to read whole', async () => {
+  it('reads only the row groups a view touches when the points are too many to read whole', async () => {
+    const readPointRowGroups = rowGroupReaderFixture()
     const dataset = new SpatialDataDataset({
       url: STORE_URL,
       fetcher: inMemoryZarrFetcher(storeFixture({ points: true })),
       readShapes: shapesReaderFixture({ cells: polygonRows() }),
       readPoints: pointsReaderFixture(),
+      surveyPoints: surveyorFixture(),
+      readPointRowGroups,
+      pointsRowLimit: 4,
+      openImage: imageOpenerFixture(),
+    })
+
+    await expect(dataset.transcriptCapabilities()).resolves.toMatchObject({
+      rawParquet: true,
+      nativeZarr: true,
+      nativeZarrGridCounts: { level: 0 },
+      pointsElement: 'points/transcripts',
+    })
+
+    // Scaled by 2: part 0 (4 rows) spans (2, 2) to (16, 18), part 1 (3 rows)
+    // (0, 0) to (100, 80), so the box meets both, 7 rows over the 4.
+    const overBudget = {
+      rowCount: 7,
+      rowGroupCount: 2,
+      rowLimit: 4,
+      sourceFile: 'points/transcripts',
+    }
+    await expect(dataset.transcriptViewport(box, { featureNames: [] })).resolves.toEqual({
+      points: [],
+      groups: [],
+      hitPointLimit: true,
+      rowOverBudget: overBudget,
+    })
+    await expect(
+      dataset.transcriptAggregates(box, { featureNames: [] }),
+    ).resolves.toMatchObject({ bins: [], rowOverBudget: overBudget })
+    expect(readPointRowGroups).not.toHaveBeenCalled()
+
+    // Past part 0's range only part 1 is read: row 5 at (50, 40).
+    const farBox = {
+      minX: micrometers(60),
+      maxX: micrometers(110),
+      minY: micrometers(60),
+      maxY: micrometers(90),
+    }
+    const viewport = await dataset.transcriptViewport(farBox, { featureNames: [] })
+    expect(viewport.points.map((point) => [point.id, point.position])).toEqual([
+      ['5', { x: 100, y: 80 }],
+    ])
+    expect(
+      vi
+        .mocked(readPointRowGroups)
+        .mock.calls[0]?.[0].rowGroups.map((group) => [group.part, group.index]),
+    ).toEqual([[1, 0]])
+    await expect(
+      dataset.transcriptAggregates(farBox, { featureNames: [], maxBins: 1 }),
+    ).resolves.toMatchObject({ visibleTranscriptCount: 1 })
+    expect(readPointRowGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('says when the points are too many to read whole and their row groups record no ranges', async () => {
+    const surveyPoints = surveyorFixture()
+    const dataset = new SpatialDataDataset({
+      url: STORE_URL,
+      fetcher: inMemoryZarrFetcher(storeFixture({ points: true })),
+      readShapes: shapesReaderFixture({ cells: polygonRows() }),
+      readPoints: pointsReaderFixture(),
+      surveyPoints: vi.fn<SpatialDataPointsSurveyor>(async (options) => {
+        const survey = await surveyPoints(options)
+        return {
+          ...survey,
+          rowGroups: survey.rowGroups.map((group) => ({ ...group, bounds: null })),
+        }
+      }),
       pointsRowLimit: 4,
       openImage: imageOpenerFixture(),
     })
 
     await expect(dataset.transcriptCapabilities()).rejects.toThrow(
-      'points/transcripts has 7 points. Points are read whole, up to 4, so these are not shown.',
+      'points/transcripts has 7 points, more than the 4 read whole, and 2 of its 2 row groups record no x and y range, so they cannot be read by view.',
     )
   })
 
@@ -1929,20 +2005,30 @@ describe('SpatialDataDataset points', () => {
   })
 })
 
-// Reads the fixture parts by their names, whatever URL the dataset gives them.
+// Read the fixture parts by their names, whatever URL the dataset gives them.
 function pointsReaderFixture(): SpatialDataPointsReader {
   return vi.fn<SpatialDataPointsReader>(async (options) =>
     readSpatialDataPoints({
       ...options,
-      parts: options.parts.map((part) => {
-        const name = SPATIALDATA_POINTS_FIXTURE_PARTS.find((candidate) =>
-          part.url.endsWith(`/${candidate}`),
-        )
+      parts: withSpatialDataPointsFixtureFiles(options.parts),
+    }),
+  )
+}
 
-        return part.file !== undefined || name === undefined
-          ? part
-          : { ...part, file: asyncBufferFromBytes(spatialDataPointsFixtureBytes(name)) }
-      }),
+function surveyorFixture(): SpatialDataPointsSurveyor {
+  return vi.fn<SpatialDataPointsSurveyor>(async (options) =>
+    surveySpatialDataPoints({
+      ...options,
+      parts: withSpatialDataPointsFixtureFiles(options.parts),
+    }),
+  )
+}
+
+function rowGroupReaderFixture(): SpatialDataPointsRowGroupReader {
+  return vi.fn<SpatialDataPointsRowGroupReader>(async (options) =>
+    readSpatialDataPointsRowGroups({
+      ...options,
+      parts: withSpatialDataPointsFixtureFiles(options.parts),
     }),
   )
 }

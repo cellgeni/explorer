@@ -600,8 +600,8 @@ element's transformation into µm, z as stored (a planar transformation leaves
 it alone), the feature and instance columns as codes into their distinct
 values, and the points sorted into a grid of about 128 cells along the longer
 side. The footers are read first, and an element over 5,000,000 points
-(`SPATIALDATA_POINTS_ROW_LIMIT`, about 120 MB once read) is not read: the
-Transcripts section says how many it has. Reads by box
+(`SPATIALDATA_POINTS_ROW_LIMIT`, about 120 MB once read) is read by row group
+instead (see [Large Points Elements](#large-points-elements)). Reads by box
 (`src/datasets/spatialDataPointsQuery.ts`) then visit only the grid cells the
 box touches:
 
@@ -620,6 +620,37 @@ selection: the selected genes when there are any, else every point.
 On the SE_ISS mouse store (541,355 points in one 14 MB part) the whole read
 took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
 
+### Large Points Elements
+
+Over 5,000,000 points, the worker reads every part's footer instead
+(`surveySpatialDataPoints`, a 64 KiB tail each): each row group's rows and
+the x and y minimum and maximum its column statistics record. Dask and
+spatialdata write row groups as bands of the element, so a view needs only
+the row groups whose range it meets
+(`src/datasets/spatialDataPointsRowGroups.ts`):
+
+- **Reads.** A view whose row groups hold at most 5,000,000 rows reads them
+  (`readSpatialDataPointsRowGroups`), each whole, since the footers carry no
+  page index. Each row group's points are kept sorted into a grid of their
+  own, and the box reads run over the sets together. Row groups of earlier
+  views are kept up to 5,000,000 rows besides the view's, least recently
+  used dropped first, so a pan reads only the row groups it adds.
+- **Over the limit.** A view that meets more says so in the layer: how many
+  row groups and points it touches, and to zoom in. `Export Transcripts` and
+  the selection's 3D view fail with the same message.
+- **Estimate.** The visible-point estimate spreads each row group's rows over
+  its range, so `Auto` chooses density or exact points as for a whole read.
+- **Refused.** An element with a row group whose statistics record no x or y
+  range is not read, and the Transcripts section says how many lack one.
+
+On the 460-plex store from EBI (`points/transcripts`, 190 parts, 503,517,304
+points in 569 row groups), reading the footers took 30 s to 3 min, varying
+with EBI, in 380 requests and 12.5 MB. The fitted view and views down to
+about 300 µm across touch too many rows (11 row groups, 8.9 million points
+at 300 µm); at about 150 µm the view's row groups are read and drawn as
+density, and at about 70 µm as 37,024 exact points, the read taking about
+39 s on EBI.
+
 ## Source Files
 
 - `src/datasets/datasetFactory.ts`: Root probes, `probeZarrRootContent`
@@ -633,6 +664,8 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
   `spatialDataPointsWorker.ts`
 - `src/datasets/spatialDataPointsQuery.ts`: Exact points, density squares and
   grid counts over the points read
+- `src/datasets/spatialDataPointsRowGroups.ts`: Row groups placed in µm, those
+  a view meets, their estimate counts, and the cache of row groups read
 - `src/datasets/shapeElementGeometry.ts`: A polygon shape's rings and parts as
   an element's geometry
 - `src/datasets/spatialDataLabels.ts`: Label outline tracing and caching
@@ -659,9 +692,10 @@ took 1.9 s in the browser, and an exact view of 6,919 points 239 ms.
 - Additional images, points elements, and tables are not shown. Labels
   elements are drawn as traced outlines or, for the cells a table annotates,
   a raster too (see [Labels As A Raster](#labels-as-a-raster)).
-- A points element over 5,000,000 points is not shown (see [Points](#points)),
-  and collection panels and the 3D section stack do not show SpatialData
-  points.
+- A points element over 5,000,000 points is shown only in views whose row
+  groups hold at most 5,000,000, and not at all when its row groups record no
+  x and y range (see [Large Points Elements](#large-points-elements)).
+  Collection panels and the 3D section stack do not show SpatialData points.
 - `Browse Store` reads a points element as one table from the folder of
   Parquet parts it keeps in `points/<name>/points.parquet`, once the tree lists
   the parts (a zip's directory, a walk's listing, or a consolidated store's

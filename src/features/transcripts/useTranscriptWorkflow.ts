@@ -11,6 +11,7 @@ import {
   TRANSCRIPT_GROUP_LIMIT,
   transcriptAggregateRequestKey,
   planTranscriptLod,
+  transcriptRowsOverBudgetMessage,
   transcriptViewportRequestKey,
   type TranscriptAggregateResult,
   type TranscriptDetailMode,
@@ -662,6 +663,20 @@ export function useTranscriptWorkflow({
 
           const durationMs = Math.max(0, readTimestamp() - transcriptStartedAt)
 
+          if (result.rowOverBudget !== undefined) {
+            setTranscriptLayerState(
+              transcriptLayerWaiting({
+                message: transcriptRowsOverBudgetMessage(result.rowOverBudget),
+                visibleTranscriptEstimate: plan.visibleTranscriptEstimate,
+              }),
+            )
+            appendDebugEvent(
+              `Transcript density skipped: ${result.rowOverBudget.rowCount.toLocaleString()} points in view`,
+              { coalesceKey: 'transcript-query' },
+            )
+            return
+          }
+
           if (result.overBudget !== undefined) {
             setTranscriptLayerState(
               transcriptLayerWaiting({
@@ -948,6 +963,21 @@ export function useTranscriptWorkflow({
           }
 
           const durationMs = Math.max(0, readTimestamp() - transcriptStartedAt)
+
+          if (result.rowOverBudget !== undefined) {
+            transcriptViewportKeyRef.current = null
+            setTranscriptLayerState(
+              transcriptLayerWaiting({
+                message: transcriptRowsOverBudgetMessage(result.rowOverBudget),
+                visibleTranscriptEstimate: plan.visibleTranscriptEstimate,
+              }),
+            )
+            appendDebugEvent(
+              `Transcript exact query skipped: ${result.rowOverBudget.rowCount.toLocaleString()} points in view`,
+              { coalesceKey: 'transcript-query' },
+            )
+            return
+          }
 
           if (result.hitPointLimit) {
             transcriptViewportKeyRef.current = null

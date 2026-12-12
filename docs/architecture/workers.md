@@ -186,7 +186,10 @@ handed over slice by slice. It reads the footers first and stops past the
 row limit, then decodes x, y, z, feature and instance into typed columns
 sorted into a grid, all transferred. The dataset keeps them and answers
 exact, density and estimate reads by box on the main thread, visiting only
-the grid cells in the box.
+the grid cells in the box. For an element past the row limit the same
+worker reads every footer (`survey`), sending back each row group's x and y
+range, and then, per view, the row groups the view meets
+(`read-row-groups`), each as columns sorted into a grid of its own.
 
 The MERSCOPE table and transcripts, MEX matrix and zip entry workers each fetch their files
 themselves and send back progress messages, then the result by transfer. The

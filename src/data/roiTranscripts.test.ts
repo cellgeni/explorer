@@ -208,6 +208,34 @@ describe('per-gene ROI transcript export (Atera)', () => {
     ).rejects.toThrow('Select genes to export their transcripts.')
     expect(readTranscripts).not.toHaveBeenCalled()
   })
+
+  it('fails with the reason when the selection touches more rows than one read', async () => {
+    const readTranscripts = vi.fn<PerGeneTranscriptReader>(async () => ({
+      points: [],
+      groups: [],
+      hitPointLimit: true,
+      rowOverBudget: {
+        rowCount: 7_340_032,
+        rowGroupCount: 7,
+        rowLimit: 5_000_000,
+        sourceFile: 'points/transcripts',
+      },
+    }))
+    const message =
+      'The view touches 7 row groups of points/transcripts holding 7,340,032 points, more than the 5,000,000 one view reads. Zoom in to show them.'
+
+    await expect(
+      loadPerGeneRoiTranscripts(readTranscripts, bbox, {
+        featureNames: [],
+        allGenesWithoutSelection: true,
+      }),
+    ).rejects.toThrow(message)
+    await expect(
+      loadPerGeneRegionTranscripts(readTranscripts, bbox, {
+        allGenesWithoutSelection: true,
+      }),
+    ).rejects.toThrow(message)
+  })
 })
 
 describe("a selection's transcripts for its 3D view (plan 36)", () => {

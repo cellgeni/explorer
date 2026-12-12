@@ -89,6 +89,71 @@ describe('spatialDataPointsHandler', () => {
   })
 })
 
+describe('spatialDataPointsHandler over the row limit', () => {
+  it("surveys every part's row groups, then reads the ones asked for", async () => {
+    const bytes = [
+      spatialDataPointsFixtureBytes('part.0.parquet', 'points_row_groups.parquet'),
+      spatialDataPointsFixtureBytes('part.1.parquet', 'points_row_groups.parquet'),
+    ]
+    const parts = bytes.map((part, index) => ({
+      kind: 'slices' as const,
+      url: `${FOLDER}/part.${index}.parquet`,
+      byteLength: part.byteLength,
+    }))
+    const serve =
+      (handle: ReturnType<typeof recordingHandler>['handle']) =>
+      (response: SpatialDataPointsWorkerResponse) => {
+        if (response.type === 'slice') {
+          handle({
+            type: 'slice',
+            id: response.id,
+            bytes: (bytes[response.part] ?? new Uint8Array()).slice(
+              response.start,
+              response.end,
+            ).buffer,
+          })
+        }
+      }
+    let surveyHandle: ReturnType<typeof recordingHandler>['handle'] = () => undefined
+    const survey = recordingHandler((response) => {
+      serve(surveyHandle)(response)
+    })
+    surveyHandle = survey.handle
+
+    survey.handle({ type: 'survey', label: 'points/transcripts', parts, layout: LAYOUT })
+    const surveyed = await answer(survey.responses)
+
+    if (surveyed.type !== 'survey') {
+      throw new Error(`Expected a survey, got ${surveyed.type}.`)
+    }
+
+    expect(surveyed.survey.rowGroups).toHaveLength(4)
+
+    let readHandle: ReturnType<typeof recordingHandler>['handle'] = () => undefined
+    const read = recordingHandler((response) => {
+      serve(readHandle)(response)
+    })
+    readHandle = read.handle
+
+    read.handle({
+      type: 'read-row-groups',
+      label: 'points/transcripts',
+      parts,
+      layout: LAYOUT,
+      affine: IDENTITY_AFFINE,
+      footers: [null, surveyed.survey.footers[1] ?? null],
+      rowGroups: surveyed.survey.rowGroups.slice(2),
+    })
+    const response = await answer(read.responses)
+
+    expect(
+      response.type === 'row-groups' && response.points.map((points) => points.count),
+    ).toEqual([2, 1])
+    // Each set's x, y, rows, features, grid starts and instances.
+    expect(read.transfers.at(-1)).toHaveLength(12)
+  })
+})
+
 // The worker's answer, once it has sent one.
 function answer(
   responses: readonly SpatialDataPointsWorkerResponse[],

@@ -771,7 +771,9 @@ On SpatialData (see [SpatialData](../modalities/spatialdata.md#points)):
 
 - The section shows only for a store whose view has a points element. The
   points are read whole the first time the section opens or the layer is
-  shown; over 5,000,000 points the layer says how many there are instead.
+  shown. Over 5,000,000 points, each view reads the row groups it touches
+  when they hold at most 5,000,000; past that the layer says how many points
+  the view touches and to zoom in.
 - Genes are the values of the element's feature column.
 - `Point color` offers Feature and Gene set, and there is no Filters block:
   SpatialData defines no QV and no gene-only calls. Transcripts have no FOV,

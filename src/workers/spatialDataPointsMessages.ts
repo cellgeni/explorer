@@ -1,13 +1,18 @@
+import type { FileMetaData } from 'hyparquet'
 import type {
   SpatialDataPoints,
   SpatialDataPointsLayout,
+  SpatialDataPointsRowGroup,
+  SpatialDataPointsSurvey,
 } from '../datasets/spatialDataPoints'
 import type { Affine2D } from '../datasets/spatialDataTransforms'
 import type { WorkerErrorFields } from './workerError'
 
-// A SpatialData points worker reads one points element, every Parquet part of
-// it, and exits: it decodes the parts with hyparquet and sends the points back
-// as transferred columns, sorted into their grid.
+// A SpatialData points worker reads one points element and exits: every
+// Parquet part of it (`read`), sending the points back as transferred
+// columns sorted into their grid; every part's footer (`survey`), for an
+// element over the row limit; or some row groups of it (`read-row-groups`),
+// those a view touches.
 
 export type SpatialDataPointsPartSource =
   // Fetched by the worker; `byteLength` saves it a HEAD request.
@@ -25,6 +30,22 @@ export type SpatialDataPointsWorkerRequest =
       readonly affine: Affine2D
       readonly rowLimit: number
     }
+  | {
+      readonly type: 'survey'
+      readonly label: string
+      readonly parts: readonly SpatialDataPointsPartSource[]
+      readonly layout: SpatialDataPointsLayout
+    }
+  | {
+      readonly type: 'read-row-groups'
+      readonly label: string
+      readonly parts: readonly SpatialDataPointsPartSource[]
+      readonly layout: SpatialDataPointsLayout
+      readonly affine: Affine2D
+      // By part; null for the parts no row group asked for is in.
+      readonly footers: readonly (FileMetaData | null)[]
+      readonly rowGroups: readonly SpatialDataPointsRowGroup[]
+    }
   | { readonly type: 'slice'; readonly id: number; readonly bytes: ArrayBuffer }
   | { readonly type: 'slice-error'; readonly id: number; readonly error: string }
 
@@ -39,4 +60,6 @@ export type SpatialDataPointsWorkerResponse =
       readonly end: number
     }
   | { readonly type: 'points'; readonly points: SpatialDataPoints }
+  | { readonly type: 'survey'; readonly survey: SpatialDataPointsSurvey }
+  | { readonly type: 'row-groups'; readonly points: readonly SpatialDataPoints[] }
   | ({ readonly type: 'error' } & WorkerErrorFields)

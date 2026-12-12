@@ -20,6 +20,12 @@ Rows (x, y, z, gene, cell), part 0 then part 1:
     5: (50, 40, 4.0, Gad1, 12)
     6: (0, 0, -, -, 12)
 
+points_row_groups.parquet/ holds the same rows in row groups of two
+(part 0: rows 0-1 and 2-3; part 1: rows 4-5 and 6), each with the x and y
+minimum and maximum pyarrow records, for reads by row group.
+points_no_statistics.parquet/ holds them in one part written without
+statistics.
+
 Usage (from the repository root):
     uv run --no-project --python 3.12 --with "pyarrow>=15" \
         python src/test/fixtures/spatialdata/make_points_fixtures.py
@@ -68,6 +74,19 @@ def main():
     folder.mkdir(exist_ok=True)
     pq.write_table(part(ROWS[:4], 0), folder / "part.0.parquet", compression="snappy")
     pq.write_table(part(ROWS[4:], 4), folder / "part.1.parquet", compression="snappy")
+    write_row_group_fixtures()
+
+
+def write_row_group_fixtures():
+    folder = HERE / "points_row_groups.parquet"
+    folder.mkdir(exist_ok=True)
+    for name, rows, first in (("part.0.parquet", ROWS[:4], 0), ("part.1.parquet", ROWS[4:], 4)):
+        pq.write_table(part(rows, first), folder / name, compression="snappy", row_group_size=2)
+    folder = HERE / "points_no_statistics.parquet"
+    folder.mkdir(exist_ok=True)
+    pq.write_table(
+        part(ROWS, 0), folder / "part.0.parquet", compression="snappy", write_statistics=False
+    )
 
 
 if __name__ == "__main__":
