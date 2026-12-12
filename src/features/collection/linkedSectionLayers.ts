@@ -132,8 +132,9 @@ export interface LinkedSectionLayerOptions {
   // The largest a point gets on screen, before radiusScale
   // (UNCAPPED_RADIUS_PIXELS for points that keep their physical size).
   readonly radiusMaxPixels: number
-  // Places the section's cells in the open dataset's coordinates, when the
-  // collection's transforms move it; null, or left out, draws them as read.
+  // Places the section's cells, outlines and transcripts in the open
+  // dataset's coordinates, when the collection's transforms move it; null, or
+  // left out, draws them as read.
   readonly modelMatrix?: Float32Array | null
 }
 
@@ -221,24 +222,30 @@ export function linkedSectionLayers(
     extensions: [OUTLINED_POINT_FILTER],
     filterRange: OUTLINED_POINT_FILTER_RANGE,
   }
+  const modelMatrix = options.modelMatrix ?? null
+  // Outlines are read in the section's own coordinates, as its cells are.
+  const placed = (layer: Layer): Layer =>
+    modelMatrix === null ? layer : layer.clone({ modelMatrix })
   const layers: Layer[] =
     outlineLayers === null
       ? []
-      : (createCellBoundaryLayers({
-          geometry: outlineLayers.geometry,
-          style: outlineLayers.style,
-          fillEnabled: outlineLayers.filled,
-          cellFillOpacity: outlineLayers.fillOpacity,
-          cellBoundaryOpacity: outlineLayers.lineOpacity,
-          pickable: true,
-        }) as Layer[])
+      : (
+          createCellBoundaryLayers({
+            geometry: outlineLayers.geometry,
+            style: outlineLayers.style,
+            fillEnabled: outlineLayers.filled,
+            cellFillOpacity: outlineLayers.fillOpacity,
+            cellBoundaryOpacity: outlineLayers.lineOpacity,
+            pickable: true,
+          }) as Layer[]
+        ).map(placed)
 
   // Nuclei as the main view draws them, not picked: a pointer over one
   // names its cell, from the outline or point under it.
   if (details?.nuclei != null) {
     layers.push(
       ...(createNucleusBoundaryLayers(details.nuclei, undefined) as Layer[]).map(
-        (layer) => layer.clone({ pickable: false }),
+        (layer) => layer.clone({ pickable: false, modelMatrix }),
       ),
     )
   }
@@ -264,7 +271,7 @@ export function linkedSectionLayers(
       },
       ...radius,
       ...radiusProp(cellRadius),
-      modelMatrix: options.modelMatrix ?? null,
+      modelMatrix,
       radiusMinPixels: CELL_RADIUS_MIN_PIXELS * options.radiusScale,
       ...(classColors === null
         ? { getFillColor: overlay?.kind === 'scores' ? UNSCORED_CELL_RGBA : CELL_RGBA }
@@ -300,7 +307,7 @@ export function linkedSectionLayers(
           },
           ...radius,
           ...radiusProp(scored.radius),
-          modelMatrix: options.modelMatrix ?? null,
+          modelMatrix,
           radiusMinPixels: SCORED_CELL_RADIUS_MIN_PIXELS * options.radiusScale,
           ...filter,
           pickable: true,
@@ -316,7 +323,7 @@ export function linkedSectionLayers(
       new ScatterplotLayer({
         id: LINKED_TRANSCRIPTS_LAYER_ID,
         data: transcriptData(details.transcripts),
-        modelMatrix: options.modelMatrix ?? null,
+        modelMatrix,
         pickable: false,
         radiusUnits: 'common',
         getRadius: TRANSCRIPT_RADIUS_MICROMETERS,

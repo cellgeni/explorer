@@ -131,3 +131,12 @@ export function convertedView(
     zoom: scale > 0 ? view.zoom - Math.log2(scale) : view.zoom,
   }
 }
+
+// A panel's zoom as a placed section's own coordinates take it: a placement
+// that draws a micrometre of the section larger zooms its coordinates in by
+// as much, the inverse of convertedView's change.
+export function sectionZoom(zoom: number, placement: Affine2D | null): number {
+  const scale = placement === null ? 1 : affineScale(placement)
+
+  return scale > 0 && Number.isFinite(scale) ? zoom + Math.log2(scale) : zoom
+}

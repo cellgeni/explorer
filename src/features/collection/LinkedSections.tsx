@@ -149,7 +149,7 @@ import {
 } from './linkedSectionsModel'
 import {
   nucleusBoundaryLoaders,
-  panelViewBbox,
+  panelSectionBbox,
   type PanelBoundaryLoaders,
   type PanelSize,
 } from './panelBoundaries'
@@ -196,7 +196,7 @@ import {
   type LinkedSectionsScreenshot,
 } from './panelScreenshot'
 import type { ScreenshotPanelSource } from '../screenshot/screenshotRunner'
-import { deckMatrix, placedBounds } from './sectionTransform'
+import { deckMatrix, placedBounds, sectionZoom } from './sectionTransform'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
 import { useFocusHandOff } from './useFocusHandOff'
 import { usePanelBoundaries, type PanelBoundaryState } from './usePanelBoundaries'
@@ -225,8 +225,9 @@ import {
 // Measure and the Magic Lens, with a click on a cell for its card, each read
 // from the section's own dataset. Each panel is drawn in the main view's
 // screenshots, where it lies beside it. A section the collection's transforms
-// move relative to the open dataset has its cells drawn through that
-// placement; its image, outlines and transcripts are not.
+// move relative to the open dataset has its cells, outlines, nuclei and
+// transcripts drawn through that placement, each read in the section's own
+// coordinates for the part of it in view; its image is not drawn.
 
 export interface LinkedSectionsColoring {
   // The genes cells are coloured by; none draws the cells only.
@@ -704,8 +705,8 @@ function LinkedSectionPanel({
     },
     [ownClasses],
   )
-  // The cells are drawn through the placement. An image or outlines are in
-  // the section's own coordinates and cannot follow it, so they are not drawn.
+  // The cells, outlines and transcripts are drawn through the placement. The
+  // image is drawn on a canvas, which cannot follow it, so it is not drawn.
   const moved = placement !== null
   const modelMatrix = useMemo(
     () => (placement === null ? null : deckMatrix(placement)),
@@ -837,8 +838,7 @@ function LinkedSectionPanel({
         )
   const showsCells = imageMode !== 'only'
   // Outlines are read while they can be drawn: over the cells.
-  const boundariesShown =
-    boundaries && boundaryLoaders !== null && !noCells && showsCells && !moved
+  const boundariesShown = boundaries && boundaryLoaders !== null && !noCells && showsCells
   // Outlines that follow the image's z plane and time point are read at the
   // plane the panel's image shows, as the main view reads its own.
   const boundaryPlane = useMemo(
@@ -865,6 +865,7 @@ function LinkedSectionPanel({
     view: boundaryView,
     size,
     cellLimit: boundaryCellLimit,
+    placement,
   })
   const boundaryElements = boundaryState.elements
   const outlines = useMemo(
@@ -893,8 +894,9 @@ function LinkedSectionPanel({
           }),
     [colorScale, outlines, overlay, scaleMax, scaleMin, scoreIndexById],
   )
-  // Large sets drawn simplified to the panel's zoom, as the main view's.
-  const outlineZoom = viewState?.zoom ?? fittedZoom
+  // Large sets drawn simplified to the panel's zoom, as the main view's, as
+  // the section's own coordinates take it.
+  const outlineZoom = sectionZoom(viewState?.zoom ?? fittedZoom, placement)
   const readOutlineGeometry = outlines?.geometry ?? EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY
   const outlineGeometry = useOutlineDetail(
     readOutlineGeometry,
@@ -906,8 +908,7 @@ function LinkedSectionPanel({
     () => (boundaryLoaders === null ? null : nucleusBoundaryLoaders(boundaryLoaders)),
     [boundaryLoaders],
   )
-  const nucleiShown =
-    nuclei && nucleusLoaders !== null && !noCells && showsCells && !moved
+  const nucleiShown = nuclei && nucleusLoaders !== null && !noCells && showsCells
   const nucleusState = usePanelBoundaries({
     url: entry.url,
     enabled: nucleiShown,
@@ -917,6 +918,7 @@ function LinkedSectionPanel({
     view: boundaryView,
     size,
     cellLimit: boundaryCellLimit,
+    placement,
   })
   const readNucleusGeometry = useMemo(
     () =>
@@ -932,15 +934,23 @@ function LinkedSectionPanel({
     outlineZoom,
     simplifyOutlines,
   )
-  // The selected genes' transcripts in the panel's view.
+  // The selected genes' transcripts in the panel's view, in the section's
+  // own coordinates.
   const transcriptsShown =
-    transcripts && transcriptLoaders !== null && !noCells && showsCells && !moved
+    transcripts && transcriptLoaders !== null && !noCells && showsCells
+  // A view of the same place reads nothing new.
+  const viewX = boundaryView?.target[0]
+  const viewY = boundaryView?.target[1]
+  const viewZoom = boundaryView?.zoom
   const transcriptView = useMemo(
     () =>
-      boundaryView === null || size === null ? null : panelViewBbox(boundaryView, size),
-    // A view of the same place reads nothing new.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [boundaryView?.target[0], boundaryView?.target[1], boundaryView?.zoom, size],
+      viewX === undefined ||
+      viewY === undefined ||
+      viewZoom === undefined ||
+      size === null
+        ? null
+        : panelSectionBbox({ target: [viewX, viewY], zoom: viewZoom }, size, placement),
+    [placement, size, viewX, viewY, viewZoom],
   )
   const transcriptState = useStackTranscripts({
     url: entry.url,
@@ -1288,9 +1298,8 @@ function LinkedSectionPanel({
           (cells === null ? 'Loading…' : null) ??
           preview.note ??
           tileErrorStatus)
-  const movedTitle = `${label} is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn`
   const imageTitle = moved
-    ? movedTitle
+    ? `${label} is placed by its collection transform, which an image cannot follow, so it is not drawn`
     : panelImage.status === 'none'
       ? `${label} has no image. Click to stop showing it`
       : panelImage.status === 'error'
@@ -1298,9 +1307,11 @@ function LinkedSectionPanel({
         : imageMode === null
           ? `Show the image of ${label} under its cells, without opening it`
           : `Hide the image of ${label}`
-  const boundaryTitle = moved
-    ? movedTitle
-    : panelBoundaryTitle(label, boundariesShown ? boundaryState : null, boundaryCellLimit)
+  const boundaryTitle = panelBoundaryTitle(
+    label,
+    boundariesShown ? boundaryState : null,
+    boundaryCellLimit,
+  )
   const footNote =
     [
       boundariesShown ? panelBoundaryNote(label, boundaryState, boundaryCellLimit) : null,
@@ -1708,7 +1719,6 @@ function LinkedSectionPanel({
               title={boundaryTitle}
               aria-label={`Show the cell boundaries of ${label}`}
               aria-pressed={boundaries}
-              disabled={moved}
               icon={<BoundariesIcon />}
               onClick={() => {
                 onPanelChange(panel, { boundaries: !boundaries })
@@ -1727,14 +1737,9 @@ function LinkedSectionPanel({
             >
               {nucleusLoaders === null ? null : (
                 <Checkbox
-                  title={
-                    moved
-                      ? movedTitle
-                      : `Draw the nucleus boundaries of ${label}, once fewer than ${boundaryCellLimit.toLocaleString()} cells are in view`
-                  }
+                  title={`Draw the nucleus boundaries of ${label}, once fewer than ${boundaryCellLimit.toLocaleString()} cells are in view`}
                   label="Nucleus boundaries"
                   checked={nuclei}
-                  disabled={moved}
                   onChange={(checked) => {
                     onPanelChange(panel, { nuclei: checked })
                   }}
@@ -1742,14 +1747,9 @@ function LinkedSectionPanel({
               )}
               {transcriptLoaders === null ? null : (
                 <Checkbox
-                  title={
-                    moved
-                      ? movedTitle
-                      : `Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`
-                  }
+                  title={`Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`}
                   label="Transcripts"
                   checked={transcripts}
-                  disabled={moved}
                   onChange={(checked) => {
                     onPanelChange(panel, { transcripts: checked })
                   }}

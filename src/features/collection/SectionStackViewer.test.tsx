@@ -1114,8 +1114,8 @@ describe('SectionStackViewer images, boundaries and transcripts', () => {
 
   it('draws a section a transform turns with its image and outlines turned too', async () => {
     // A quarter turn: x' = −y, y' = x. Unlike a panel beside the open dataset,
-    // whose image and outlines are off for a moved section, the stack draws
-    // them through the transform, as it draws the cells.
+    // whose image is off for a moved section, the stack draws it through the
+    // transform, as it draws the cells and outlines.
     const turned = {
       ...sections[1]!.entry,
       transform: { a: 0, b: -1, c: 0, d: 1, e: 0, f: 0 },

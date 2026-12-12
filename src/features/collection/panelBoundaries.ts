@@ -1,10 +1,12 @@
 import type { LinkedViewState } from '../../components/linkedView'
 import { micrometers, type BBox } from '../../data/coords'
+import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import type { BoundaryViewportCandidate } from '../../rendering/boundaryViewport'
 import type {
   BoundaryElementsLoader,
   DatasetRetainer,
 } from '../app-shell/appDependencies'
+import { inverseAffine, placedBounds, sectionZoom } from './sectionTransform'
 
 // A panel's cell boundaries (plan 30-D9): read for the panel's own view as
 // the main view reads its own, once fewer cells than the Boundary limit are
@@ -74,22 +76,51 @@ export function cellsInBox(positions: Float32Array, bbox: BBox): number {
   return count
 }
 
-// A panel's view as the main view's boundary rules take it.
+// The part of a section a panel shows, in the section's own coordinates: a
+// section the collection's transforms place is read through the placement
+// undone, for the box around the part of it in view, which a turn makes
+// larger than the view.
+export function panelSectionBbox(
+  view: LinkedViewState,
+  size: PanelSize,
+  placement: Affine2D | null,
+): BBox {
+  const bbox = panelViewBbox(view, size)
+  const inverse = placement === null ? null : inverseAffine(placement)
+  if (inverse === null) return bbox
+
+  const section = placedBounds(bbox, inverse)
+
+  return {
+    minX: micrometers(section.minX),
+    maxX: micrometers(section.maxX),
+    minY: micrometers(section.minY),
+    maxY: micrometers(section.maxY),
+  }
+}
+
+// A panel's view as the main view's boundary rules take it, in the section's
+// own coordinates.
 export function panelBoundaryCandidate(
   view: LinkedViewState,
   size: PanelSize,
   positions: Float32Array,
+  placement: Affine2D | null = null,
 ): BoundaryViewportCandidate {
-  const bbox = panelViewBbox(view, size)
+  const bbox = panelSectionBbox(view, size, placement)
+  const zoom = sectionZoom(view.zoom, placement)
 
   return {
     bbox,
     visibleCellCount: cellsInBox(positions, bbox),
     viewState: {
-      target: [view.target[0], view.target[1], 0],
-      zoom: view.zoom,
-      minZoom: view.zoom,
-      maxZoom: view.zoom,
+      target:
+        placement === null
+          ? [view.target[0], view.target[1], 0]
+          : [(bbox.minX + bbox.maxX) / 2, -(bbox.minY + bbox.maxY) / 2, 0],
+      zoom,
+      minZoom: zoom,
+      maxZoom: zoom,
     },
   }
 }

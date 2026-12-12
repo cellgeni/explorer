@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
-import { micrometers } from '../../data/coords'
+import { micrometers, type BBox } from '../../data/coords'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
@@ -96,6 +96,11 @@ const SECTION: DatasetCollectionEntry = {
   name: 's2',
   coordinateSystem: 'block',
 }
+
+// A quarter of a turn (x' = -y, y' = x) and a shift of (1000, 0) µm.
+const TURNED: Affine2D = { a: 0, b: -1, c: 1000, d: 1, e: 0, f: 0 }
+const layerMatrix = (id: string) =>
+  rendered.decks.at(-1)?.layers?.find((layer) => layer.id === id)?.props.modelMatrix
 
 function cellsAt(overrides: Partial<PreviewCells> = {}): PreviewCells {
   const positions = new Float32Array([0, 0, 10, 10])
@@ -280,11 +285,6 @@ describe('a panel beside the main view', () => {
 })
 
 describe('a section a collection transform places beside the open dataset', () => {
-  // A quarter of a turn (x' = -y, y' = x) and a shift of (1000, 0) µm.
-  const TURNED: Affine2D = { a: 0, b: -1, c: 1000, d: 1, e: 0, f: 0 }
-  const layerMatrix = (id: string) =>
-    rendered.decks.at(-1)?.layers?.find((layer) => layer.id === id)?.props.modelMatrix
-
   it('draws its cells through the placement, in deck.gl’s coordinates', async () => {
     await renderPanel({ placement: TURNED })
 
@@ -310,41 +310,18 @@ describe('a section a collection transform places beside the open dataset', () =
     expect(rendered.decks.at(-1)?.viewState?.target).toEqual([5, -5, 0])
   })
 
-  it('draws no image, and says why its buttons are off', async () => {
+  it('draws no image, and says why its button is off', async () => {
     await renderPanel({ image: PYRAMID, placement: TURNED })
 
     expect(canvases()).toHaveLength(0)
     expect(layerMatrix('linked-section-cells')).not.toBeNull()
     const reason =
-      's2 is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn'
+      's2 is placed by its collection transform, which an image cannot follow, so it is not drawn'
     expect(screen.getByRole('button', { name: 'Show the image of s2' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Show the image of s2' })).toHaveAttribute(
       'title',
       reason,
     )
-  })
-
-  it('reads no outlines, and says why their button is off', async () => {
-    const boundaryLoaders: PanelBoundaryLoaders = {
-      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
-      loadBoundaryElements: vi.fn(() => Promise.resolve({ elements: [] })),
-      retainDataset: vi.fn(() => () => undefined),
-    }
-    await renderPanel({ placement: TURNED, boundaryLoaders })
-
-    expect(boundaryLoaders.hasCellBoundaries).not.toHaveBeenCalled()
-    const button = screen.getByRole('button', {
-      name: 'Show the cell boundaries of s2',
-    })
-    expect(button).toBeDisabled()
-    expect(button).toHaveAttribute(
-      'title',
-      's2 is placed by its collection transform, which an image or outlines cannot follow, so they are not drawn',
-    )
-
-    // Nothing moves it: its outlines are read.
-    await renderPanel({ boundaryLoaders })
-    expect(boundaryLoaders.hasCellBoundaries).toHaveBeenCalled()
   })
 
   it('draws the image of a section nothing moves', async () => {
@@ -663,6 +640,87 @@ describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
       expect.anything(),
       expect.objectContaining({ featureNames: ['Gad1'] }),
     )
+  })
+
+  // The panel is fitted to the placed cells, centred on (995, 5); undone,
+  // that is (5, 5) of the section, and a quarter turn reads 300 × 400 of it
+  // for the panel's 400 × 300 px.
+  const expectTurnedRead = (bbox: BBox | undefined) => {
+    if (bbox === undefined) throw new Error('Expected a read.')
+    expect((bbox.minX + bbox.maxX) / 2).toBeCloseTo(5)
+    expect((bbox.minY + bbox.maxY) / 2).toBeCloseTo(5)
+    expect((bbox.maxX - bbox.minX) / (bbox.maxY - bbox.minY)).toBeCloseTo(0.75)
+  }
+
+  it('reads a placed section’s outlines and nuclei in its own coordinates, and draws them through the placement', async () => {
+    const around = (id: string) => ({
+      id,
+      geometry: {
+        kind: 'polygon' as const,
+        rings: [
+          [
+            { x: micrometers(-1), y: micrometers(-1) },
+            { x: micrometers(1), y: micrometers(-1) },
+            { x: micrometers(1), y: micrometers(1) },
+          ],
+        ],
+      },
+    })
+    const boundaryLoaders: PanelBoundaryLoaders = {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn(() => Promise.resolve({ elements: [around('a')] })),
+      retainDataset: vi.fn(() => () => undefined),
+      hasNucleusBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadNucleusBoundaryElements: vi.fn(() =>
+        Promise.resolve({ elements: [around('a')] }),
+      ),
+    }
+    await renderPanel({ placement: TURNED, boundaryLoaders, panel: { nuclei: true } })
+
+    await waitFor(() => {
+      expect(layerIds()).toContain('cell-boundary-paths')
+      expect(layerIds()).toContain('nucleus-segmentation-paths')
+    })
+    const placement = [...(layerMatrix('linked-section-cells') ?? [])]
+    expect(placement).toHaveLength(16)
+    expect([...(layerMatrix('cell-boundary-paths') ?? [])]).toEqual(placement)
+    expect([...(layerMatrix('nucleus-segmentation-paths') ?? [])]).toEqual(placement)
+    expectTurnedRead(vi.mocked(boundaryLoaders.loadBoundaryElements).mock.calls[0]?.[1])
+    expectTurnedRead(
+      vi.mocked(boundaryLoaders.loadNucleusBoundaryElements!).mock.calls[0]?.[1],
+    )
+    expect(
+      screen.getByRole('button', { name: 'Show the cell boundaries of s2' }),
+    ).toBeEnabled()
+  })
+
+  it('reads a placed section’s transcripts in its own coordinates, and draws them through the placement', async () => {
+    const transcriptLoaders: StackTranscriptLoaders = {
+      transcriptSupport: vi.fn(() => Promise.resolve({ available: true as const })),
+      loadTranscripts: vi.fn(() =>
+        Promise.resolve({
+          points: [
+            { featureName: 'Gad1', position: { x: micrometers(5), y: micrometers(5) } },
+          ] as never,
+          hitPointLimit: false,
+        }),
+      ),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    await renderPanel({
+      placement: TURNED,
+      transcriptLoaders,
+      genes: ['Gad1'],
+      panel: { transcripts: true },
+    })
+
+    await waitFor(() => {
+      expect(layerIds()).toContain('linked-section-transcripts')
+    })
+    expect([...(layerMatrix('linked-section-transcripts') ?? [])]).toEqual([
+      ...(layerMatrix('linked-section-cells') ?? []),
+    ])
+    expectTurnedRead(vi.mocked(transcriptLoaders.loadTranscripts).mock.calls[0]?.[1])
   })
 
   it('names why it draws no transcripts without genes', async () => {

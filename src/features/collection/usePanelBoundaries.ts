@@ -6,6 +6,7 @@ import {
   type ImagePyramidPlane,
 } from '../../data/imagePyramid'
 import type { SpatialElement } from '../../datasets/spatialDataset'
+import type { Affine2D } from '../../datasets/spatialDataTransforms'
 import {
   boundaryRequestCovers,
   normalizeBoundaryCellLimit,
@@ -28,7 +29,9 @@ import {
 // come, and through a pan over the limit, until the view zooms out past it.
 // A margin that holds too many is read again without it. Outlines that
 // follow the image's z plane and time point are read at the plane the panel's
-// image shows, and again when it changes.
+// image shows, and again when it changes. A section the collection's
+// transforms place is read in its own coordinates, for the part of it under
+// the view.
 
 export type PanelBoundaryStatus =
   // Off, or not read yet.
@@ -80,6 +83,7 @@ export function usePanelBoundaries({
   size,
   cellLimit,
   plane,
+  placement = null,
 }: {
   readonly url: string
   readonly enabled: boolean
@@ -94,6 +98,9 @@ export function usePanelBoundaries({
   // The plane of the panel's image, for outlines that follow it; undefined for
   // an image without z planes or time points, or none shown.
   readonly plane?: ImagePyramidPlane | undefined
+  // Where the section's coordinates lie in those the panel shows; null when
+  // they are the same.
+  readonly placement?: Affine2D | null
 }): PanelBoundaryState {
   const [support, setSupport] = useState<Support | null>(null)
   // The URL `support` was read for without an error, so it is not read again.
@@ -283,6 +290,7 @@ export function usePanelBoundaries({
           { target: [viewX, viewY], zoom: viewZoom },
           { width, height },
           positions,
+          placement,
         ),
         true,
       )
@@ -296,6 +304,7 @@ export function usePanelBoundaries({
     has,
     height,
     loaders,
+    placement,
     planeKey,
     positions,
     url,

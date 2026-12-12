@@ -11,6 +11,7 @@ import {
   inverseAffine,
   placedBounds,
   relativeAffine,
+  sectionZoom,
 } from './sectionTransform'
 
 // A quarter of a turn, x' = -y and y' = x, then a shift of (500, 100).
@@ -132,5 +133,16 @@ describe('section transform', () => {
     // Flipping and back is the same place.
     const flip: Affine2D = { a: -1, b: 0, c: 0, d: 0, e: 1, f: 0 }
     expect(convertedView(convertedView(view, flip), flip)).toEqual(view)
+  })
+
+  it('takes a panel’s zoom into a placed section’s own coordinates', () => {
+    expect(sectionZoom(1, null)).toBe(1)
+    // A micrometre of the section drawn as two of the panel's: a zoom level
+    // further in, as convertedView's change undone.
+    expect(sectionZoom(1, DOUBLED)).toBe(2)
+    expect(sectionZoom(1, TURNED)).toBe(1)
+    expect(
+      sectionZoom(convertedView({ target: [0, 0], zoom: 3 }, DOUBLED).zoom, DOUBLED),
+    ).toBe(3)
   })
 })
