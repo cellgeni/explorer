@@ -100,7 +100,8 @@ the canvas, a `nav` named "Collection":
   `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
   `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
   `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,
-  `comparePlane=`, `compareGroups=`, `sectionView=`, `sectionCamera=`, `sectionDepth=` and
+  `comparePlane=`, `compareGroups=`, `compareTool=`, `compareRoi=`,
+  `sectionView=`, `sectionCamera=`, `sectionDepth=` and
   `sectionRange=` from the address; the open dataset stays.
 - While the collection is read: "Reading the collection…". If it cannot be
   read: "The collection could not be opened." with the reason

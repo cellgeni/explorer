@@ -62,13 +62,16 @@ interface ShareableDatasetHashOptions {
   readonly compareChannels?: readonly (readonly string[] | null)[] | undefined
   // Whether each draws its cell boundaries (compareBoundaries=), nucleus
   // boundaries (compareNuclei=) and transcripts (compareTranscripts=), and
-  // the plane its image shows (comparePlane=), and the annotation set its
-  // cells are coloured by (compareGroups=).
+  // the plane its image shows (comparePlane=), the annotation set its
+  // cells are coloured by (compareGroups=), its tool (compareTool=) and the
+  // selection in its card (compareRoi=).
   readonly compareBoundaries?: readonly boolean[] | undefined
   readonly compareNuclei?: readonly boolean[] | undefined
   readonly compareTranscripts?: readonly boolean[] | undefined
   readonly comparePlanes?: readonly (ShareablePanelPlane | null)[] | undefined
   readonly compareAnnotationSets?: readonly (string | null)[] | undefined
+  readonly compareTools?: readonly (string | null)[] | undefined
+  readonly compareRois?: readonly (RoiSelection | null)[] | undefined
   // `3d` while its serial sections are stacked in 3D (sectionView=), and
   // the stack's camera, Depth and sections shown (sectionCamera=,
   // sectionDepth=, sectionRange=).
@@ -330,6 +333,8 @@ export function useShareableUrlHash({
     transcripts: dataset.compareTranscripts,
     planes: dataset.comparePlanes,
     annotationSets: dataset.compareAnnotationSets,
+    tools: dataset.compareTools,
+    rois: dataset.compareRois,
   })
   const spatialDataTable = dataset.spatialDataSelection?.spatialDataTable
   const spatialDataCoordinateSystem =
@@ -779,19 +784,27 @@ export function useShareableUrlHash({
   }, [])
 }
 
-// The panels' nucleus boundaries, transcripts, planes and annotation sets,
-// from the key that keeps them while they stay the same.
+// The panels' nucleus boundaries, transcripts, planes, annotation sets,
+// tools and selections, from the key that keeps them while they stay the
+// same.
 function comparePanelExtras(
   key: string,
 ): Pick<
   ShareableState,
-  'compareNuclei' | 'compareTranscripts' | 'comparePlanes' | 'compareAnnotationSets'
+  | 'compareNuclei'
+  | 'compareTranscripts'
+  | 'comparePlanes'
+  | 'compareAnnotationSets'
+  | 'compareTools'
+  | 'compareRois'
 > {
   const extras = JSON.parse(key) as {
     readonly nuclei?: readonly boolean[]
     readonly transcripts?: readonly boolean[]
     readonly planes?: readonly (ShareablePanelPlane | null)[]
     readonly annotationSets?: readonly (string | null)[]
+    readonly tools?: readonly (string | null)[]
+    readonly rois?: readonly (RoiSelection | null)[]
   }
 
   return {
@@ -803,5 +816,7 @@ function comparePanelExtras(
     ...(extras.annotationSets === undefined
       ? {}
       : { compareAnnotationSets: extras.annotationSets }),
+    ...(extras.tools === undefined ? {} : { compareTools: extras.tools }),
+    ...(extras.rois === undefined ? {} : { compareRois: extras.rois }),
   }
 }

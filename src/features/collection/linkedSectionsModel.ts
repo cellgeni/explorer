@@ -6,7 +6,9 @@ import {
   type DatasetCollection,
   type DatasetCollectionEntry,
 } from '../../datasets/datasetCollection'
+import type { RoiSelection } from '../../data/roiSelection'
 import type { Affine2D } from '../../datasets/spatialDataTransforms'
+import { PANEL_TOOLS, type PanelTool } from './panelTools'
 import { convertedView, relativeAffine } from './sectionTransform'
 
 // Sections side by side: the open dataset and up to MAX_LINKED_SECTIONS more
@@ -50,8 +52,8 @@ function unlinked(): PanelLink {
 export type PanelImageMode = 'cells' | 'only' | null
 
 // A panel as compare=, compareLink=, compareImage=, compareChannels=,
-// compareBoundaries=, compareNuclei=, compareTranscripts=, comparePlane= and
-// compareGroups= name it. A null link is the section's default, known once the collection
+// compareBoundaries=, compareNuclei=, compareTranscripts=, comparePlane=,
+// compareGroups=, compareTool= and compareRoi= name it. A null link is the section's default, known once the collection
 // is read; null channels are the image's defaults.
 export interface ComparePanel {
   readonly url: string
@@ -68,6 +70,11 @@ export interface ComparePanel {
   // The annotation set its cells are coloured by (plan 30-D10); null, or left
   // out, to colour them as the main view does.
   readonly annotationSet?: string | null
+  // Its tool, and the selection in its card, in the section's own
+  // coordinates, so a section the open dataset's transform moves keeps it
+  // when another dataset opens; null, or left out, for Pan and none.
+  readonly tool?: Exclude<PanelTool, 'pan'> | null
+  readonly selection?: RoiSelection | null
 }
 
 // A z plane, time point and position of a panel's image, each left out for
@@ -283,6 +290,8 @@ export type PanelPatch = Pick<
   | 'transcripts'
   | 'plane'
   | 'annotationSet'
+  | 'tool'
+  | 'selection'
 >
 
 // Changes one shown panel: its image, its channels, its boundaries or its
@@ -550,6 +559,8 @@ export function comparePanelsFromLink(
     readonly transcripts?: readonly boolean[] | undefined
     readonly planes?: readonly (PanelPlane | null)[] | undefined
     readonly annotationSets?: readonly (string | null)[] | undefined
+    readonly tools?: readonly (string | null)[] | undefined
+    readonly selections?: readonly (RoiSelection | null)[] | undefined
   } = {},
 ): readonly ComparePanel[] {
   return (urls ?? []).map((url, index) => {
@@ -557,6 +568,8 @@ export function comparePanelsFromLink(
     const shown = channels?.[index] ?? null
     const plane = more.planes?.[index] ?? null
     const annotationSet = more.annotationSets?.[index] ?? null
+    const tool = panelToolFromLink(more.tools?.[index] ?? null)
+    const selection = more.selections?.[index] ?? null
 
     return {
       url,
@@ -568,8 +581,18 @@ export function comparePanelsFromLink(
       ...(more.transcripts?.[index] === true ? { transcripts: true } : {}),
       ...(plane === null ? {} : { plane }),
       ...(annotationSet === null ? {} : { annotationSet }),
+      ...(tool === null ? {} : { tool }),
+      ...(selection === null ? {} : { selection }),
     }
   })
+}
+
+// A tool the link names, as the panel's tool menu has it; null for Pan, or a
+// name it does not have.
+function panelToolFromLink(value: string | null): Exclude<PanelTool, 'pan'> | null {
+  const tool = PANEL_TOOLS.find((option) => option.value === value)?.value
+
+  return tool === undefined || tool === 'pan' ? null : tool
 }
 
 // Each panel's compareImage=, none when no panel shows its image.
@@ -628,6 +651,24 @@ export function compareAnnotationSetsForLink(
   const sets = panels.map((panel) => panel.annotationSet ?? null)
 
   return sets.every((set) => set === null) ? undefined : sets
+}
+
+// Each panel's compareTool=, none when every panel is at Pan.
+export function compareToolsForLink(
+  panels: readonly ComparePanel[],
+): readonly (string | null)[] | undefined {
+  const tools = panels.map((panel) => panel.tool ?? null)
+
+  return tools.every((tool) => tool === null) ? undefined : tools
+}
+
+// Each panel's compareRoi=, none when no panel's card has a selection.
+export function compareRoisForLink(
+  panels: readonly ComparePanel[],
+): readonly (RoiSelection | null)[] | undefined {
+  const selections = panels.map((panel) => panel.selection ?? null)
+
+  return selections.every((selection) => selection === null) ? undefined : selections
 }
 
 // Each panel's compareChannels=, for panels showing their image with

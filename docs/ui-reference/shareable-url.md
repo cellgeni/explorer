@@ -72,7 +72,11 @@ anchor, reloads nothing: the address the page wrote is put back.
   side](collection-bar.md#sections-side-by-side) with the open dataset, by its
   URL as in `dataset`; repeatable, in the panels' order. Once the collection is
   read and its dataset open, only the first three other sections in the open
-  dataset's `coordinateSystem` stay. Written only with `collection`
+  dataset's `coordinateSystem` stay. Written only with `collection`. Each
+  panel's tool and the selection in its card follow as `compareTool=` and
+  `compareRoi=`, one each per panel when any panel has one; [Dataset
+  collections](../dataset-collections.md#the-address) lists every `compare…`
+  parameter
 - `sectionView`: `3d` while the collection's serial sections are stacked in 3D
   (the collection bar's `Stack in 3D`; see [3D
   Stack](../dataset-collections.md#3d-stack))
