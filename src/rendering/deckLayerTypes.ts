@@ -208,6 +208,9 @@ export interface OverviewLayerOptions {
   // nucleusBoundaries when left out.
   readonly nucleusBoundaryGeometry?: CellBoundaryLayerGeometry
   readonly nucleusBoundaryOpacity?: number
+  // A segmentation preview's outlines (plan 45, D12), each in its own colour.
+  readonly segmentationPreviewGeometry?: CellBoundaryLayerGeometry
+  readonly segmentationPreviewOpacity?: number
   // The bins drawn, packed (gridCellRenderer.ts).
   readonly gridCells?: GridCellPacking | null
   readonly gridCellOpacity?: number

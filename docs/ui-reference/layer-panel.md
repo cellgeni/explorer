@@ -344,6 +344,85 @@ instead:
   - Type: Button
   - Notes: Back to the image and its outlines, without cells
 
+Under them, outside the cells view, the Segment Region group
+(`src/features/sections/SegmentRegionBlock.tsx`,
+`src/features/segmentation/useSegmentRegion.ts`, plan 45) runs Cellpose-SAM
+on a region of the image in the browser, to find the settings for
+segmenting the whole image with Cellpose elsewhere. It needs WebGPU and
+`Float16Array`; elsewhere it says so and `Run` is disabled.
+
+- Inputs
+  - Type: Up to three, each a list of channel chips with `x`, `Add to input
+N` and, with two channels or more, `Merge input N`: Maximum or Sum
+  - Default: The channels shown, one to an input; an RGB image's red, green
+    and blue
+  - Notes: `Add Input` adds one, up to three. Each channel is normalised
+    before an input merges them
+- `Region`
+  - Type: Select: Current view, then each drawn shape, newest first
+  - Default: The newest shape, or the view
+  - Notes: A shape's box is segmented; only cells whose centre lies inside
+    the shape are kept
+- `Resolution`
+  - Type: Select: each pyramid level and its µm/px
+  - Default: Level 0
+  - Notes: The size line under it gives the region at that level
+- Size line
+  - Type: Text
+  - Notes: "1,096 × 1,188 px"; over 2,048 × 2,048 px `Run` asks first, and
+    over 4,096 × 4,096 px it refuses and says to pick a coarser level
+- Normalisation
+  - Type: Two numbers per channel, low and high
+  - Notes: Each channel's 1st and 99th percentiles over the whole image,
+    read when `Run` first starts; editable after
+- `Diameter`
+  - Type: Number, px, blank for none
+  - Default: Blank (no resize, as Cellpose 4)
+- `Flow threshold`, `Cell probability threshold`, `Minimum size`,
+  `Iterations`
+  - Type: Numbers
+  - Default: 0.4, 0, 15 px, blank (Cellpose's default for the diameter)
+  - Notes: A change recomputes the masks from the last run's network output
+    without running the network again
+- `Run`
+  - Type: Button, then a question, progress and `Cancel`
+  - Notes: The first run asks "Cellpose-SAM downloads 617 MB once.
+    Download?"; progress names the step and the tile
+- Result
+  - Type: Checkbox, count and `x`; `Preview colour`; a summary
+  - Notes: "324 cells · 1,536 × 512 px at level 0 · Cellpose-SAM 14.5 s, 24
+    tiles"; a notice when the inputs, region, level, normalisation or
+    diameter changed since the run. The preview is cyan until `Preview
+colour` changes it, which shows on H&E and fluorescence and apart from
+    the imported segmentation's green
+- `Use as Segmentation`
+  - Type: Button
+  - Notes: Makes the preview the image's imported segmentation, after a
+    question when one is open, so `Measure Cells` measures it
+- `Download Mask`
+  - Type: Button
+  - Notes: The preview's label mask at its level as `cellpose_masks.npy`
+    (uint32, the region's rows and columns)
+- `Copy Script`, `Download Script`, `Download Settings`
+  - Type: Buttons
+  - Notes: A Python script, saved as "segment_cellpose.py", that segments the whole
+    image at the level with the same inputs, fixed normalisation and
+    thresholds, and the same as JSON (`cellpose_settings.json`)
+- Model line
+  - Type: Text and `Remove Model`
+  - Notes: "Cellpose-SAM (617 MB) is kept in this browser."; `Remove Model`
+    deletes it, as Clear Saved Data does
+
+The preview is drawn as its own outline layer beside an imported
+segmentation; hovering an outline names its label. The link keeps the
+inputs, level, normalisation, diameter and thresholds
+([`segment`](shareable-url.md)), not the region or the preview, and a
+dataset manifest or collection can set them
+([`defaults.segment`](../dataset-manifest.md#defaults)). They fill the group
+when the image opens; nothing is downloaded or run until `Run`. Channels or
+a level the image lacks are named in the group's notice. Another image
+starts the group again from them.
+
 ## Cells, Spots or Bins
 
 Titled Spots on Visium and Bins on Visium HD. Its parts, top to bottom:

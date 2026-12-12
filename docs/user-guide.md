@@ -1090,6 +1090,18 @@ work on the cells as on any AnnData table. The link keeps the level
 again without reading the image. `Image Only` goes back to the outlines. See
 [Cells From A Segmentation](./image-only-and-geojson.md#cells-from-a-segmentation).
 
+`Segment Region` runs Cellpose-SAM in the browser on the view or a drawn
+shape, on the channels you pick, to find settings before you segment the
+whole image with Cellpose elsewhere. It needs a browser with WebGPU (Chrome,
+Edge or Safari 26), and downloads the model (617 MB) once, after asking. The
+preview is drawn beside an imported segmentation; the thresholds recompute it
+in a second or two without running the model again. `Use as Segmentation`
+makes it the image's segmentation, and `Copy Script` gives a Python script
+that runs Cellpose 4 on the whole image with the same inputs and settings. A
+shared link keeps the inputs and settings; it fills the group without
+running the model. See
+[Segment Region](./image-only-and-geojson.md#segment-region).
+
 ## Diagnostics
 
 In the info drawer's Diagnostics section, `Diagnose Dataset` checks the

@@ -56,6 +56,11 @@ export interface ViewerCoreProps {
   readonly geneExpressionOverlayEnabled?: boolean
   readonly boundaries?: readonly CellBoundaryDatum[]
   readonly nucleusBoundaries?: readonly CellBoundaryDatum[]
+  // A segmentation preview's cells (plan 45, D12), drawn over the other
+  // outlines in their own colour; hovering one shows it, clicking does
+  // nothing.
+  readonly segmentationPreview?: readonly CellBoundaryDatum[]
+  readonly segmentationPreviewOpacity?: number
   readonly cellBoundaryHoverEnabled?: boolean
   // The cells' labels as a raster, in the colours of the cells' points, at
   // the cell fill opacity; null draws outlines only.

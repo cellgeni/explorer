@@ -1,6 +1,7 @@
 import { boundaryContains } from '../rendering/boundaryRings'
 import {
   NUCLEUS_BOUNDARY_LAYER_ID,
+  SEGMENTATION_PREVIEW_LAYER_ID,
   type CellBoundaryDatum,
   type GridCellDatum,
   type OverviewCellDatum,
@@ -31,6 +32,17 @@ export function isCellBoundaryDatum(value: unknown): value is CellBoundaryDatum 
   const candidate = value as Partial<CellBoundaryDatum>
 
   return typeof candidate.id === 'string' && Array.isArray(candidate.polygon)
+}
+
+// A segmentation preview's cell (plan 45, D12), told apart by its layer.
+export function pickedSegmentationPreview(info: {
+  readonly layer?: { readonly id: string } | null
+  readonly object?: unknown
+}): CellBoundaryDatum | null {
+  return info.layer?.id === SEGMENTATION_PREVIEW_LAYER_ID &&
+    isCellBoundaryDatum(info.object)
+    ? info.object
+    : null
 }
 
 // Nucleus and cell outlines share a datum shape, so a nucleus is told apart by

@@ -1,0 +1,533 @@
+diff --git a/node_modules/cellpose-js/dist/cellpose.d.ts b/node_modules/cellpose-js/dist/cellpose.d.ts
+index 083bb93..8cd9f95 100644
+--- a/node_modules/cellpose-js/dist/cellpose.d.ts
++++ b/node_modules/cellpose-js/dist/cellpose.d.ts
+@@ -16,6 +16,17 @@ export interface FromPretrainedOptions {
+      *  status while the 588 MB FP16 model is being parsed and the WebGPU adapter
+      *  is being initialized. */
+     onStatus?: (status: string) => void;
++    /** Expected SHA-256 (hex) of the model: keys the cache, and a download
++     *  with another hash is rejected. */
++    sha256?: string;
++    /** Called when the IndexedDB cache write fails, instead of console.warn. */
++    onCacheError?: (error: unknown) => void;
++    /**
++     * Applied to the model's bytes after each fetch or cache read (and the
++     * SHA-256 check), before the worker builds its session. The cache keeps
++     * the bytes as downloaded.
++     */
++    prepareModel?: (bytes: ArrayBuffer) => ArrayBuffer | Promise<ArrayBuffer>;
+ }
+ export interface SegmentTileOutput {
+     flows_cellprob: Float32Array;
+@@ -52,7 +63,11 @@ export interface SegmentOptions extends ChannelMapOptions {
+      * No effect when `diameter` is omitted (no resize happens either way).
+      */
+     resample?: boolean;
+-    normalize?: NormalizeOptions;
++    /** false: the input is already normalised; it is used as given. */
++    normalize?: NormalizeOptions | false;
++    /** Move `input.data` to the worker instead of copying it; the caller's
++     *  array is detached. */
++    transferInput?: boolean;
+     /** Dynamics postprocessing knobs. */
+     dynamics?: ComputeMasksOptions;
+     /** Fires after each tile finishes inference. */
+@@ -82,6 +97,28 @@ export interface SegmentOutput {
+     /** Wall-clock ms in the average+dynamics step (excludes per-tile inference). */
+     postprocessMs: number;
+ }
++export interface PredictFlowsOptions extends Omit<SegmentOptions, 'resample' | 'dynamics'> {
++    dynamics?: Pick<ComputeMasksOptions, 'niter'>;
++}
++export interface PredictFlowsOutput {
++    /** dy, dx and cell probability planes, each width * height, row-major. */
++    flows: Float32Array;
++    width: number;
++    height: number;
++    /** Euler iterations for the dynamics: upstream's int(200 / rescale). */
++    niter: number;
++    resizedWidth: number;
++    resizedHeight: number;
++    scale: number;
++    tiles: {
++        tx: number;
++        ty: number;
++        bsize: number;
++        inferenceMs: number;
++    }[];
++    totalMs: number;
++    postprocessMs: number;
++}
+ export declare class Cellpose {
+     private readonly _modelUrl;
+     private _worker;
+@@ -105,6 +142,7 @@ export declare class Cellpose {
+     /** Aborts the worker mid-run; pending promises reject with AbortError. */
+     private _abort;
+     segment(input: SegmentInput, opts?: SegmentOptions): Promise<SegmentOutput>;
++    predictFlows(input: SegmentInput, opts?: PredictFlowsOptions): Promise<PredictFlowsOutput>;
+     dispose(): Promise<void>;
+ }
+ //# sourceMappingURL=cellpose.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/cellpose-js/dist/cellpose.js b/node_modules/cellpose-js/dist/cellpose.js
+index 49faea6..1dbdea4 100644
+--- a/node_modules/cellpose-js/dist/cellpose.js
++++ b/node_modules/cellpose-js/dist/cellpose.js
+@@ -18,6 +18,9 @@ export class Cellpose {
+     // _modelBytes is detached after the worker takes ownership of it. To respawn
+     // after _abort() we re-fetch via fetchModel (cache hit -> instant).
+     _modelBytes;
++    _fetchOpts = {};
++    // Applied to the model's bytes after each fetch, before the worker gets them.
++    _prepareModel = null;
+     constructor(modelBytes, _modelUrl) {
+         this._modelUrl = _modelUrl;
+         this._modelBytes = modelBytes;
+@@ -28,13 +31,22 @@ export class Cellpose {
+             ...(opts.onProgress !== undefined && { onProgress: opts.onProgress }),
+             ...(opts.bypassCache !== undefined && { bypassCache: opts.bypassCache }),
+             ...(opts.signal !== undefined && { signal: opts.signal }),
++            ...(opts.sha256 !== undefined && { sha256: opts.sha256 }),
++            ...(opts.onCacheError !== undefined && { onCacheError: opts.onCacheError }),
+         };
+-        const bytes = await fetchModel(modelUrl, fetchOpts);
++        const fetched = await fetchModel(modelUrl, fetchOpts);
++        const bytes = opts.prepareModel ? await opts.prepareModel(fetched) : fetched;
+         if (opts.signal?.aborted)
+             throw new DOMException('Aborted', 'AbortError');
+         if (opts.wasmPaths)
+             configureOrt({ wasmPaths: opts.wasmPaths });
+         const cp = new Cellpose(bytes, modelUrl);
++        cp._prepareModel = opts.prepareModel ?? null;
++        // A respawned worker re-reads the model from the same cache entry.
++        cp._fetchOpts = {
++            ...(opts.sha256 !== undefined && { sha256: opts.sha256 }),
++            ...(opts.onCacheError !== undefined && { onCacheError: opts.onCacheError }),
++        };
+         if (opts.preload) {
+             const workerOpts = {};
+             if (opts.signal !== undefined)
+@@ -114,6 +126,24 @@ export class Cellpose {
+                     });
+                 }
+             }
++            else if (msg.type === 'flows-result') {
++                const p = this._pendingSegments.get(msg.reqId);
++                if (p) {
++                    this._pendingSegments.delete(msg.reqId);
++                    p.resolve({
++                        flows: msg.flows,
++                        width: msg.width,
++                        height: msg.height,
++                        niter: msg.niter,
++                        resizedWidth: msg.resizedWidth,
++                        resizedHeight: msg.resizedHeight,
++                        scale: msg.scale,
++                        tiles: msg.tiles,
++                        totalMs: performance.now() - p.t0,
++                        postprocessMs: msg.postprocessMs,
++                    });
++                }
++            }
+             else if (msg.type === 'segment-error') {
+                 const p = this._pendingSegments.get(msg.reqId);
+                 if (p) {
+@@ -186,7 +216,8 @@ export class Cellpose {
+             const ensureBytes = async () => {
+                 if (this._modelBytes && this._modelBytes.byteLength > 0)
+                     return this._modelBytes;
+-                const bytes = await fetchModel(this._modelUrl);
++                const fetched = await fetchModel(this._modelUrl, this._fetchOpts);
++                const bytes = this._prepareModel ? await this._prepareModel(fetched) : fetched;
+                 this._modelBytes = bytes;
+                 return bytes;
+             };
+@@ -246,7 +277,7 @@ export class Cellpose {
+                 throw new Error('worker not available');
+             // Strip the non-serializable opts (AbortSignal + callbacks); the rest is
+             // structured-cloned to the worker.
+-            const { signal: _omitSignal, onTileProgress, ...rest } = opts;
++            const { signal: _omitSignal, onTileProgress, transferInput, ...rest } = opts;
+             void _omitSignal;
+             const workerOpts = rest;
+             const reqId = this._nextReqId++;
+@@ -266,9 +297,12 @@ export class Cellpose {
+                     },
+                     opts: workerOpts,
+                 };
+-                // image.data is cloned (left intact for the caller); the result masks
+-                // are transferred back from the worker.
+-                worker.postMessage(msg);
++                // image.data is cloned (left intact for the caller) unless
++                // transferInput; the result is transferred back from the worker.
++                if (transferInput)
++                    worker.postMessage(msg, [input.data.buffer]);
++                else
++                    worker.postMessage(msg);
+             });
+         }
+         finally {
+@@ -276,6 +310,17 @@ export class Cellpose {
+                 signal.removeEventListener('abort', abortListener);
+         }
+     }
++    /** The averaged flows (dy, dx, cell probability) at source resolution,
++     *  for the caller to compute masks from; `niter` is upstream's default
++     *  for the diameter's rescale. */
++    predictFlows(input, opts = {}) {
++        const { dynamics, ...rest } = opts;
++        return this.segment(input, {
++            ...rest,
++            ...(dynamics?.niter !== undefined && { dynamics: { niter: dynamics.niter } }),
++            output: 'flows',
++        });
++    }
+     async dispose() {
+         if (!this._worker)
+             return;
+diff --git a/node_modules/cellpose-js/dist/index.d.ts b/node_modules/cellpose-js/dist/index.d.ts
+index 68766b4..7219895 100644
+--- a/node_modules/cellpose-js/dist/index.d.ts
++++ b/node_modules/cellpose-js/dist/index.d.ts
+@@ -1,7 +1,7 @@
+ export { Cellpose } from './cellpose.js';
+-export type { FromPretrainedOptions, SegmentInput, SegmentOptions, SegmentOutput, SegmentTileOutput, } from './cellpose.js';
++export type { FromPretrainedOptions, PredictFlowsOptions, PredictFlowsOutput, SegmentInput, SegmentOptions, SegmentOutput, SegmentTileOutput, } from './cellpose.js';
+ export type { FetchProgress } from './model-cache.js';
+-export { clearCachedModel } from './model-cache.js';
++export { clearCachedModel, isModelCached } from './model-cache.js';
+ export { UnsupportedEnvironmentError } from './env.js';
+ export { configureOrt } from './session.js';
+ export type { ConfigureOrtOptions } from './session.js';
+diff --git a/node_modules/cellpose-js/dist/index.js b/node_modules/cellpose-js/dist/index.js
+index 905f874..5d4fc10 100644
+--- a/node_modules/cellpose-js/dist/index.js
++++ b/node_modules/cellpose-js/dist/index.js
+@@ -1,5 +1,5 @@
+ export { Cellpose } from './cellpose.js';
+-export { clearCachedModel } from './model-cache.js';
++export { clearCachedModel, isModelCached } from './model-cache.js';
+ export { UnsupportedEnvironmentError } from './env.js';
+ export { configureOrt } from './session.js';
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff --git a/node_modules/cellpose-js/dist/inference.worker.js b/node_modules/cellpose-js/dist/inference.worker.js
+index c994476..9ad9b38 100644
+--- a/node_modules/cellpose-js/dist/inference.worker.js
++++ b/node_modules/cellpose-js/dist/inference.worker.js
+@@ -97,6 +97,36 @@ async function handleRunTile(msg) {
+     }, [r.flowsCellprob.buffer]);
+ }
+ /** Full pipeline in the worker — keeps preprocess + dynamics off the UI thread. */
++// Upstream's transforms.get_pad_yx(L, L, div=16, extra=1, min_size=(bsize, bsize))
++// for one side: run_net pads the image by it before tiling.
++function cellposePad(length, bsize) {
++    const div = 16, extra = 1;
++    const pad = length >= bsize
++        ? div * Math.ceil(length / div) - length
++        : Math.max(0, bsize - length - extra * div);
++    const half = Math.floor((extra * div) / 2);
++    return [half + Math.floor(pad / 2), half + pad - Math.floor(pad / 2)];
++}
++function padChw(chw, channels, w, h, top, left, outW, outH) {
++    const out = new Float32Array(channels * outW * outH);
++    for (let c = 0; c < channels; c++) {
++        for (let y = 0; y < h; y++) {
++            const from = c * w * h + y * w;
++            out.set(chw.subarray(from, from + w), c * outW * outH + (y + top) * outW + left);
++        }
++    }
++    return out;
++}
++function cropChw(chw, channels, w, h, top, left, outW, outH) {
++    const out = new Float32Array(channels * outW * outH);
++    for (let c = 0; c < channels; c++) {
++        for (let y = 0; y < outH; y++) {
++            const from = c * w * h + (y + top) * w + left;
++            out.set(chw.subarray(from, from + outW), c * outW * outH + y * outW);
++        }
++    }
++    return out;
++}
+ async function handleSegment(msg) {
+     const sess = session;
+     if (!sess) {
+@@ -120,7 +150,9 @@ async function handleSegment(msg) {
+     // Preprocess: channels -> normalize -> (optional) diameter resize.
+     let chw = buildCpsamChannels(image.data, image.width, image.height, image.channels, opts);
+     let w = image.width, h = image.height, scale = 1;
+-    chw = normalizePerChannel(chw, 3, w * h, opts.normalize ?? {});
++    // normalize: false — the caller normalised the input itself.
++    if (opts.normalize !== false)
++        chw = normalizePerChannel(chw, 3, w * h, opts.normalize ?? {});
+     if (opts.diameter !== undefined) {
+         const r = diameterResize(chw, w, h, { channels: 3, diameter: opts.diameter });
+         chw = r.data;
+@@ -131,6 +163,18 @@ async function handleSegment(msg) {
+     const tileOpts = { bsize: tileSize };
+     if (opts.overlap !== undefined)
+         tileOpts.overlap = opts.overlap;
++    // output: 'flows' tiles as upstream's run_net does: the image padded by
++    // get_pad_yx first, so the tiles fall where upstream's do, and the padding
++    // cut from the averaged flows.
++    const flowsOnly = opts.output === 'flows';
++    const netW = w, netH = h;
++    const [padTop, padBottom] = flowsOnly ? cellposePad(h, tileSize) : [0, 0];
++    const [padLeft, padRight] = flowsOnly ? cellposePad(w, tileSize) : [0, 0];
++    if (flowsOnly) {
++        w = netW + padLeft + padRight;
++        h = netH + padTop + padBottom;
++        chw = padChw(chw, 3, netW, netH, padTop, padLeft, w, h);
++    }
+     const tiles = makeTiles(chw, w, h, 3, tileOpts);
+     const flows = [];
+     const tileDiags = [];
+@@ -151,6 +195,11 @@ async function handleSegment(msg) {
+     postReply({ type: 'segment-progress', reqId, phase: 'dynamics', done: 0, total: 1 });
+     const tPost = performance.now();
+     let averagedData = averageTiles(flows, h, w).data;
++    if (flowsOnly) {
++        averagedData = cropChw(averagedData, 3, w, h, padTop, padLeft, netW, netH);
++        w = netW;
++        h = netH;
++    }
+     // Resolution the dynamical system actually runs at, and the Euler step count
+     // that goes with it. Mirrors models.py:_run_net / _run_cp:
+     //   resample=True  → flows are resized back to source resolution first, and
+@@ -160,7 +209,9 @@ async function handleSegment(msg) {
+     //                    already ~30 px across, so niter stays at the base 200.
+     // Upstream gates this explicitly:
+     //   niter_scale = 1 if rescale is None or not resample else rescale
+-    const resample = opts.resample ?? false;
++    // output: 'flows' returns the averaged flows at source resolution
++    // (upstream's resample=True) for the caller to compute masks from.
++    const resample = flowsOnly ? true : (opts.resample ?? false);
+     let dynW = w, dynH = h, niterScale = 1;
+     if (resample && scale !== 1) {
+         dynW = image.width;
+@@ -169,6 +220,26 @@ async function handleSegment(msg) {
+         averagedData = resizeChw(averagedData, 3, w, h, dynW, dynH);
+         niterScale = scale;
+     }
++    if (flowsOnly) {
++        const flows = averagedData.byteOffset === 0 && averagedData.byteLength === averagedData.buffer.byteLength
++            ? averagedData
++            : averagedData.slice();
++        const niter = opts.dynamics?.niter ?? (niterScale !== 1 ? Math.floor(200 / niterScale) : 200);
++        postReply({
++            type: 'flows-result',
++            reqId,
++            flows,
++            width: dynW,
++            height: dynH,
++            niter,
++            resizedWidth: w,
++            resizedHeight: h,
++            scale,
++            tiles: tileDiags,
++            postprocessMs: performance.now() - tPost,
++        }, [flows.buffer]);
++        return;
++    }
+     const hwFull = dynH * dynW;
+     const dPFull = averagedData.subarray(0, 2 * hwFull);
+     const cpFull = averagedData.subarray(2 * hwFull, 3 * hwFull);
+diff --git a/node_modules/cellpose-js/dist/model-cache.d.ts b/node_modules/cellpose-js/dist/model-cache.d.ts
+index 1c46b3e..da68f91 100644
+--- a/node_modules/cellpose-js/dist/model-cache.d.ts
++++ b/node_modules/cellpose-js/dist/model-cache.d.ts
+@@ -9,8 +9,19 @@ export interface FetchModelOptions {
+     bypassCache?: boolean;
+     /** AbortSignal to cancel the fetch. */
+     signal?: AbortSignal;
++    /** Expected SHA-256 (hex): keys the cache instead of an ETag probe, and a
++     *  download with another hash is rejected and not cached. */
++    sha256?: string;
++    /** Called when the IndexedDB cache write fails, instead of console.warn. */
++    onCacheError?: (error: unknown) => void;
+ }
+ export declare function fetchModel(url: string, opts?: FetchModelOptions): Promise<ArrayBuffer>;
+ /** Remove a single cached model (any version/etag) — best-effort. */
+-export declare function clearCachedModel(url: string): Promise<void>;
++export declare function clearCachedModel(url: string, opts?: {
++    sha256?: string;
++}): Promise<void>;
++/** Whether the model with this SHA-256 is cached, without reading it. */
++export declare function isModelCached(url: string, opts: {
++    sha256: string;
++}): Promise<boolean>;
+ //# sourceMappingURL=model-cache.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/cellpose-js/dist/model-cache.js b/node_modules/cellpose-js/dist/model-cache.js
+index f558fd8..f20fe34 100644
+--- a/node_modules/cellpose-js/dist/model-cache.js
++++ b/node_modules/cellpose-js/dist/model-cache.js
+@@ -6,7 +6,7 @@
+  * returns neither header, we fall back to URL-only keying (cache hit is then
+  * "first byte wins; clear cache manually to refresh").
+  */
+-import { get as idbGet, set as idbSet, del as idbDel } from 'idb-keyval';
++import { get as idbGet, set as idbSet, del as idbDel, keys as idbKeys } from 'idb-keyval';
+ const CACHE_VERSION = 1;
+ const cacheKey = (url, etag) => `cellpose-js:v${CACHE_VERSION}:${url}#${etag ?? 'no-etag'}`;
+ async function probeEtag(url, signal) {
+@@ -27,22 +27,37 @@ async function probeEtag(url, signal) {
+  */
+ /** Cache write is best-effort: we never want a quota / browser-quirk failure
+  *  to block the actual model load. */
+-async function tryCacheWrite(key, buf) {
++async function tryCacheWrite(key, buf, onCacheError) {
+     try {
+-        await idbSet(key, buf);
++        // As a Blob: Chromium refuses an IndexedDB value over about 127 MiB,
++        // and keeps a Blob outside that limit.
++        await idbSet(key, new Blob([buf]));
+     }
+     catch (err) {
+-        console.warn('[cellpose-js] IndexedDB cache write failed; will refetch next time.', err);
++        if (onCacheError)
++            onCacheError(err);
++        else
++            console.warn('[cellpose-js] IndexedDB cache write failed; will refetch next time.', err);
+     }
+ }
++/** Throws unless `buf` has the SHA-256 `expected` (hex). */
++async function verifySha256(buf, expected) {
++    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
++    const actual = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
++    if (actual !== expected.toLowerCase()) {
++        throw new Error(`Model checksum mismatch: expected SHA-256 ${expected}, got ${actual}`);
++    }
++}
++/** With a SHA-256, the cache key is the hash: no HEAD probe for an ETag. */
++const shaTag = (sha256) => `sha256:${sha256.toLowerCase()}`;
+ export async function fetchModel(url, opts = {}) {
+-    const { onProgress, bypassCache, signal } = opts;
+-    const etag = await probeEtag(url, signal);
++    const { onProgress, bypassCache, signal, sha256, onCacheError } = opts;
++    const etag = sha256 ? shaTag(sha256) : await probeEtag(url, signal);
+     const key = cacheKey(url, etag);
+     if (!bypassCache) {
+         const cached = await idbGet(key);
+         if (cached)
+-            return cached;
++            return cached instanceof Blob ? await cached.arrayBuffer() : cached;
+         // Etag-keyed miss: try to evict any older entries for the same URL.
+         // (Best-effort; idb-keyval doesn't support prefix iteration, so this is
+         // a no-op unless the consumer calls clearCache().)
+@@ -59,7 +74,9 @@ export async function fetchModel(url, opts = {}) {
+         // No streaming reader (rare). Fall back to a single arrayBuffer().
+         const buf = await res.arrayBuffer();
+         onProgress?.({ loaded: buf.byteLength, total: buf.byteLength });
+-        await tryCacheWrite(key, buf);
++        if (sha256)
++            await verifySha256(buf, sha256);
++        await tryCacheWrite(key, buf, onCacheError);
+         return buf;
+     }
+     const chunks = [];
+@@ -81,14 +98,25 @@ export async function fetchModel(url, opts = {}) {
+         offset += c.byteLength;
+     }
+     const buf = merged.buffer;
+-    await tryCacheWrite(key, buf);
++    if (sha256)
++        await verifySha256(buf, sha256);
++    await tryCacheWrite(key, buf, onCacheError);
+     return buf;
+ }
+ /** Remove a single cached model (any version/etag) — best-effort. */
+-export async function clearCachedModel(url) {
++export async function clearCachedModel(url, opts = {}) {
++    if (opts.sha256) {
++        await idbDel(cacheKey(url, shaTag(opts.sha256)));
++        return;
++    }
+     // We don't know the etag at clear-time, so try both known-key forms.
+     const etag = await probeEtag(url);
+     await idbDel(cacheKey(url, etag));
+     await idbDel(cacheKey(url, null));
+ }
++/** Whether the model with this SHA-256 is cached, without reading it. */
++export async function isModelCached(url, opts) {
++    const key = cacheKey(url, shaTag(opts.sha256));
++    return (await idbKeys()).includes(key);
++}
+ //# sourceMappingURL=model-cache.js.map
+\ No newline at end of file
+diff --git a/node_modules/cellpose-js/dist/session.d.ts b/node_modules/cellpose-js/dist/session.d.ts
+index 8dc2877..dc4e777 100644
+--- a/node_modules/cellpose-js/dist/session.d.ts
++++ b/node_modules/cellpose-js/dist/session.d.ts
+@@ -16,5 +16,5 @@ export interface ConfigureOrtOptions {
+ }
+ export declare function configureOrt(opts?: ConfigureOrtOptions): void;
+ /** Internal: current wasmPaths value, used when initializing the inference worker. */
+-export declare function _getWasmPaths(): string;
++export declare function _getWasmPaths(): string | undefined;
+ //# sourceMappingURL=session.d.ts.map
+\ No newline at end of file
+diff --git a/node_modules/cellpose-js/dist/session.js b/node_modules/cellpose-js/dist/session.js
+index bbdeca1..f654cde 100644
+--- a/node_modules/cellpose-js/dist/session.js
++++ b/node_modules/cellpose-js/dist/session.js
+@@ -10,7 +10,7 @@
+  * The default '/ort/' matches our demo's Vite proxy
+  * (see examples/demo/vite.config.ts).
+  */
+-let _wasmPaths = '/ort/';
++let _wasmPaths = undefined;
+ export function configureOrt(opts = {}) {
+     if (opts.wasmPaths)
+         _wasmPaths = opts.wasmPaths;
+diff --git a/node_modules/cellpose-js/dist/worker-protocol.d.ts b/node_modules/cellpose-js/dist/worker-protocol.d.ts
+index 84aabe5..0689cac 100644
+--- a/node_modules/cellpose-js/dist/worker-protocol.d.ts
++++ b/node_modules/cellpose-js/dist/worker-protocol.d.ts
+@@ -25,8 +25,9 @@ export interface WorkerSegmentOptions extends ChannelMapOptions {
+     tile?: number;
+     overlap?: number;
+     resample?: boolean;
+-    normalize?: NormalizeOptions;
++    normalize?: NormalizeOptions | false;
+     dynamics?: ComputeMasksOptions;
++    output?: 'masks' | 'flows';
+ }
+ /** Per-tile timing diagnostics returned with a full-segment result. The flow
+  *  tensors stay in the worker — returning them would defeat the offload. */
+@@ -95,6 +96,18 @@ export type WorkerToMain = {
+     scale: number;
+     tiles: WorkerTileDiag[];
+     postprocessMs: number;
++} | {
++    type: 'flows-result';
++    reqId: number;
++    flows: Float32Array;
++    width: number;
++    height: number;
++    niter: number;
++    resizedWidth: number;
++    resizedHeight: number;
++    scale: number;
++    tiles: WorkerTileDiag[];
++    postprocessMs: number;
+ } | {
+     type: 'segment-error';
+     reqId: number;
+diff --git a/node_modules/cellpose-js/package.json b/node_modules/cellpose-js/package.json
+index bf35dc0..441078a 100644
+--- a/node_modules/cellpose-js/package.json
++++ b/node_modules/cellpose-js/package.json
+@@ -34,6 +34,10 @@
+       "types": "./dist/index.d.ts",
+       "import": "./dist/index.js"
+     },
++    "./postprocess": {
++      "types": "./dist/postprocess/index.d.ts",
++      "import": "./dist/postprocess/index.js"
++    },
+     "./webgpu-worker": "./dist/inference.worker.js",
+     "./package.json": "./package.json"
+   },

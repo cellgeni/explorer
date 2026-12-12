@@ -62,6 +62,7 @@ import { useTranscriptsSectionModel } from './features/sections/transcriptsSecti
 import { useViewSettingsModel } from './features/sections/viewSettingsModel'
 import { useLayerPanelModel, type LayerReveal } from './features/shell/layerPanelModel'
 import { useImportedSegmentation } from './features/segmentation/useImportedSegmentation'
+import { useSegmentRegion } from './features/segmentation/useSegmentRegion'
 import {
   IDLE_IMAGE_CELLS_STATE,
   imageCellsLoadingDetail,
@@ -648,7 +649,9 @@ export function App({ dependencies }: AppProps = {}) {
       warmDatasetForRoi,
     },
     morphology: {
+      cellposeUnsupportedReason,
       computeAutoChannelContrast,
+      createCellposeSegmenter,
       loadCustomMorphologyLayer,
       loadMorphologyImage,
     },
@@ -945,6 +948,7 @@ export function App({ dependencies }: AppProps = {}) {
       customMorphologyLayerState,
       customMorphologyLayers,
       flatMorphologyImage,
+      linkedSegmentSettings,
       morphologyChannelSettings,
       morphologyImage,
       nucleusBoundaryElements,
@@ -956,6 +960,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCustomMorphologyLayerState,
       setCustomMorphologyLayers,
       setFlatMorphologyImage,
+      setLinkedSegmentSettings,
       setMorphologyChannelSettings,
       setMorphologyImage,
       setNucleusBoundaryElements,
@@ -5222,6 +5227,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSavedGeneSets,
       setTranscriptGeneSetColors,
       setSavedChannelSets,
+      setLinkedSegmentSettings,
       setSelectedGenes,
       setShowCellBoundaries,
       setShowNucleusBoundaries,
@@ -5719,6 +5725,27 @@ export function App({ dependencies }: AppProps = {}) {
     datasetCollection.state.url === collectionOpened.url &&
     (datasetCollection.state.status === 'loading' ||
       (datasetCollection.state.status === 'ready' && isLoading))
+  const segmentRegionChannelIds = useMemo(
+    () =>
+      new Set(
+        morphologyChannelSettings
+          .filter((setting) => setting.enabled)
+          .map((setting) => setting.id),
+      ),
+    [morphologyChannelSettings],
+  )
+  const segmentRegion = useSegmentRegion({
+    image: platformAdapter.capabilities.segmentationImport ? morphologyImage : null,
+    enabledChannelIds: segmentRegionChannelIds,
+    shapes: geometricAnnotations,
+    viewport: currentViewportDetail?.bbox ?? null,
+    hasImportedSegmentation: importedSegmentation.state.status !== 'idle',
+    onUseAsSegmentation: importedSegmentation.load,
+    createSegmenter: createCellposeSegmenter,
+    unsupportedReason: cellposeUnsupportedReason,
+    appendDebugEvent,
+    linkSettings: linkedSegmentSettings,
+  })
   const currentShareUrl = useShareableUrlHash({
     linkOpening: linkOpeningStage !== 'done' || collectionOpening,
     collectionOpened,
@@ -5821,6 +5848,7 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyEnabledChannelIds: shareableMorphologyEnabledChannelIds,
       morphologyChannelColors: shareableMorphologyChannelColors,
       channelSets: formatChannelSetsLink(savedChannelSets),
+      segment: segmentRegion.link ?? undefined,
       morphologyZPlane: shareableMorphologyZPlane,
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
@@ -6723,6 +6751,7 @@ export function App({ dependencies }: AppProps = {}) {
   })
   const segmentationSection = useSegmentationSectionModel({
     cells: imageCellsModel,
+    segmentRegion: segmentRegion.model,
     appendDebugEvent,
     boundaryCellLimit,
     boundaryState,
@@ -7595,6 +7624,7 @@ export function App({ dependencies }: AppProps = {}) {
               geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
               boundaries={visibleBoundaryLayerData}
               nucleusBoundaries={visibleNucleusBoundaryLayerData}
+              segmentationPreview={segmentRegion.previewBoundaries}
               labelRaster={viewerLabelRaster}
               simplifyOutlines={simplifyOutlines}
               cellBoundaryHoverEnabled={platformAdapter.cellBoundaryHoverEnabled(

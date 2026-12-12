@@ -239,6 +239,22 @@ anchor, reloads nothing: the address the page wrote is put back.
   `%2C`. Left out while the sets are those the [manifest or
   collection](../dataset-manifest.md#defaults) names; empty (`channelSets=`)
   when the user removed them all. Restored with the dataset the link names
+- `segment`: Segment Region's settings (plan 45, M2), `;`-separated
+  `key:value` entries in this order: `inputs`, `level`, `diameter`, `flow`,
+  `cellprob`, `minsize`, `niter` and `norm`, such as
+  `inputs:DAPI,sum(CD20|CD3);diameter:30;norm:DAPI~120~3011.5`. Inputs are
+  joined by `,`; an input's channels, by name (any case) or ID, are joined
+  by `|` and merged by maximum, or added in `sum(…)`. An RGB channel's red,
+  green or blue is `HE@red`. `norm` gives each channel's low and high,
+  `name~low~high`, joined by `,`. `%`, `;`, `,`, `|`, `(`, `)`, `@`, `~` in
+  a channel are written `%25`, `%3B`, `%2C`, `%7C`, `%28`, `%29`, `%40`,
+  `%7E`. Only what differs from where the group starts is written, with
+  every picked channel's normalisation once a run computed it; the region
+  and the preview are not. Left out while they are those the [manifest or
+  collection](../dataset-manifest.md#defaults) names; empty (`segment=`)
+  when the group is back at its defaults over them. Opening the link fills
+  the group and downloads or runs nothing. A value it cannot read is left
+  out, and channels or a level the image lacks are said in the group
 - `provisionalContrast`: `1` draws image channels in a window from their
   loaded tiles while they are auto-contrasted (see
   [Auto-Contrast](../modalities/image.md#auto-contrast)); `0` only to undo a

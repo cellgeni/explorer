@@ -70,6 +70,7 @@ import {
   nucleusIdsByCellId,
   nucleusOrdinal,
   pickedNucleusBoundary,
+  pickedSegmentationPreview,
 } from './viewerPicking'
 import { MagicLensOverlay } from './viewerMagicLensOverlay'
 import { magicLensOverlayModel } from './viewerMagicLensModel'
@@ -311,6 +312,8 @@ export function ViewerCore({
   geneExpressionOverlayEnabled = true,
   boundaries = EMPTY_BOUNDARIES,
   nucleusBoundaries = EMPTY_BOUNDARIES,
+  segmentationPreview = EMPTY_BOUNDARIES,
+  segmentationPreviewOpacity = 1,
   cellBoundaryHoverEnabled = false,
   labelRaster = null,
   hoverTooltipsEnabled = true,
@@ -447,6 +450,8 @@ export function ViewerCore({
       geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
       boundaries={boundaries}
       nucleusBoundaries={nucleusBoundaries}
+      segmentationPreview={segmentationPreview}
+      segmentationPreviewOpacity={segmentationPreviewOpacity}
       cellBoundaryHoverEnabled={cellBoundaryHoverEnabled}
       labelRaster={labelRaster}
       hoverTooltipsEnabled={hoverTooltipsEnabled}
@@ -553,6 +558,8 @@ interface ViewerSurfaceProps {
   readonly geneExpressionOverlayEnabled: boolean
   readonly boundaries: readonly CellBoundaryDatum[]
   readonly nucleusBoundaries: readonly CellBoundaryDatum[]
+  readonly segmentationPreview: readonly CellBoundaryDatum[]
+  readonly segmentationPreviewOpacity: number
   readonly cellBoundaryHoverEnabled: boolean
   readonly labelRaster: ViewerLabelRaster | null
   readonly hoverTooltipsEnabled: boolean
@@ -659,6 +666,8 @@ function ViewerSurface({
   geneExpressionOverlayEnabled,
   boundaries,
   nucleusBoundaries,
+  segmentationPreview,
+  segmentationPreviewOpacity,
   cellBoundaryHoverEnabled,
   labelRaster,
   hoverTooltipsEnabled,
@@ -1147,6 +1156,13 @@ function ViewerSurface({
     () => createCellBoundaryLayerGeometry(nucleusBoundaries),
     [nucleusBoundaries],
   )
+  const segmentationPreviewGeometry = useMemo(
+    () =>
+      segmentationPreview.length === 0
+        ? undefined
+        : createCellBoundaryLayerGeometry(segmentationPreview),
+    [segmentationPreview],
+  )
   // Large sets as drawn: simplified to the screen when zoomed out. Their
   // colours and picks are keyed by the outlines' IDs, which every level of a
   // set shares, so a new level colours nothing again.
@@ -1302,8 +1318,13 @@ function ViewerSurface({
       cellPointScale,
       cellPointPacking,
       pythonHighlights,
+      ...(segmentationPreviewGeometry === undefined
+        ? {}
+        : { segmentationPreviewGeometry, segmentationPreviewOpacity }),
     }),
     [
+      segmentationPreviewGeometry,
+      segmentationPreviewOpacity,
       cellBoundaryOpacity,
       cellLayersVisible,
       cellPointPickable,
@@ -2032,6 +2053,11 @@ function ViewerSurface({
         return
       }
 
+      // A preview's cell is not one of the dataset's cells.
+      if (pickedSegmentationPreview(info) !== null) {
+        return
+      }
+
       const nucleus = pickedNucleusBoundary(info)
 
       if (nucleus !== null) {
@@ -2177,6 +2203,26 @@ function ViewerSurface({
           },
         })
         setCellBoundaryHover(null)
+        return
+      }
+
+      const hoveredPreview = pickedSegmentationPreview(info)
+
+      if (hoveredPreview !== null) {
+        setTranscriptHover((current) => {
+          if (current !== null) {
+            onTranscriptHover?.(null)
+          }
+
+          return null
+        })
+        setGridCellHover(null)
+        setCellHover(null)
+        setCellBoundaryHover(
+          magicLensActive || !hoverTooltipsEnabled
+            ? null
+            : { boundary: hoveredPreview, screen: { x: info.x, y: info.y } },
+        )
         return
       }
 
@@ -3026,6 +3072,10 @@ function pickedCellId(info: {
   readonly layer?: { readonly id: string } | null
   readonly object?: unknown
 }): string | undefined {
+  if (pickedSegmentationPreview(info) !== null) {
+    return undefined
+  }
+
   const nucleus = pickedNucleusBoundary(info)
 
   if (nucleus !== null) {

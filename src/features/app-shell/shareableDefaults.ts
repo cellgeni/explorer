@@ -24,6 +24,7 @@ export const DEFAULT_SHAREABLE_STATE = {
   hiddenLayers: [],
   selectedGenes: [],
   channelSets: '',
+  segment: '',
   geneExpressionColorScale: DEFAULT_GENE_EXPRESSION_COLOR_SCALE,
   geneExpressionScaleRange: formatGeneScaleRange(AUTO_GENE_SCALE_RANGE),
   geneExpressionScoreMode: DEFAULT_GENE_EXPRESSION_SCORE_MODE,

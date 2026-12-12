@@ -19,6 +19,7 @@ function reading(source: SegmentationSource): SegmentationSectionModel {
     onLoadFolder: vi.fn(() => null),
     onRemove: vi.fn(),
     cells: null,
+    segmentRegion: null,
   }
 }
 

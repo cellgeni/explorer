@@ -28,6 +28,7 @@ const LINK_PARTS: readonly {
   { label: 'selection', keys: ['roi', 'card'] },
   { label: 'shapes', keys: ['shapes'] },
   { label: 'Cell Query conditions', keys: ['query'] },
+  { label: 'Segment Region settings', keys: ['segment'] },
   { label: 'open panels', keys: ['panel'] },
 ]
 

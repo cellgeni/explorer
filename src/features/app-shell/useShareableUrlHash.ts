@@ -143,6 +143,8 @@ interface ShareableLayerHashOptions {
   readonly morphologyChannelColors: ShareableState['morphologyChannelColors']
   // The channel sets (channelSets=), empty for none.
   readonly channelSets?: string | undefined
+  // Segment Region's settings (segment=), empty for its defaults.
+  readonly segment?: string | undefined
   readonly morphologyZPlane: number | undefined
   readonly morphologyTimePoint: number | undefined
   readonly morphologyPosition: number | undefined
@@ -373,6 +375,7 @@ export function useShareableUrlHash({
     morphologyEnabledChannelIds,
     morphologyChannelColors,
     channelSets,
+    segment,
     morphologyZPlane,
     morphologyTimePoint,
     morphologyPosition,
@@ -601,6 +604,7 @@ export function useShareableUrlHash({
             : { morphologyEnabledChannelIds }),
           ...(morphologyChannelColors === undefined ? {} : { morphologyChannelColors }),
           ...(channelSets === undefined ? {} : { channelSets }),
+          ...(segment === undefined ? {} : { segment }),
           ...(morphologyZPlane === undefined ? {} : { morphologyZPlane }),
           ...(morphologyTimePoint === undefined ? {} : { morphologyTimePoint }),
           ...(morphologyPosition === undefined ? {} : { morphologyPosition }),
@@ -733,6 +737,7 @@ export function useShareableUrlHash({
     morphologyEnabledChannelIds,
     morphologyChannelColors,
     channelSets,
+    segment,
     morphologyZPlane,
     morphologyTimePoint,
     morphologyPosition,

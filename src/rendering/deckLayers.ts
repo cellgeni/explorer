@@ -5,6 +5,7 @@ import {
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayers,
   createNucleusBoundaryLayers,
+  createSegmentationPreviewLayers,
   EMPTY_CELL_BOUNDARY_LAYER_GEOMETRY,
   EMPTY_CELL_BOUNDARY_LAYER_STYLE,
 } from './cellBoundaryRenderer'
@@ -65,6 +66,8 @@ export type {
 export {
   NUCLEUS_BOUNDARY_LAYER_ID,
   NUCLEUS_BOUNDARY_PATH_LAYER_ID,
+  SEGMENTATION_PREVIEW_LAYER_ID,
+  SEGMENTATION_PREVIEW_PATH_LAYER_ID,
   boundaryElementsToLayerData,
   createCellBoundaryLayerGeometry,
   createCellBoundaryLayerStyle,
@@ -333,6 +336,17 @@ export function createOverviewLayers(
 
   if (transcriptDensityLayer !== null) {
     layers.push(transcriptDensityLayer)
+  }
+
+  // A segmentation preview's outlines, over an imported segmentation's
+  // (plan 45, D12); shown and hidden by the preview itself.
+  if (options.segmentationPreviewGeometry !== undefined) {
+    layers.push(
+      ...createSegmentationPreviewLayers(
+        options.segmentationPreviewGeometry,
+        options.segmentationPreviewOpacity,
+      ),
+    )
   }
 
   layers.push(...createGeometricAnnotationLayers(geometricAnnotations))

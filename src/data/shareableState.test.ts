@@ -1090,6 +1090,23 @@ describe('shareableState', () => {
     expect(parseShareableState('#xv=2')).not.toHaveProperty('channelSets')
   })
 
+  it('writes and reads Segment Region’s settings, empty only to drop a manifest’s', () => {
+    const segment = 'inputs:DAPI,sum(CD20|CD8+);diameter:30;norm:DAPI~120~3011.5'
+    const hash = formatShareableState({ segment })
+
+    expect(hash).toBe(
+      '#xv=2&segment=inputs%3ADAPI%2Csum%28CD20%7CCD8%2B%29%3Bdiameter%3A30%3Bnorm%3ADAPI%7E120%7E3011.5',
+    )
+    expect(parseShareableState(hash).segment).toBe(segment)
+    // As typed by hand.
+    expect(
+      parseShareableState('#xv=2&segment=inputs:DAPI,sum(CD20|CD3);diameter:30').segment,
+    ).toBe('inputs:DAPI,sum(CD20|CD3);diameter:30')
+    expect(formatShareableState({ segment: '' })).toBe('#xv=2&segment=')
+    expect(parseShareableState('#xv=2&segment=').segment).toBe('')
+    expect(parseShareableState('#xv=2')).not.toHaveProperty('segment')
+  })
+
   it('writes and reads the expression matrix after the genes, leaving /X out', () => {
     const raw = formatShareableState({
       selectedGenes: ['Sst'],

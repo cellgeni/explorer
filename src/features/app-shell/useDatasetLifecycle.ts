@@ -26,6 +26,7 @@ import {
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   collectionImageFor,
+  collectionSegmentFor,
   datasetFileUrl,
   datasetImageFor,
   xeniumMorphologyAbsent,
@@ -635,6 +636,9 @@ interface UseDatasetLifecycleSetters {
   // The image's channel sets (plan 44), from the link or the manifest and
   // collection.
   readonly setSavedChannelSets?: Setter<readonly ChannelSet[]>
+  // Segment Region's settings (plan 45, M2), from the link or the manifest
+  // or collection.
+  readonly setLinkedSegmentSettings?: Setter<string | null>
   readonly setSelectedGenes: Setter<readonly string[]>
   readonly setShowCellBoundaries: Setter<boolean>
   readonly setShowNucleusBoundaries: Setter<boolean>
@@ -851,6 +855,7 @@ export function useDatasetLifecycle({
     setSavedGeneSets,
     setTranscriptGeneSetColors,
     setSavedChannelSets,
+    setLinkedSegmentSettings,
     setSelectedGenes,
     setShowCellBoundaries,
     setShowNucleusBoundaries,
@@ -1571,6 +1576,7 @@ export function useDatasetLifecycle({
           )
           // The load's own, from the link or the manifest, are queued.
           setSavedChannelSets?.([])
+          setLinkedSegmentSettings?.(null)
           // A shared link's box, lasso or measure tool stays on (15.2-H).
           const sharedTool =
             shouldRestoreSharedState && sharedState !== null
@@ -1667,14 +1673,17 @@ export function useDatasetLifecycle({
         // manifest's.
         const manifest = detection.platform === 'unknown' ? undefined : detection.manifest
         const collectionCustomImages = collectionCustomImagesFor(detection.baseUrl)
-        // A collection's channel sets join the manifest's (plan 44).
+        // A collection's channel sets join the manifest's (plan 44); its
+        // Segment Region settings replace the manifest's (plan 45, M2).
         const channelSets = mergeChannelSetDefaults(
           manifest?.defaults?.channelSets,
           collectionChannelSetsFor(detection.baseUrl),
         )
+        const collectionSegment = collectionSegmentFor(detection.baseUrl)
         const manifestDefaults = manifestDefaultsToShareableState(
           collectionCustomImages === undefined &&
-            channelSets === manifest?.defaults?.channelSets
+            channelSets === manifest?.defaults?.channelSets &&
+            collectionSegment === undefined
             ? manifest?.defaults
             : {
                 ...manifest?.defaults,
@@ -1682,6 +1691,9 @@ export function useDatasetLifecycle({
                   ? {}
                   : { customImages: collectionCustomImages }),
                 ...(channelSets === undefined ? {} : { channelSets }),
+                ...(collectionSegment === undefined
+                  ? {}
+                  : { segment: collectionSegment }),
               },
         )
         whenCommitted(() => {
@@ -1694,8 +1706,10 @@ export function useDatasetLifecycle({
         }
         openingChannelSets = parseChannelSetsLink(restoreState.channelSets)
         const channelSetsToOpen = openingChannelSets
+        const segmentSettings = restoreState.segment ?? null
         whenCommitted(() => {
           setSavedChannelSets?.(channelSetsToOpen)
+          setLinkedSegmentSettings?.(segmentSettings)
         })
         const customImages = customImagesToOpen(
           manifestDefaults.state,

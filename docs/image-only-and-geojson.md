@@ -503,6 +503,62 @@ GeoParquet outlines and a label TIFF rasterised from them both gave all
 channel took 3.7–4.9 s and read 441 MB at level 0, and 1.0–1.7 s and
 110 MB at level 1; opening the same cells again took 0.7 s.
 
+### Segment Region
+
+The Segmentation section's `Segment Region` group (plan 45) runs
+Cellpose-SAM, Cellpose 4's model, in the browser on a region of the image:
+the view or a drawn shape, at a pyramid level, up to 4,096 × 4,096 pixels.
+It is for finding settings; the whole image is segmented elsewhere, with the
+script it exports. The controls are listed in
+[Layer panel › Segmentation](./ui-reference/layer-panel.md#segmentation).
+
+- **The model.** `cellpose-js` runs the FP16 ONNX export of Cellpose-SAM on
+  ONNX Runtime Web's WebGPU backend, in a worker of its own. The weights
+  (617 MB) come from their authors' Hugging Face repository at a pinned
+  revision, are checked against their SHA-256 and kept in the browser's
+  IndexedDB after the first run; `Remove Model` and Clear Saved Data delete
+  them. A browser without WebGPU or `Float16Array` is told why and cannot
+  run it.
+- **Inputs.** Up to three inputs, each one channel or several merged by
+  maximum or sum after each is normalised; an RGB image offers its red,
+  green and blue. Each channel is normalised by its 1st and 99th
+  percentiles over the whole image, from up to 64 tiles of the coarsest
+  level, as fixed values, so a region is normalised as the whole image
+  will be. The values can be edited.
+- **The run.** The region's tiles are read and decoded as the viewer's are,
+  and the app's segmentation worker builds the inputs. The network's output
+  is kept, so the thresholds (flow, cell probability, minimum size,
+  iterations) recompute the masks without the network. Cellpose 4's mask
+  steps (dynamics, the flow check, hole filling and the minimum size) give
+  Python's masks from the same output, pixel for pixel.
+- **Fidelity.** On the reference crops the preview finds the cells Python
+  Cellpose 4.2.1.1 finds with the same inputs and settings, as closely as
+  Python's own bfloat16 and float32 runs agree (plan 45, Validation). Two
+  fixes make that so: the export's first neck convolution is scaled by 1/8
+  once loaded, as its LayerNorm otherwise overflows float16 on WebGPU, and
+  the image is padded before tiling as Cellpose pads it.
+- **Results.** The preview is its own outline layer, beside an imported
+  segmentation; only cells whose centre lies inside a drawn shape are kept.
+  `Use as Segmentation` loads it as the image's segmentation (GeoJSON in
+  image pixels), so `Measure Cells` measures it. `Download Mask` saves the
+  label mask at the level as `.npy`.
+- **Export.** The script reads the image at the same level and plane with
+  `tifffile` (TIFF formats, at its address through `fsspec` or from a local
+  copy) or `zarr` (OME-Zarr, the first series of a `bioformats2raw` store);
+  for other formats the read is left to fill in. The address it reads has no
+  fragment (a manifest's `#t=39`): the plane is written out instead. It
+  builds the same inputs with the fixed
+  normalisation and calls Cellpose 4 with `pretrained_model="cpsam"` (4.2's
+  default is its successor) and `normalize=False`.
+  `scripts/cellpose-fidelity/compare.py` compares a preview's mask with
+  Python's from its settings.
+- **Links and manifests.** The link keeps the inputs, level, normalisation,
+  diameter and thresholds (`segment=`, see
+  [Shareable URL](./ui-reference/shareable-url.md)), and a dataset manifest's
+  or collection's `defaults.segment` sets them, channels by name or ID
+  ([Dataset manifest](./dataset-manifest.md#defaults)). They fill the group
+  as the image opens; a link never downloads the weights or runs the model.
+
 ## ROI And Export
 
 On image-only sources, pick the Box selection (`R`) or Lasso selection (`L`)

@@ -753,6 +753,10 @@ Display settings applied each time the dataset loads.
   - Control: Image `Channel sets`
   - Value: Per set name: a list of channel names (case-insensitive) or IDs.
     See below
+- `segment`
+  - Control: Segmentation `Segment Region` (image sources)
+  - Value: `inputs`, `level`, `diameter`, `normalisation`,
+    `flowThreshold`, `cellprobThreshold`, `minSize`, `niter`. See below
 - `imageOpacity`
   - Control: `Dataset image opacity`
   - Value: 0–1
@@ -824,6 +828,43 @@ How defaults combine with other settings:
   all were removed). Channels the image lacks are listed in the log, and the
   set's row counts only those it has. A set does not turn channels on when
   the image opens; `channels` does.
+- `segment` fills [Segment Region](./image-only-and-geojson.md#segment-region)
+  when the image opens; nothing is downloaded or run until `Run`. Each field
+  is optional:
+
+  ```json
+  "segment": {
+    "inputs": [
+      { "channels": ["DAPI"] },
+      { "channels": ["CD20", "CD3"], "merge": "sum" }
+    ],
+    "level": 1,
+    "diameter": 30,
+    "normalisation": { "DAPI": [120, 3011.5] },
+    "flowThreshold": 0.6,
+    "cellprobThreshold": -1,
+    "minSize": 20,
+    "niter": 300
+  }
+  ```
+
+  - `inputs`: one to three, each a list of channels by name
+    (case-insensitive) or ID, merged by `max` (the default) or `sum`; an RGB
+    channel's red, green or blue as `"HE@red"`. Without it the group starts
+    from the channels that are on.
+  - `level`: the pyramid level read, 0 for full resolution.
+  - `diameter`: cell diameter in pixels of the level; without it the model
+    runs at the image's own scale.
+  - `normalisation`: `[low, high]` per channel, in the image's pixel values;
+    a picked channel without them is normalised by its 1st and 99th
+    percentiles over the whole image when `Run` starts.
+  - `flowThreshold` (0 or more, default 0.4), `cellprobThreshold` (−6 to 6,
+    default 0), `minSize` (pixels, default 15) and `niter` (1 or more;
+    without it Cellpose's default) are Cellpose's thresholds.
+
+  A link records the settings only when they differ from these. Channels or
+  a level the image lacks are named in the group.
+
 - Opacities, `transcripts` and `geneRange` are app-wide controls: they keep
   their value when another dataset without these defaults is loaded next, so
   sections compare on one scale. A link for a dataset whose manifest sets a

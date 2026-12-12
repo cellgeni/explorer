@@ -14,6 +14,7 @@ import { formatReadSize } from '../plots/plotsPanelModel'
 import { formatMicrometersPerPixel } from '../query/cellQueryModel'
 import { formatCellImageReadSize } from '../query/cellQueryImage'
 import type { SegmentationCellsModel } from '../segmentation/useImageCellsModel'
+import { SegmentRegionBlock } from './SegmentRegionBlock'
 import type {
   SegmentationSectionModel,
   SegmentationViewStatus,
@@ -55,6 +56,9 @@ export function SegmentationPanel({
         </>
       ) : (
         <SegmentationImportForm segmentation={segmentation} />
+      )}
+      {cells?.kind === 'cells' || segmentation.segmentRegion === null ? null : (
+        <SegmentRegionBlock model={segmentation.segmentRegion} />
       )}
     </div>
   )

@@ -1198,6 +1198,68 @@ describe('parseDatasetManifest', () => {
     }
   })
 
+  it('reads Segment Region’s settings, channels by name or ID', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'image',
+        files: { image: 'slide.ome.tif' },
+        defaults: {
+          segment: {
+            inputs: [
+              { channels: [' DAPI '] },
+              { channels: ['CD20', 'CD3'], merge: 'sum' },
+            ],
+            level: 1,
+            diameter: 30,
+            normalisation: { DAPI: [120, 3011.5] },
+            flowThreshold: 0.6,
+            cellprobThreshold: -1,
+            minSize: 20,
+            niter: 300,
+          },
+        },
+      }).defaults,
+    ).toEqual({
+      segment: {
+        inputs: [{ channels: ['DAPI'] }, { channels: ['CD20', 'CD3'], merge: 'sum' }],
+        level: 1,
+        diameter: 30,
+        normalisation: { DAPI: [120, 3011.5] },
+        flowThreshold: 0.6,
+        cellprobThreshold: -1,
+        minSize: 20,
+        niter: 300,
+      },
+    })
+
+    const segment = (value: unknown) =>
+      parseError({ version: 1, platform: 'xenium', defaults: { segment: value } })
+
+    expect(segment(['DAPI'])).toContain('"defaults.segment" must be an object')
+    expect(segment({ channels: ['DAPI'] })).toContain('defaults.segment.channels')
+    for (const inputs of [[], 'DAPI', [1, 2, 3, 4].map(() => ({ channels: ['DAPI'] }))]) {
+      expect(segment({ inputs })).toContain(
+        '"defaults.segment.inputs" must be a list of one to three inputs',
+      )
+    }
+    expect(segment({ inputs: [{ channels: [] }] })).toContain(
+      '"defaults.segment.inputs[0].channels" must be a list of channel names or IDs',
+    )
+    expect(segment({ inputs: [{ channels: ['A'], merge: 'mean' }] })).toContain(
+      '"defaults.segment.inputs[0].merge" must be "max" or "sum"',
+    )
+    expect(segment({ level: 0.5 })).toContain('"defaults.segment.level" must be')
+    expect(segment({ diameter: 0 })).toContain('"defaults.segment.diameter" must be')
+    expect(segment({ cellprobThreshold: 7 })).toContain(
+      '"defaults.segment.cellprobThreshold" must be a number from -6 to 6',
+    )
+    expect(segment({ niter: 0 })).toContain('"defaults.segment.niter" must be')
+    expect(segment({ normalisation: { DAPI: [1] } })).toContain(
+      '"defaults.segment.normalisation.DAPI" must be [low, high]',
+    )
+  })
+
   it('reads where the data comes from and checks the source fields', () => {
     expect(
       parse({
