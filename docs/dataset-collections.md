@@ -1349,8 +1349,8 @@ the entry.
   `detected_transcripts.csv` and a SpatialData store with a points element,
   read where the panels' share of the exact point limit allows. Its clicked
   cell and Measure line are not kept in the link, as the main view's are
-  not; screenshots draw its selection, as they draw the main view's, but
-  not its clicked cell or Measure line.
+  not; screenshots draw its selection and its finished Measure line, as they
+  draw the main view's, but not its clicked cell.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.
