@@ -141,7 +141,7 @@ CosMx pixels.
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
+`loadCosmxDataset` (`src/features/app-shell/datasetPlatformLoads.ts`):
 
 1. Sets the platform to `cosmx`. `Cell boundaries` starts on when the
    polygons file is at most 100 MiB, or its size is unknown.
@@ -189,18 +189,18 @@ as an empty folder, so that run opens without outlines.
 
 ## Source Files
 
-| File                                                                             | Role                                                       |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `src/data/csvRowStream.ts`                                                       | Streamed CSV rows, gunzip by magic bytes                   |
-| `src/datasets/cosmxFiles.ts`                                                     | File names and prefixes, limits                            |
-| `src/datasets/cosmxFormat.ts`                                                    | Row builders, pixel size from FOV positions, the join      |
-| `src/datasets/cosmxTableReader.ts`, `cosmxTableWorker.ts`                        | Fetch and stream, worker client                            |
-| `src/workers/cosmxTable.worker.ts`, `cosmxTableCore.ts`, `cosmxTableMessages.ts` | Table and polygons worker                                  |
-| `src/datasets/cosmxDataset.ts`                                                   | `CosmxDataset`: AnnData table, outlines, overview, summary |
-| `src/datasets/datasetFactory.ts`                                                 | File, folder, and manifest detection, construction         |
-| `src/features/app-shell/useDatasetLifecycle.ts`                                  | Load sequence, boundary size rule, notices                 |
-| `src/features/app-shell/platformAdapter.ts`                                      | `COSMX_PLATFORM_ADAPTER`                                   |
-| `src/data/datasetDiagnostics.ts`                                                 | `runCosmxDiagnostics`                                      |
+| File                                                                             | Role                                                           |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `src/data/csvRowStream.ts`                                                       | Streamed CSV rows, gunzip by magic bytes                       |
+| `src/datasets/cosmxFiles.ts`                                                     | File names and prefixes, limits                                |
+| `src/datasets/cosmxFormat.ts`                                                    | Row builders, pixel size from FOV positions, the join          |
+| `src/datasets/cosmxTableReader.ts`, `cosmxTableWorker.ts`                        | Fetch and stream, worker client                                |
+| `src/workers/cosmxTable.worker.ts`, `cosmxTableCore.ts`, `cosmxTableMessages.ts` | Table and polygons worker                                      |
+| `src/datasets/cosmxDataset.ts`                                                   | `CosmxDataset`: AnnData table, outlines, overview, summary     |
+| `src/datasets/datasetFactory.ts`                                                 | File, folder, and manifest detection, construction             |
+| `src/features/app-shell/datasetPlatformLoads.ts`                                 | `loadCosmxDataset`: load sequence, boundary size rule, notices |
+| `src/features/app-shell/platformAdapter.ts`                                      | `COSMX_PLATFORM_ADAPTER`                                       |
+| `src/data/datasetDiagnostics.ts`                                                 | `runCosmxDiagnostics`                                          |
 
 ## Known Limitations
 

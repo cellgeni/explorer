@@ -596,7 +596,7 @@ placed at the dataset units`). The canvas keys its tile caches by the
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
+`loadSpatialDataDataset` (`src/features/app-shell/datasetPlatformLoads.ts`):
 
 1. Sets the platform to `spatialdata`; cell boundaries default to on and
    nucleus boundaries to off, unless the link says otherwise

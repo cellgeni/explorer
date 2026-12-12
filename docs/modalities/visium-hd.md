@@ -328,7 +328,7 @@ cells, which bins are not.
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
+`loadVisiumHdDataset` (`src/features/app-shell/datasetPlatformLoads.ts`):
 
 1. Sets the platform to `visium-hd`; cell and nucleus boundaries default to off.
 2. Starts the gene panel (`features.tsv.gz`) without blocking.

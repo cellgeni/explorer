@@ -124,7 +124,7 @@ micrometre.
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
+`loadMerscopeDataset` (`src/features/app-shell/datasetPlatformLoads.ts`):
 
 1. Sets the platform to `merscope`, and notes whether the run has
    `detected_transcripts.csv`. `Cell boundaries` starts on when the boundary
@@ -291,8 +291,8 @@ present, marked as not shown yet.
 - `src/datasets/spatialDataShapes.ts`, `spatialDataShapesWorker.ts`: GeoParquet
   outlines, ID column, plane filter, whole reads
 - `src/datasets/datasetFactory.ts`: Folder and manifest detection, construction
-- `src/features/app-shell/useDatasetLifecycle.ts`: Load sequence, boundary size
-  rule, notices
+- `src/features/app-shell/datasetPlatformLoads.ts`: `loadMerscopeDataset`, load
+  sequence, boundary size rule, notices
 - `src/features/app-shell/platformAdapter.ts`: `MERSCOPE_PLATFORM_ADAPTER`,
   `MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER`
 - `src/data/datasetDiagnostics.ts`: `runMerscopeDiagnostics`

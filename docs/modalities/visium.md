@@ -316,7 +316,8 @@ drawn under the spots by `MorphologyCanvas`, image pixel `p` at
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`):
+`loadVisiumDataset` (`src/features/app-shell/datasetPlatformLoads.ts`), or
+`loadH5adDataset` for a Visium `.h5ad`:
 
 1. Opens the dataset for the library and off-tissue choice of a shared link
    or a view change (the `visiumView` option of `cachedSpatialDataset`), and
@@ -364,7 +365,7 @@ whole. A Visium `.h5ad` gets the H5AD diagnostics.
 - `src/datasets/h5adDataset.ts`: `uns/spatial` placement, spots, tissue images,
   in-memory AnnData source
 - `src/datasets/datasetFactory.ts`: Folder and manifest detection, construction
-- `src/features/app-shell/useDatasetLifecycle.ts`,
+- `src/features/app-shell/datasetPlatformLoads.ts`,
   `useVisiumControlsWorkflow.ts`: Load sequence; image, library, and off-tissue
   changes
 - `src/features/app-shell/platformAdapter.ts`: `VISIUM_PLATFORM_ADAPTER`
