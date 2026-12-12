@@ -964,7 +964,8 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   the main view's tool buttons choose that view's: Pan, Box selection, Lasso
   selection, Measure or the Magic Lens. With Pan, a click on a cell shows
   its card inside the panel: its ID, position and class, its observations
-  for an AnnData table, and its genes. A box or lasso shows a Selection card
+  for an AnnData table, its genes, and its outline's shape (perimeter, axes,
+  eccentricity, circularity) where the section has cell outlines. A box or lasso shows a Selection card
   there: how many cells it holds and its area, then the main Selection
   card's tabs: its genes, Enriched over cells outside it or Most abundant (a
   gene's name colours every view by it); its cells' count, mean transcripts

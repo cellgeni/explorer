@@ -1230,6 +1230,51 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     expect(screen.queryByRole('region', { name: 'Cell in s2' })).toBeNull()
   })
 
+  it('gives a clicked cell’s card its outline’s shape, as the main view’s', async () => {
+    const outline = {
+      id: 'b',
+      geometry: {
+        kind: 'polygon' as const,
+        rings: [
+          [
+            { x: micrometers(8), y: micrometers(8) },
+            { x: micrometers(12), y: micrometers(8) },
+            { x: micrometers(12), y: micrometers(12) },
+            { x: micrometers(8), y: micrometers(12) },
+          ],
+        ],
+      },
+    }
+    const boundaryLoaders: PanelBoundaryLoaders = {
+      hasCellBoundaries: vi.fn(() => Promise.resolve(true)),
+      loadBoundaryElements: vi.fn(() => Promise.resolve({ elements: [outline] })),
+      retainDataset: vi.fn(() => () => undefined),
+    }
+    await renderPanel({ toolLoaders: toolLoaders('xenium'), boundaryLoaders })
+
+    act(() => {
+      rendered.decks.at(-1)?.onClick?.({
+        index: 1,
+        layer: { id: 'linked-section-cells' },
+        x: 200,
+        y: 150,
+      })
+    })
+
+    const card = await screen.findByRole('region', { name: 'Cell in s2' })
+    // The 4 µm square's perimeter, which only its outline gives.
+    const perimeter = () =>
+      within(card).getByText('Perimeter').nextElementSibling?.textContent ?? ''
+    await waitFor(() => {
+      expect(perimeter()).toMatch(/^16(\.0+)? µm$/)
+    })
+    expect(boundaryLoaders.loadBoundaryElements).toHaveBeenCalledWith(
+      SECTION.url,
+      expect.objectContaining({ minX: expect.any(Number) }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
+  })
+
   it('summarises the cells under its Magic Lens, for a Xenium section', async () => {
     const loaders = toolLoaders('xenium')
     await renderPanel({ toolLoaders: loaders })
