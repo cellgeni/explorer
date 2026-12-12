@@ -33,6 +33,8 @@ import {
 import type { GeneExpressionDetailMode } from '../../data/geneExpressionLod'
 import {
   morphologyImageFromPyramidLoader,
+  sameMorphologyChannels,
+  withUnitsPending,
   type MorphologyImage,
   type MorphologyImageChannel,
 } from '../../data/morphologyImage'
@@ -1221,6 +1223,11 @@ export function useDatasetLifecycle({
           )
         }
       }
+      // A SpatialData store that estimates its units from its shapes shows
+      // its image at one micrometre per unit first. The placed image then
+      // takes its place and keeps its channel settings (plan 10).
+      let provisionalImage: MorphologyImage | null = null
+      let placedImageLoaded = false
       const loadMorphologyInBackground = (
         load: () => Promise<MorphologyImage | null>,
         options: {
@@ -1231,11 +1238,22 @@ export function useDatasetLifecycle({
           readonly skipNativeRgbAutoContrast?: boolean
           readonly channelDefaults?: MorphologyChannelDefaults
           readonly channelColors?: MorphologyChannelColors
+          // The image shown until the placed one loads, which reports any
+          // error instead.
+          readonly provisional?: boolean
         } = {},
       ) => {
+        const provisional = options.provisional === true
+
         void load()
           .then((image) => {
             if (!isCurrentDatasetLoad()) {
+              return
+            }
+
+            if (!provisional) {
+              placedImageLoaded = true
+            } else if (image === null || placedImageLoaded) {
               return
             }
 
@@ -1243,6 +1261,27 @@ export function useDatasetLifecycle({
             // ready while another dataset is still on screen; it is shown
             // once this load replaces that one.
             whenCommitted(() => {
+              if (provisional) {
+                // The placed image loaded while this one waited to be shown.
+                if (placedImageLoaded) {
+                  return
+                }
+
+                provisionalImage = image
+              } else if (provisionalImage !== null) {
+                const shown = provisionalImage
+                provisionalImage = null
+
+                if (image !== null && sameMorphologyChannels(shown, image)) {
+                  setMorphologyImage(image)
+                  setMorphologyState(morphologyLoadReady(image.url))
+                  appendDebugEvent('Morphology image placed at the dataset units')
+                  return
+                }
+
+                setMorphologyImage(null)
+              }
+
               if (image === null) {
                 setMorphologyState(IDLE_MORPHOLOGY_LOAD_STATE)
                 return
@@ -1280,7 +1319,11 @@ export function useDatasetLifecycle({
                 }),
               )
               setMorphologyState(morphologyLoadReady(image.url))
-              appendDebugEvent('Morphology image ready')
+              appendDebugEvent(
+                provisional
+                  ? 'Morphology image ready at 1 µm per unit until the units are known'
+                  : 'Morphology image ready',
+              )
 
               // Stretching R, G, and B independently shifts colour in brightfield
               // (H&E) images, so native RGB keeps its full 0-255 window.
@@ -1298,15 +1341,22 @@ export function useDatasetLifecycle({
             })
           })
           .catch((error) => {
-            if (isAbortError(error)) {
+            if (provisional || isAbortError(error)) {
               return
             }
+
+            placedImageLoaded = true
 
             if (!isCurrentDatasetLoad()) {
               return
             }
 
             whenCommitted(() => {
+              if (provisionalImage !== null) {
+                provisionalImage = null
+                setMorphologyImage(null)
+              }
+
               setMorphologyState(
                 morphologyLoadFailed(
                   requestedUrl,
@@ -1804,18 +1854,26 @@ export function useDatasetLifecycle({
         }
 
         // A dataset's pyramid image, loaded in the background.
-        const loadPyramidImageInBackground = (dataset: {
-          image(options?: LoadReadOptions): Promise<ImageSource | null>
-        }) => {
+        // `provisional` reads a SpatialData store's image at one micrometre
+        // per unit instead, shown until the placed one loads.
+        const loadPyramidImageInBackground = (
+          dataset: {
+            image(options?: LoadReadOptions): Promise<ImageSource | null>
+            provisionalImage?(options?: LoadReadOptions): Promise<ImageSource | null>
+          },
+          { provisional = false }: { readonly provisional?: boolean } = {},
+        ) => {
           loadMorphologyInBackground(
             async () => {
-              const imageSource = await dataset.image({ signal })
+              const imageSource = provisional
+                ? ((await dataset.provisionalImage?.({ signal })) ?? null)
+                : await dataset.image({ signal })
 
               if (imageSource?.kind !== 'pyramid') {
                 return null
               }
 
-              return morphologyImageFromPyramidLoader(
+              const image = await morphologyImageFromPyramidLoader(
                 imageSource.loader.url,
                 imageSource.loader,
                 {
@@ -1827,11 +1885,14 @@ export function useDatasetLifecycle({
                   ...restoredPlane,
                 },
               )
+
+              return provisional ? withUnitsPending(image) : image
             },
             {
               ...channelOptions,
               enableFirstChannelsByDefault: true,
               skipNativeRgbAutoContrast: true,
+              ...(provisional ? { provisional } : {}),
             },
           )
         }
@@ -2226,7 +2287,10 @@ export function useDatasetLifecycle({
 
           // The image needs only the store's metadata and units, not the
           // shapes that place the table's rows, so it opens alongside them.
+          // Units estimated from those shapes come with the rows, so until
+          // then the image is shown at one micrometre per unit.
           if (loadImage) {
+            loadPyramidImageInBackground(dataset, { provisional: true })
             loadPyramidImageInBackground(dataset)
           }
 

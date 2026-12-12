@@ -938,6 +938,42 @@ export class SpatialDataDataset
     }
   }
 
+  // The image at one micrometre per coordinate-system unit, while the units
+  // are still to be estimated from the shapes that place the table's rows:
+  // shown before them, then replaced by image() (plan 10). Null when the
+  // units are known without the shapes, or already estimated, since image()
+  // then answers as soon.
+  async provisionalImage(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<ImageSource | null> {
+    const { store, view, table } = await this.state()
+    const image = view.image
+
+    if (
+      image === undefined ||
+      table === null ||
+      this.resolvedUnits !== null ||
+      (await this.presetUnits()) !== null
+    ) {
+      return null
+    }
+
+    const transform = planarTransformFromAffine(image.affine)
+    const open = (url: string, signal?: AbortSignal) =>
+      this.openImage({
+        url,
+        location: zarr.root(store).resolve(image.element.path),
+        transform,
+        ...(signal === undefined ? {} : { signal }),
+      })
+
+    return {
+      kind: 'pyramid',
+      loader: await open(this.elementUrl(image.element.path), options.signal),
+      openChannelLoader: open,
+    }
+  }
+
   // Transcripts come from the view's points element, read on the first call:
   // whole, or by the row groups each view touches when it has more points
   // than the row limit. A store without one has none.

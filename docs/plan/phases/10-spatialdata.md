@@ -87,12 +87,6 @@ matter on real stores.
       coarsest bins). Images of another coordinate system cannot be shown,
       not even as layers; those of the system shown can (Closed Open
       Items, 2026-12-11).
-- [ ] With estimated units the image waits for the region shapes. It could
-      open at 1 µm per unit and be rescaled. The image opens alongside the
-      table when the units are known without the shapes: an override,
-      declared axis units, or a Xenium table's `pixel_size`.
-- [ ] The cells wait for the region shapes even when `obsm/spatial` could
-      place them.
 - [x] Images whose affine rotates or shears were skipped. Since 2026-11-30
       any invertible affine is carried to the tiles (`ImageFramePlacement`),
       tiles are chosen through its inverse and drawn turned
@@ -162,6 +156,27 @@ matter on real stores.
       user's choice, and each costs its own tile reads. Tables and
       coordinate systems stay one at a time, since a table's rows are
       placed in one coordinate system and the cells come from one table.
+- [x] With estimated units the image waited for the region shapes
+      (2026-12-11). It is now shown at 1 µm per unit while the units are
+      estimated (`provisionalImage`), with lengths labelled as units, then
+      replaced by the placed image, which keeps its channel settings. The
+      canvas's tile caches are keyed by the loader's frame, so the placed
+      image does not reuse the provisional tiles' bounds. On the AU14 ovary
+      Xenium store the H&E shows at 1.5 s and is placed under the cells at
+      3.2 s; on the CytAssist breast Visium store at 0.5 s and 2.2 s. See
+      [Units And Extent](../../modalities/spatialdata.md#units-and-extent).
+      **DECISION** (2026-12-11, Claude): the provisional image is shown at
+      the coordinate system's own units and swapped, rather than held until
+      the estimate. The view fits it while the cells load, so it fills the
+      screen whatever the scale, and the swap refits it with the cells.
+- [x] The cells wait for the region shapes even when `obsm/spatial` could
+      place them (2026-12-11): closed without a change. **DECISION**
+      (2026-12-11, Claude): rows that annotate shapes are placed only by
+      those shapes, under the rule that only what the specification names is
+      read. The specification does not say which frame `obsm` is in, and the
+      LYNX liver sections keep it registered to section 04, not to their own
+      shapes, so placing rows from it first would draw cells in the wrong
+      place until the shapes arrived.
 - [x] `points` (transcripts) were not read (2026-12-03): a points element
       of up to 5,000,000 rows is read whole as transcripts
       ([Delivered](#delivered)); larger ones are the open item under Known
