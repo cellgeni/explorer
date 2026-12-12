@@ -577,7 +577,8 @@ describe('transcriptLayerModel', () => {
       maxX: micrometers(15),
       maxY: micrometers(15),
     }
-    // One 30 µm tile around both cells; the view is a quarter of it.
+    // One 30 µm tile around both cells; the view is a quarter of it, with the
+    // cell holding 10 of the cells' 15 transcripts.
     function gridCounts(count: number): TranscriptGridLevelMetadata {
       return {
         level: 0,
@@ -595,6 +596,7 @@ describe('transcriptLayerModel', () => {
     }
 
     it('counts the transcripts.zarr.zip grid tiles in view once they are read', () => {
+      // Two thirds of the tile's transcripts, by its cells' counts.
       expect(
         estimateVisibleTranscripts(
           ready({ nativeZarrGridCounts: gridCounts(400) }),
@@ -602,7 +604,49 @@ describe('transcriptLayerModel', () => {
           bbox,
           DEFAULT_FILTERS,
         ),
+      ).toBe(267)
+      // A quarter, by area, for a tile without cells.
+      expect(
+        estimateVisibleTranscripts(
+          ready({ nativeZarrGridCounts: gridCounts(400) }),
+          [],
+          bbox,
+          DEFAULT_FILTERS,
+        ),
       ).toBe(100)
+    })
+
+    it("weights an edge tile by its cells' transcript counts, placed with y negated", () => {
+      const lower = {
+        minX: micrometers(0),
+        minY: micrometers(15),
+        maxX: micrometers(30),
+        maxY: micrometers(30),
+      }
+
+      // The cell at y 20 holds 5 of the 15.
+      expect(
+        estimateVisibleTranscripts(
+          ready({ nativeZarrGridCounts: gridCounts(300) }),
+          cells,
+          lower,
+          DEFAULT_FILTERS,
+        ),
+      ).toBe(100)
+      // Cells without transcript counts leave the share by area.
+      expect(
+        estimateVisibleTranscripts(
+          ready({ nativeZarrGridCounts: gridCounts(300) }),
+          cells.map(({ id, position, radiusPixels, fillColor }) => ({
+            id,
+            position,
+            radiusPixels,
+            fillColor,
+          })),
+          lower,
+          DEFAULT_FILTERS,
+        ),
+      ).toBe(150)
     })
 
     it('sums the cells in view without grid counts or before the check ends', () => {
@@ -644,10 +688,10 @@ describe('transcriptLayerModel', () => {
         visibleTranscriptEstimate: 10,
       })
       expect(
-        autoPlan(ready({ nativeZarrGridCounts: gridCounts(800_000) })),
+        autoPlan(ready({ nativeZarrGridCounts: gridCounts(300_000) })),
       ).toMatchObject({ kind: 'native-zarr', visibleTranscriptEstimate: 200_000 })
       expect(
-        autoPlan(ready({ nativeZarrGridCounts: gridCounts(360_000) })),
+        autoPlan(ready({ nativeZarrGridCounts: gridCounts(135_000) })),
       ).toMatchObject({ kind: 'exact', visibleTranscriptEstimate: 90_000 })
     })
   })
