@@ -62,6 +62,9 @@ import {
   regionFrame,
   regionGeneLegend,
   regionLimitText,
+  regionNucleusOverlapCount,
+  regionNucleusPaths,
+  regionNucleusRings,
   regionOutlinePaths,
   regionOutlineRings,
   regionOutlines,
@@ -127,6 +130,9 @@ export interface RegionTranscriptsViewerProps {
   readonly onViewChange?: (view: RegionView) => void
   // A click on a cell's transcript or outline opens its Cell card, as in 2D.
   readonly onOpenCell?: (cellId: string) => void
+  // Whether the dataset has nuclei to draw (Nuclei is offered); the loaders'
+  // loadNucleusOutlines reads them.
+  readonly hasNuclei?: boolean
   readonly onClose: () => void
 }
 
@@ -186,6 +192,7 @@ export function RegionTranscriptsViewer({
   initialView = OPENING_REGION_VIEW,
   onViewChange,
   onOpenCell,
+  hasNuclei = false,
   onClose,
 }: RegionTranscriptsViewerProps) {
   const opening = initialView.settings
@@ -239,10 +246,13 @@ export function RegionTranscriptsViewer({
   )
   const [scanAsks, setScanAsks] = useState(0)
   const scanAsksStartedRef = useRef(0)
+  const offersNuclei = hasNuclei && loaders.loadNucleusOutlines != null
+  const [showNuclei, setShowNuclei] = useState(opening.showNuclei)
   const read = useRegionTranscripts(
     loaders,
     readRequest,
     !scanComplete && (!needsGenes || topGenes !== null),
+    offersNuclei && showNuclei,
   )
   const readLoading = read.transcripts.status === 'loading'
   const startScan = scan.start
@@ -293,6 +303,7 @@ export function RegionTranscriptsViewer({
         depthScaleLog2,
         topGeneCount,
         showBoundaries,
+        showNuclei,
         showUnassigned,
         perspective,
       },
@@ -302,6 +313,7 @@ export function RegionTranscriptsViewer({
       depthScaleLog2,
       perspective,
       showBoundaries,
+      showNuclei,
       showUnassigned,
       topGeneCount,
       viewState,
@@ -383,6 +395,14 @@ export function RegionTranscriptsViewer({
     [points, rings],
   )
   const outlines = useMemo(() => regionOutlines(rings, cells), [cells, rings])
+  const nucleusElements = read.nuclei.status === 'ready' ? read.nuclei.elements : null
+  const nuclei = useMemo(
+    () =>
+      nucleusElements === null
+        ? []
+        : regionOutlines(regionNucleusRings(nucleusElements, cells), cells),
+    [cells, nucleusElements],
+  )
   const frame = useMemo(() => regionFrame(selection, points), [points, selection])
   const cellPalette = useMemo(
     () => regionCellPaletteIndices(cells, regionCellBoxes(cells, points, outlines)),
@@ -411,9 +431,18 @@ export function RegionTranscriptsViewer({
     () => (showBoundaries ? regionOutlinePaths(outlines, frame, style) : null),
     [frame, outlines, showBoundaries, style],
   )
+  const nucleusPaths = useMemo(
+    () => (offersNuclei && showNuclei ? regionNucleusPaths(nuclei, frame, style) : null),
+    [frame, nuclei, offersNuclei, showNuclei, style],
+  )
   const layerInput = useMemo(
-    (): RegionLayerInput => ({ transcripts, outlines: outlinePaths, pointSize }),
-    [outlinePaths, pointSize, transcripts],
+    (): RegionLayerInput => ({
+      transcripts,
+      outlines: outlinePaths,
+      nuclei: nucleusPaths,
+      pointSize,
+    }),
+    [nucleusPaths, outlinePaths, pointSize, transcripts],
   )
   const shownDepthScaleLog2 = depthScaleLog2 ?? openingRegionDepthScaleLog2(frame)
   const depthScale = 2 ** shownDepthScaleLog2
@@ -471,7 +500,9 @@ export function RegionTranscriptsViewer({
           ? null
           : pick.kind === 'transcript'
             ? (points[pick.index]?.cellId ?? null)
-            : (outlines[pick.outline]?.cellId ?? null)
+            : pick.kind === 'nucleus'
+              ? (nuclei[pick.nucleus]?.cellId ?? null)
+              : (outlines[pick.outline]?.cellId ?? null)
 
       if (pick === null) {
         focusCell(null)
@@ -480,7 +511,7 @@ export function RegionTranscriptsViewer({
         onOpenCell?.(cellId)
       }
     },
-    [focusCell, layerInput, onOpenCell, outlines, points],
+    [focusCell, layerInput, nuclei, onOpenCell, outlines, points],
   )
   const handleViewStateChange = useCallback(
     ({ viewState: next }: { readonly viewState: unknown }) => {
@@ -527,6 +558,7 @@ export function RegionTranscriptsViewer({
     topGenes,
     scan: scanState,
     outlineCount: outlines.length,
+    nucleusCount: nuclei.length,
   })
 
   // Screenshots draw the view as it is when one is taken. The runner never
@@ -560,7 +592,9 @@ export function RegionTranscriptsViewer({
           ...(perspective ? [] : ['orthographic']),
         ].join(', '),
         loading:
-          read.transcripts.status === 'loading' || read.outlines.status === 'loading',
+          read.transcripts.status === 'loading' ||
+          read.outlines.status === 'loading' ||
+          read.nuclei.status === 'loading',
         covers: 'main',
         viewChangedAt: viewChangedAtRef.current,
       }
@@ -674,6 +708,14 @@ export function RegionTranscriptsViewer({
             onChange={setShowBoundaries}
           />
         )}
+        {offersNuclei ? (
+          <Switch
+            title="Draw each cell's nucleus, as its outline is drawn, to see which transcripts lie over it"
+            label="Nuclei"
+            checked={showNuclei}
+            onChange={setShowNuclei}
+          />
+        ) : null}
         <Switch
           title="Show the transcripts that are not assigned to a cell"
           label="Unassigned"
@@ -820,6 +862,7 @@ export function RegionTranscriptsViewer({
           hover={hover}
           points={points}
           outlines={outlines}
+          nuclei={nuclei}
           cells={cells}
           geneColor={shownGeneColor}
           hoverTooltips={hoverTooltips}
@@ -863,11 +906,13 @@ function Swatch({ color }: { readonly color: Color }) {
 }
 
 // A transcript shows the 2D view's tooltip; an outline names its cell and
-// counts its transcripts in view (Settings › Hover tooltips applies to it).
+// counts its transcripts in view, and a nucleus also those its source marks
+// as over it (Settings › Hover tooltips applies to both).
 function RegionHoverTooltip({
   hover,
   points,
   outlines,
+  nuclei,
   cells,
   geneColor,
   hoverTooltips,
@@ -876,6 +921,7 @@ function RegionHoverTooltip({
   readonly hover: RegionHover
   readonly points: readonly TranscriptPoint[]
   readonly outlines: ReturnType<typeof regionOutlines>
+  readonly nuclei: ReturnType<typeof regionOutlines>
   readonly cells: ReturnType<typeof regionCells>
   readonly geneColor: (featureName: string) => Color
   readonly hoverTooltips: boolean
@@ -895,14 +941,23 @@ function RegionHoverTooltip({
     )
   }
 
-  const outline = outlines[hover.pick.outline]
+  const nucleus = hover.pick.kind === 'nucleus'
+  const outline = nucleus ? nuclei[hover.pick.nucleus] : outlines[hover.pick.outline]
   if (outline === undefined || !hoverTooltips) return null
   const count = cells.transcriptCounts[outline.cell] ?? 0
+  const overNucleus = nucleus
+    ? regionNucleusOverlapCount(points, cells, outline.cell)
+    : null
 
   return (
     <PointerTooltip x={screen.x} y={screen.y} className="linked-section-tooltip">
-      <p>Cell {outline.cellId}</p>
+      <p>
+        {nucleus ? 'Nucleus of cell' : 'Cell'} {outline.cellId}
+      </p>
       <p>{plural(count, 'transcript', 'transcripts')} in view</p>
+      {overNucleus === null ? null : (
+        <p>{overNucleus.toLocaleString()} over the nucleus</p>
+      )}
     </PointerTooltip>
   )
 }
@@ -923,6 +978,7 @@ function regionStatusLines({
   topGenes,
   scan,
   outlineCount,
+  nucleusCount,
 }: {
   readonly read: ReturnType<typeof useRegionTranscripts>
   readonly points: readonly TranscriptPoint[]
@@ -933,6 +989,7 @@ function regionStatusLines({
   readonly topGenes: RegionTopGenes | null
   readonly scan: TranscriptScanState | null
   readonly outlineCount: number
+  readonly nucleusCount: number
 }): readonly StatusLine[] {
   const lines: StatusLine[] = []
   const { transcripts } = read
@@ -981,16 +1038,49 @@ function regionStatusLines({
     lines.push({ text: scanText, error: scan?.error !== null })
   }
 
-  const outlineLine = outlineStatus(read.outlines, outlineCount, transcripts.status)
+  const outlineLine = outlineStatus(
+    read.outlines,
+    outlineCount,
+    transcripts.status,
+    read.nuclei.status === 'over-limit',
+  )
   if (outlineLine !== null) lines.push(outlineLine)
 
+  const nucleusLine = nucleusStatus(read.nuclei, nucleusCount, outlineCount)
+  if (nucleusLine !== null) lines.push(nucleusLine)
+
   return lines
+}
+
+// The cell outlines' line says when both are over the limit.
+function nucleusStatus(
+  nuclei: RegionOutlinesState,
+  nucleusCount: number,
+  outlineCount: number,
+): StatusLine | null {
+  switch (nuclei.status) {
+    case 'none':
+    case 'over-limit':
+      return null
+    case 'loading':
+      return { text: 'Reading nucleus outlines…', error: false }
+    case 'error':
+      return {
+        text: `Nucleus outlines could not be read: ${nuclei.message}`,
+        error: true,
+      }
+    case 'ready':
+      return nucleusCount === 0 && outlineCount > 0
+        ? { text: "No nuclei for the selection's cells.", error: false }
+        : null
+  }
 }
 
 function outlineStatus(
   outlines: RegionOutlinesState,
   outlineCount: number,
   transcripts: RegionTranscriptsState['status'],
+  nucleiOverLimit: boolean,
 ): StatusLine | null {
   switch (outlines.status) {
     case 'none':
@@ -1001,7 +1091,7 @@ function outlineStatus(
       return { text: `Cell outlines could not be read: ${outlines.message}`, error: true }
     case 'over-limit':
       return {
-        text: `Cell outlines are not drawn: the selection holds ${
+        text: `${nucleiOverLimit ? 'Cell and nucleus outlines' : 'Cell outlines'} are not drawn: the selection holds ${
           outlines.count === null ? 'more' : outlines.count.toLocaleString()
         } cells, over the Boundary limit of ${outlines.limit.toLocaleString()}. Draw a smaller region, or raise the limit in Settings.`,
         error: false,

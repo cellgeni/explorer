@@ -19,6 +19,7 @@ import {
 //   depth:4     Depth, × the true spacing (opens fitted to the selection)
 //   top:20      Top genes, where transcripts are read by gene (Atera)
 //   outlines:0  Boundaries off
+//   nuclei      Nuclei on
 //   unassigned:0  Unassigned off
 //   flat        Perspective off
 //
@@ -31,6 +32,7 @@ export interface RegionViewSettings {
   // Null until Top genes is shown.
   readonly topGeneCount: number | null
   readonly showBoundaries: boolean
+  readonly showNuclei: boolean
   readonly showUnassigned: boolean
   readonly perspective: boolean
 }
@@ -46,6 +48,7 @@ export const OPENING_REGION_VIEW_SETTINGS: RegionViewSettings = {
   depthScaleLog2: null,
   topGeneCount: null,
   showBoundaries: true,
+  showNuclei: false,
   showUnassigned: true,
   perspective: true,
 }
@@ -71,6 +74,7 @@ export function regionViewLink(view: RegionView): RegionViewLink {
       ? []
       : [`top:${settings.topGeneCount.toString()}`]),
     ...(settings.showBoundaries ? [] : ['outlines:0']),
+    ...(settings.showNuclei ? ['nuclei'] : []),
     ...(settings.showUnassigned ? [] : ['unassigned:0']),
     ...(settings.perspective ? [] : ['flat']),
   ]
@@ -93,6 +97,8 @@ export function regionViewFromLink(link: RegionViewLink): RegionView {
       settings = { ...settings, colorBy: 'gene' }
     } else if (name === 'flat' && value === undefined) {
       settings = { ...settings, perspective: false }
+    } else if (name === 'nuclei' && value === undefined) {
+      settings = { ...settings, showNuclei: true }
     } else if (name === 'outlines' && value === '0') {
       settings = { ...settings, showBoundaries: false }
     } else if (name === 'unassigned' && value === '0') {

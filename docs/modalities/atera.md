@@ -358,7 +358,8 @@ the gene filter, as for the transcript layer.
 [controls](../ui-reference/canvas.md#3d-selection-view)) reads the selected genes
 the same way (`loadPlatformRegionTranscripts`), with each transcript's cell
 from `cell_id` and z from `location`, within `Exact budget`, and draws the
-cells' outlines from `cells.zarr.zip` as columns. On the breast run a 100 µm
+cells' outlines from `cells.zarr.zip` as columns, and with `Nuclei` on the
+nuclei from its nucleus polygon set, each kept by its cell. On the breast run a 100 µm
 box at `view=7793.796,-4034.991,0,3.5` with EPCAM, KRT19, VIM, PTPRC and ACTB
 held 721 transcripts in 88 cells (192 unassigned), z 11.5–23.5 µm, ready 18 s
 after the link opened with the dataset's own load.

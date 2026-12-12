@@ -2,8 +2,8 @@ import { OrbitView, type Layer, type LayerData, type PickingInfo } from '@deck.g
 import { PathLayer, ScatterplotLayer } from '@deck.gl/layers'
 import type { RegionOutlinePath, RegionPoints } from './regionTranscriptsModel'
 
-// The layers of a selection's 3D view (plan 36): its cells' outlines and its
-// transcripts, each split into what is in front (the focused cell, or every
+// The layers of a selection's 3D view (plan 36): its cells' outlines, their
+// nuclei and its transcripts, each split into what is in front (the focused cell, or every
 // one with none focused) and what is faint. The faint ones write no depth,
 // so they never hide the front ones, and are drawn first.
 
@@ -21,21 +21,28 @@ export const REGION_TRANSCRIPTS_LAYER_ID = 'region-transcripts'
 export const REGION_FAINT_TRANSCRIPTS_LAYER_ID = 'region-transcripts-faint'
 export const REGION_OUTLINES_LAYER_ID = 'region-outlines'
 export const REGION_FAINT_OUTLINES_LAYER_ID = 'region-outlines-faint'
+export const REGION_NUCLEI_LAYER_ID = 'region-nuclei'
+export const REGION_FAINT_NUCLEI_LAYER_ID = 'region-nuclei-faint'
 
 const FAINT_PARAMETERS = { depthWriteEnabled: false } as const
 const OUTLINE_WIDTH_PIXELS = 1.5
 const FAINT_OUTLINE_WIDTH_PIXELS = 1
+// Narrower than a cell's outline, so a nucleus inside it is told apart.
+const NUCLEUS_WIDTH_PIXELS = 1
 const TRANSCRIPT_RADIUS_MIN_PIXELS = 1
 const TRANSCRIPT_RADIUS_MAX_PIXELS = 8
 
 export interface RegionLayerInput {
   readonly transcripts: { readonly front: RegionPoints; readonly faint: RegionPoints }
-  readonly outlines: {
-    readonly front: readonly RegionOutlinePath[]
-    readonly faint: readonly RegionOutlinePath[]
-  } | null
+  readonly outlines: RegionOutlinePaths | null
+  readonly nuclei: RegionOutlinePaths | null
   // The Transcripts section's point size, in pixels.
   readonly pointSize: number
+}
+
+export interface RegionOutlinePaths {
+  readonly front: readonly RegionOutlinePath[]
+  readonly faint: readonly RegionOutlinePath[]
 }
 
 // Scales z about the middle of the transcripts' depth, so Depth uploads
@@ -98,6 +105,18 @@ export function regionLayers(input: RegionLayerInput, depthScale: number): Layer
     )
   }
 
+  if (input.nuclei !== null && input.nuclei.faint.length > 0) {
+    layers.push(
+      outlineLayer(
+        REGION_FAINT_NUCLEI_LAYER_ID,
+        input.nuclei.faint,
+        modelMatrix,
+        NUCLEUS_WIDTH_PIXELS,
+        true,
+      ),
+    )
+  }
+
   if (input.transcripts.faint.length > 0) {
     layers.push(
       pointLayer(
@@ -117,6 +136,18 @@ export function regionLayers(input: RegionLayerInput, depthScale: number): Layer
         input.outlines.front,
         modelMatrix,
         OUTLINE_WIDTH_PIXELS,
+        false,
+      ),
+    )
+  }
+
+  if (input.nuclei !== null && input.nuclei.front.length > 0) {
+    layers.push(
+      outlineLayer(
+        REGION_NUCLEI_LAYER_ID,
+        input.nuclei.front,
+        modelMatrix,
+        NUCLEUS_WIDTH_PIXELS,
         false,
       ),
     )
@@ -182,10 +213,11 @@ function pointLayer(
 }
 
 // What is under the pointer: a transcript (by its index in the transcripts
-// read) or an outline (by its index in the outlines drawn).
+// read), an outline or a nucleus (by its index in those drawn).
 export type RegionPick =
   | { readonly kind: 'transcript'; readonly index: number }
   | { readonly kind: 'outline'; readonly outline: number }
+  | { readonly kind: 'nucleus'; readonly nucleus: number }
 
 export function regionPick(
   info: PickingInfo,
@@ -207,6 +239,11 @@ export function regionPick(
     case REGION_FAINT_OUTLINES_LAYER_ID: {
       const path = info.object as RegionOutlinePath | undefined
       return path === undefined ? null : { kind: 'outline', outline: path.outline }
+    }
+    case REGION_NUCLEI_LAYER_ID:
+    case REGION_FAINT_NUCLEI_LAYER_ID: {
+      const path = info.object as RegionOutlinePath | undefined
+      return path === undefined ? null : { kind: 'nucleus', nucleus: path.outline }
     }
     default:
       return null

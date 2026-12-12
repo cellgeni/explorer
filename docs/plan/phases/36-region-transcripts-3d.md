@@ -219,9 +219,6 @@ view.
 
 ## Known Gaps
 
-- [ ] Nucleus outlines are not drawn, though the readers exist (Xenium
-      `nucleus_boundaries.parquet`, Atera's nuclei in `cells.zarr.zip`); they
-      would show which transcripts `overlaps_nucleus` marks.
 - [ ] Atera reads every gene only by `Read All Genes`, which reads the
       whole of each 2,000 µm tile the selection touches (gigabytes); the
       scans are kept in memory only, so a reload reads again.
@@ -239,3 +236,18 @@ view.
       view adds one word to the link rather than six keys.
 - [ ] Over the budget the read keeps the first transcripts in file order (by
       field of view on Xenium), not an even sample of the region.
+- [x] Nucleus outlines were not drawn, though the readers exist. Since
+      2026-12-11 `Nuclei` reads the nuclei of the selection's box as the 2D
+      view does (Xenium `nucleus_boundaries.parquet`, Atera's nucleus
+      polygon set in `cells.zarr.zip`, a SpatialData store's nucleus
+      shapes), keeps those whose source names a cell in view, and draws each
+      as a column like its cell's outline, 1 px wide in the 2D view's nucleus
+      blue; hovering one counts the cell's transcripts marked
+      `overlaps_nucleus`. `roi3d=nuclei` keeps it on. Xenium demo, the 100 µm
+      box above: 2.6 s, 18 requests for 14.2 MB. **DECISION** (2026-12-11,
+      Claude): off by default and read only when turned on, so the view
+      opens as fast as before; drawn as columns because the nuclei, like the
+      cells, are 2D outlines with no depth; in one colour whichever
+      `Colour by` is chosen, as in 2D, where colour tells a nucleus from its
+      cell; a nucleus whose source names no cell is not drawn, rather than
+      placed by where it lies.

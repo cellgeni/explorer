@@ -1,8 +1,10 @@
 import type { Layer, PickingInfo } from '@deck.gl/core'
 import { describe, expect, it } from 'vitest'
 import {
+  REGION_FAINT_NUCLEI_LAYER_ID,
   REGION_FAINT_OUTLINES_LAYER_ID,
   REGION_FAINT_TRANSCRIPTS_LAYER_ID,
+  REGION_NUCLEI_LAYER_ID,
   REGION_OUTLINES_LAYER_ID,
   REGION_TRANSCRIPTS_LAYER_ID,
   regionLayers,
@@ -27,6 +29,7 @@ function path(outline: number): RegionOutlinePath {
 const INPUT: RegionLayerInput = {
   transcripts: { front: points([4, 7]), faint: points([1]) },
   outlines: { front: [path(2)], faint: [path(0), path(0)] },
+  nuclei: null,
   pointSize: 2,
 }
 
@@ -67,12 +70,32 @@ describe('regionLayers', () => {
       {
         transcripts: { front: points([0]), faint: points([]) },
         outlines: null,
+        nuclei: null,
         pointSize: 1,
       },
       1,
     )
 
     expect(layers.map((layer) => layer.id)).toEqual([REGION_TRANSCRIPTS_LAYER_ID])
+  })
+
+  it('draws the nuclei over their outlines, narrower, faint ones first', () => {
+    const layers = regionLayers(
+      { ...INPUT, nuclei: { front: [path(1)], faint: [path(0)] } },
+      1,
+    )
+
+    expect(layers.map((layer) => layer.id)).toEqual([
+      REGION_FAINT_OUTLINES_LAYER_ID,
+      REGION_FAINT_NUCLEI_LAYER_ID,
+      REGION_FAINT_TRANSCRIPTS_LAYER_ID,
+      REGION_OUTLINES_LAYER_ID,
+      REGION_NUCLEI_LAYER_ID,
+      REGION_TRANSCRIPTS_LAYER_ID,
+    ])
+    expect(layers[1]?.props.parameters).toEqual({ depthWriteEnabled: false })
+    expect(layers[4]?.props).toMatchObject({ getWidth: 1, pickable: true })
+    expect(layers[3]?.props).toMatchObject({ getWidth: 1.5 })
   })
 })
 
@@ -92,6 +115,17 @@ describe('regionPick', () => {
     expect(pick(REGION_OUTLINES_LAYER_ID, 0, path(2))).toEqual({
       kind: 'outline',
       outline: 2,
+    })
+  })
+
+  it('finds a nucleus by its path, front or faint', () => {
+    expect(pick(REGION_NUCLEI_LAYER_ID, 0, path(3))).toEqual({
+      kind: 'nucleus',
+      nucleus: 3,
+    })
+    expect(pick(REGION_FAINT_NUCLEI_LAYER_ID, 0, path(0))).toEqual({
+      kind: 'nucleus',
+      nucleus: 0,
     })
   })
 
