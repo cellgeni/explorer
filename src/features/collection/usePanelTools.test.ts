@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CellBoundaryElementsLoader } from '../cells/cellDetailModel'
+import { summarizeCellTranscriptZDistribution } from '../../data/cellTranscripts'
+import {
+  cellDetailLoading,
+  cellDetailReady,
+  type CellBoundaryElementsLoader,
+} from '../cells/cellDetailModel'
 import { micrometers, type BBox } from '../../data/coords'
 import type { CellId } from '../../data/cellid'
 import type { RoiGeneStats } from '../../data/roiGeneStats'
@@ -11,8 +16,10 @@ import type { PanelCellPick, PanelToolLoaders } from './panelTools'
 import {
   PANEL_LENS_DELAY_MS,
   usePanelCell,
+  usePanelCellTranscripts,
   usePanelLens,
   usePanelSelection,
+  type PanelCellState,
 } from './usePanelTools'
 
 const URL = 'https://example.test/s2.h5ad'
@@ -301,5 +308,99 @@ describe('a panel’s clicked cell', () => {
     await waitFor(() => {
       expect(result.current.detail.status).toBe('error')
     })
+  })
+})
+
+describe('a panel’s clicked cell’s transcripts by depth', () => {
+  const RING = [point(2, 3), point(6, 3), point(6, 7), point(2, 7)]
+  const CELL = {
+    id: 'aaaadhgj-1',
+    position: [4, -5] as [number, number],
+    radiusPixels: 0,
+    fillColor: [0, 0, 0, 0] as [number, number, number, number],
+  }
+  const ready = (outlined: boolean): PanelCellState => ({
+    cell: CELL,
+    detail: cellDetailReady({
+      url: URL,
+      cellId: 'aaaadhgj-1',
+      expression: { genes: [], totalCount: 0 } as never,
+      shape: {},
+      boundary: outlined
+        ? { id: 'aaaadhgj-1', geometry: { kind: 'polygon', rings: [RING] } }
+        : null,
+    }),
+  })
+  const distribution = summarizeCellTranscriptZDistribution([
+    { zLocation: 1 },
+    { zLocation: 2 },
+  ])
+
+  it('reads them inside the cell’s outline at the main view’s Min QV, once its details are', async () => {
+    const loadCellTranscriptDistribution = vi.fn(() => Promise.resolve(distribution))
+    const reads = { ...loaders(), loadCellTranscriptDistribution }
+    const { result, rerender } = renderHook<
+      ReturnType<typeof usePanelCellTranscripts>,
+      { cell: PanelCellState }
+    >(
+      ({ cell }) =>
+        usePanelCellTranscripts({
+          url: URL,
+          loaders: reads,
+          visible: true,
+          cell,
+          genes: ['CD3E'],
+        }),
+      {
+        initialProps: {
+          cell: { cell: CELL, detail: cellDetailLoading(URL, 'aaaadhgj-1') },
+        },
+      },
+    )
+
+    expect(result.current.status).toBe('loading')
+    expect(loadCellTranscriptDistribution).not.toHaveBeenCalled()
+
+    rerender({ cell: ready(true) })
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready')
+    })
+    expect(result.current).toMatchObject({ distribution: { zCount: 2 } })
+    expect(loadCellTranscriptDistribution).toHaveBeenCalledWith(
+      URL,
+      'aaaadhgj-1',
+      ['CD3E'],
+      expect.objectContaining({ minQv: 20, binCount: 16, boundaryPolygon: RING }),
+    )
+  })
+
+  it('says why without an outline, and stays idle where the platform has none', () => {
+    const loadCellTranscriptDistribution = vi.fn(() => Promise.resolve(distribution))
+    const reads = { ...loaders(), loadCellTranscriptDistribution }
+    const without = renderHook(() =>
+      usePanelCellTranscripts({
+        url: URL,
+        loaders: reads,
+        visible: true,
+        cell: ready(false),
+        genes: [],
+      }),
+    )
+    expect(without.result.current.status).toBe('error')
+    expect(JSON.stringify(without.result.current)).toContain(
+      'Selected cell boundary is unavailable',
+    )
+
+    const hidden = renderHook(() =>
+      usePanelCellTranscripts({
+        url: URL,
+        loaders: reads,
+        visible: false,
+        cell: ready(true),
+        genes: [],
+      }),
+    )
+    expect(hidden.result.current.status).toBe('idle')
+    expect(loadCellTranscriptDistribution).not.toHaveBeenCalled()
   })
 })

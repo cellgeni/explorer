@@ -170,6 +170,7 @@ import {
 } from './panelTools'
 import {
   usePanelCell,
+  usePanelCellTranscripts,
   usePanelLens,
   usePanelPlatform,
   usePanelUnitLabel,
@@ -335,6 +336,7 @@ const NO_HIDDEN_CLASSES: ReadonlySet<string> = new Set()
 const MAIN_COLORING = ''
 const NO_REFERENCE_CELLS: readonly never[] = []
 const NO_LABELS: readonly string[] = []
+const NO_GENES: readonly string[] = []
 // The Magic Lens popover's radius until it is set.
 const DEFAULT_LENS_RADIUS_MICROMETERS = 80
 const NO_TRANSCRIPT_LOADERS: StackTranscriptLoaders = {
@@ -1178,6 +1180,19 @@ function LinkedSectionPanel({
     pick: tools.pick,
     loadBoundaryElements: boundaryLoaders?.loadBoundaryElements ?? null,
   })
+  // Its z-axis histogram, for a platform that has one (Xenium, Atera; Atera's
+  // of the genes the cells are coloured by, as the main view's selected
+  // genes).
+  const cellTranscriptsVisible =
+    platform !== null &&
+    platformAdapterForPlatform(platform).capabilities.cellTranscriptDistribution
+  const cellTranscripts = usePanelCellTranscripts({
+    url: entry.url,
+    loaders: toolLoaders,
+    visible: cellTranscriptsVisible,
+    cell: cellState,
+    genes: platform === 'atera' ? coloring.genes : NO_GENES,
+  })
   const handleSelect = useCallback(
     (shown: RoiSelection) => {
       // Finishing a box or lasso returns to Pan, as in the main view.
@@ -1369,6 +1384,7 @@ function LinkedSectionPanel({
         observations={sectionTable}
         matrixLabel={sectionTable ? matrixLabel : undefined}
         unitLabel={unitLabel ?? undefined}
+        transcripts={cellTranscriptsVisible ? cellTranscripts : null}
         onClose={() => {
           setTools((current) => ({ ...current, pick: null }))
         }}
