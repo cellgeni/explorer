@@ -130,9 +130,10 @@ where the view is shorter than it.
 - `Transcripts`
   - Type: Switch
   - Default: Off
-  - Notes: The selected genes' transcripts in view over each Xenium or Atera
-    section; within the Transcripts section's `Exact budget`, shared by the
-    sections shown
+  - Notes: The selected genes' transcripts in view over each section with
+    transcripts (Xenium, Atera, a MERSCOPE run with `detected_transcripts.csv`,
+    a SpatialData store with a points element); within the Transcripts
+    section's `Exact budget`, shared by the sections shown
 
 The planes are drawn under every cell and write no depth, so they hide none;
 outlines and transcripts are drawn over the cells of every section, nearer or

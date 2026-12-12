@@ -563,7 +563,10 @@ nucleus checkbox shown only when `summary().nuclei` names an element
 (`nucleusBoundaryControlsVisibleFor`). A store whose `summary().points` names
 a points element gets `SPATIALDATA_POINTS_PLATFORM_ADAPTER`, with the
 Transcripts section; its transcripts come from the dataset, as Atera's do
-(see [Points](#points)). The Magic Lens reads the table's cells and expression
+(see [Points](#points)). A store shown beside the open dataset, in a
+collection panel or the 3D stack, gets it from `loadDatasetPlatformAdapter`,
+which asks the dataset's `transcriptSourceName()` for the view's points
+element, from the store's metadata without reading the points. The Magic Lens reads the table's cells and expression
 rows, as for H5AD.
 
 ## Points

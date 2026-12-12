@@ -1718,7 +1718,7 @@ function LinkedSectionPanel({
                   title={
                     moved
                       ? movedTitle
-                      : `Draw the selected genes' transcripts in view in ${label}, for Xenium and Atera sections`
+                      : `Draw the selected genes' transcripts in view in ${label}, for Xenium, Atera, MERSCOPE and SpatialData sections with transcripts`
                   }
                   label="Transcripts"
                   checked={transcripts}
