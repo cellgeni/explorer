@@ -211,9 +211,15 @@ and shows its card; a click beside the cells clears it. The card
 (`PanelToolCard.tsx`, `.linked-section-cards`, at the panel's top left
 under its header, however many lines that takes, at most 320 px wide and scrolling where the panel is
 short) is the selection's or the cell's, whichever was picked last:
-`Selection in {label}`, with "{n} cells · {area} µm²", the Selection
-card's Genes tab and its `Export GeoJSON` and `Export Cells`
-(`Clear the selection in {label}`), or `Cell in {label}`,
+`Selection in {label}`, with "{n} cells · {area} µm²" ("spots" for
+Visium), the Selection card's tabs (`Selection details in {label}`): Genes;
+`Cells` (or `Spots`), its count and its cells' mean transcripts and area
+where they carry them; and, where the section's platform has a Magic Lens,
+`Transcripts` (Xenium, Atera) or `Expression`, whose button (`Summarise
+{tab}`) reads every cell in the selection as the main card's does, once
+pressed; a new selection waits for it to be pressed again (`usePanelLens`
+with the `roi` scope). Under them are its `Export GeoJSON` and
+`Export Cells` (`Clear the selection in {label}`). Or the card is `Cell in {label}`,
 with the main view's cell card for the section's platform, without its
 z-axis histogram (`Clear the selected cell in {label}`). Areas are in the
 section's own unit, as the main view's: `units²` for a SpatialData section
