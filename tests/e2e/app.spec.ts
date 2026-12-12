@@ -5712,6 +5712,55 @@ test('finds SpatialData cells by image channels measured under each @smoke', asy
   await expectLogEntry(page, /Cell query: measured DAPI at level 0 in /)
 })
 
+// Plan 10: a store's other images in the coordinate system shown are added as
+// layers, placed by the store's transformations, and a link reopens them so.
+// image_layers.zarr (make_image_store.py) adds `overview`, scaled by 2 into
+// global, beside `stain`.
+test("adds a SpatialData store's other image as a layer placed by the store @smoke", async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await routeFixtureFolder(page, 'spatialdata', 'image_layers.zarr')
+  await page.goto('/')
+  const storeUrl = new URL('/image_layers.zarr', page.url()).toString()
+
+  await openControls(page, 'open-dataset')
+  await page.getByLabel('Dataset or image URL').fill(storeUrl)
+  await openControls(page, 'open-dataset')
+  await page.getByRole('button', { name: 'Load Dataset' }).click()
+  await expectLogEntry(page, /SpatialData ready: 6 cells/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expectLogEntry(page, /Morphology image ready/, { timeout: H5AD_LOAD_TIMEOUT_MS })
+
+  const image = await openControls(page, 'image')
+  const storeImages = image.getByRole('group', { name: 'Store images' })
+  await storeImages.getByRole('button', { name: 'Add overview' }).click()
+  await expect(storeImages.getByRole('button', { name: 'overview added' })).toBeDisabled({
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(image.getByRole('list', { name: 'Custom image layers' })).toContainText(
+    'overview',
+  )
+  await expectLogEntry(
+    page,
+    /Custom layer overview placed by the store's transformations/,
+  )
+  await expect(page).toHaveURL(
+    new RegExp(`[#&]customImageUrl=${encodeURIComponent(`${storeUrl}/images/overview`)}`),
+  )
+
+  // The link opens the layer through the store again.
+  await page.reload()
+  await expectLogEntry(page, /Custom layer ready: 1 channel/, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expectLogEntry(
+    page,
+    /Custom layer overview placed by the store's transformations/,
+  )
+})
+
 // a11y-ui review ISS-152: a panel beside opens with the main view's image and
 // cell boundaries, so two sections compare like with like.
 test('opens a panel beside with the main view’s image and boundaries @smoke @cross-browser', async ({

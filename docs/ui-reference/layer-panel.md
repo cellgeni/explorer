@@ -115,9 +115,16 @@ Enter on the checkbox, the keyboard's route.
   - Type: `MorphologyChannelControls`
   - Range / default: See below
   - Notes: When the image has channels
+- `Store images`: `Add <name>`
+  - Type: A button per image
+  - Notes: SpatialData, for the other images of the coordinate system shown.
+    Adds the image as a custom layer placed by the store's transformations;
+    reads `<name> added` once it is a layer, and waits while a layer opens.
+    See [Other Images As Layers](../modalities/spatialdata.md#other-images-as-layers)
 - `Custom image URL` + `Load Layer`
   - Type: URL form
-  - Notes: Once a dataset is ready
+  - Notes: Once a dataset is ready. An image group of the open SpatialData
+    store, in the coordinate system shown, is placed by the store
 - Custom layer rows
   - Type: Name, channel count, `x` remove, opacity slider (100%), `Z plane`
     and `Time point` sliders

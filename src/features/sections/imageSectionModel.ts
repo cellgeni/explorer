@@ -12,6 +12,7 @@ import type { AppendDebugEvent } from '../app-shell/appRuntimeModel'
 import type {
   CustomMorphologyLayer,
   CustomMorphologyLayerLoadState,
+  DatasetImageLayerChoice,
 } from '../morphology/customMorphologyLayers'
 import type { MorphologyChannelSetting } from '../morphology/morphologyChannels'
 import type { ChannelSetsModel } from '../morphology/useChannelSets'
@@ -88,6 +89,9 @@ export interface CustomImageLayersModel {
   // A dataset is loaded, so layers can be added.
   readonly loadEnabled: boolean
   readonly layers: readonly CustomMorphologyLayer[]
+  // The dataset's own images that can be added as layers, each opened by
+  // `onLoad` with its URL.
+  readonly datasetImages: readonly DatasetImageLayerChoice[]
   readonly loadState: CustomMorphologyLayerLoadState
   // By image URL.
   readonly opacities: Readonly<Record<string, number>>
@@ -109,6 +113,7 @@ export interface ImageSectionModelInput {
   readonly customLayerLoadState: CustomMorphologyLayerLoadState
   readonly customLayerOpacities: Readonly<Record<string, number>>
   readonly customLayers: readonly CustomMorphologyLayer[]
+  readonly datasetImageLayers: readonly DatasetImageLayerChoice[]
   readonly handleAutoContrast: (channel: MorphologyImageChannel) => void
   readonly handleLoadCustomLayer: (url: string) => Promise<boolean>
   readonly handleRemoveCustomLayer: (layerId: string) => void
@@ -160,6 +165,7 @@ export function useImageSectionModel({
   customLayerLoadState,
   customLayerOpacities,
   customLayers,
+  datasetImageLayers,
   handleAutoContrast,
   handleLoadCustomLayer,
   handleRemoveCustomLayer,
@@ -286,6 +292,7 @@ export function useImageSectionModel({
     customLayers: {
       loadEnabled,
       layers: customLayers,
+      datasetImages: datasetImageLayers,
       loadState: customLayerLoadState,
       opacities: customLayerOpacities,
       onLoad: handleLoadCustomLayer,

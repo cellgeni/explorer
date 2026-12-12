@@ -1,5 +1,7 @@
 """Write image_cells.zarr in this folder: a small SpatialData store for Cell
-Query's image measurements (plan 26, M2).
+Query's image measurements (plan 26, M2). Also write image_layers.zarr: the
+same store with a second image, `overview`, for adding a store's other
+images as layers (plan 10).
 
 - images/stain: a 2-channel (DAPI, CD3) uint16 image, 128 x 96 pixels in
   32 x 32 chunks, with a second level at half the size.
@@ -8,7 +10,10 @@ Query's image measurements (plan 26, M2).
   that value at either level; the rest of the image is 0.
 - tables/table: 6 cells x 2 genes annotating the circles.
 
-Every element is in the `global` coordinate system without a transform.
+Every element is in the `global` coordinate system without a transform,
+except image_layers.zarr's `overview`: one channel at half the size, 64 x 48
+pixels, scaled by 2 into `global`, so it covers the stain only when placed
+by the store's transformation.
 spatialdata 0.9.0 writes Zarr v3: zstd chunks, chunks of zeros left out,
 and a table that anndata shards, so the server must answer byte ranges.
 
@@ -27,9 +32,11 @@ import pandas as pd
 from shapely.geometry import Point
 from spatialdata import SpatialData
 from spatialdata.models import Image2DModel, ShapesModel, TableModel
+from spatialdata.transformations import Scale
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "image_cells.zarr"
+LAYERS_OUT = HERE / "image_layers.zarr"
 
 WIDTH, HEIGHT = 128, 96
 CENTRES = [(28, 28), (64, 28), (100, 28), (28, 68), (64, 68), (100, 68)]
@@ -81,6 +88,23 @@ def main():
         images={"stain": image}, shapes={"cells": shapes}, tables={"table": table}
     ).write(OUT)
     print("wrote", OUT)
+
+    overview = Image2DModel.parse(
+        pixels[:1, ::2, ::2],
+        dims=("c", "y", "x"),
+        c_coords=["DAPI"],
+        chunks=(1, 48, 64),
+        transformations={"global": Scale([2.0, 2.0], axes=("y", "x"))},
+    )
+
+    if LAYERS_OUT.exists():
+        shutil.rmtree(LAYERS_OUT)
+    SpatialData(
+        images={"stain": image, "overview": overview},
+        shapes={"cells": shapes},
+        tables={"table": table},
+    ).write(LAYERS_OUT)
+    print("wrote", LAYERS_OUT)
 
 
 if __name__ == "__main__":
