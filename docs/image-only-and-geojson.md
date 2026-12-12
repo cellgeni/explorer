@@ -543,8 +543,11 @@ script it exports. The controls are listed in
   image pixels), so `Measure Cells` measures it. `Download Mask` saves the
   label mask at the level as `.npy`.
 - **Export.** The script reads the image at the same level and plane with
-  `tifffile` (TIFF formats) or `zarr` (OME-Zarr); for other formats the
-  read is left to fill in. It builds the same inputs with the fixed
+  `tifffile` (TIFF formats, at its address through `fsspec` or from a local
+  copy) or `zarr` (OME-Zarr, the first series of a `bioformats2raw` store);
+  for other formats the read is left to fill in. The address it reads has no
+  fragment (a manifest's `#t=39`): the plane is written out instead. It
+  builds the same inputs with the fixed
   normalisation and calls Cellpose 4 with `pretrained_model="cpsam"` (4.2's
   default is its successor) and `normalize=False`.
   `scripts/cellpose-fidelity/compare.py` compares a preview's mask with

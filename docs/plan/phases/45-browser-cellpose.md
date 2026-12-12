@@ -283,6 +283,45 @@ Before D16 the astroglial crop gave 255 cells against Python's 323 (F1
 0.78, median IoU 0.86); with D16 but without Cellpose's padding (D3), 341
 (F1 0.88).
 
+H&E and OME-Zarr, measured the same way on 2026-12-12 (Claude). The
+browser's network input was captured and compared with the script's read of
+the same region: identical for the NDPI and each OME-Zarr; for the SVS,
+0.002% of values differ by one grey level (JPEG 2000 decoding). The SVS's
+first run includes making the network's session.
+
+| Crop                                                                          | Browser                        | Python (bfloat16) | Matched, F1, median IoU | Against float32                | Python bfloat16 against float32 |
+| ----------------------------------------------------------------------------- | ------------------------------ | ----------------- | ----------------------- | ------------------------------ | ------------------------------- |
+| H&E SVS (`S-BSST129`, JPEG 2000), 1,679 × 1,537 at 0.5 µm/px, RGB             | 1,498 cells, 39.3 s, 64 tiles  | 1,494             | 1,492, 0.997, 1.000     | 1,494 of 1,496, 0.998, 1.000   | 0.999, 1.000                    |
+| H&E SVS, level 1: 1,034 × 947 at 2 µm/px, RGB                                 | 2,936 cells, 14.9 s, 25 tiles  | 2,801             | 2,758, 0.962, 0.977     | 2,779 of 2,817, 0.966, 0.982   | 0.987, 1.000                    |
+| H&E kidney NDPI (Phase 19, JPEG), 1,552 × 1,421 at 0.22 µm/px, RGB            | 209 cells, 33.0 s, 56 tiles    | 209               | 209, 1.000, 0.997       | 209 of 209, 1.000, 0.998       | 1.000, 0.998                    |
+| IMC tonsil, OME-Zarr 0.4, 1,040 × 952, CD45 + HLA-DR max, DNA1 + DNA2 summed  | 12,925 cells, 15.2 s, 25 tiles | 12,984            | 12,780, 0.987, 1.000    | 12,801 of 12,964, 0.989, 1.000 | 0.991, 1.000                    |
+| Colony, OME-Zarr 0.4 (Allen), t 300, z 20, 1,824 × 1,248, EGFP                | 434 cells, 31.5 s, 54 tiles    | 434               | 434, 1.000, 0.999       | 434 of 434, 1.000, 0.999       | 1.000, 1.000                    |
+| Blastocyst, OME-Zarr 0.5 sharded (`idr0062`), z 118, 271 × 275, LaminB1, DAPI | 16 cells, 3.1 s, 4 tiles       | 16                | 16, 1.000, 1.000        | 16 of 16, 1.000, 0.999         | 1.000, 1.000                    |
+| `bioformats2raw` OME-Zarr 0.4 (colony crop), z 2, 800 × 800, EGFP, Bright     | 127 cells, 10.2 s, 16 tiles    | 127               | 127, 1.000, 0.999       | 127 of 127, 1.000, 0.999       | 1.000, 0.999                    |
+
+On the kidney NDPI at full resolution Cellpose-SAM outlines nuclei. The
+SVS's level 1, where cells are about 10 px across, is the one crop where the browser is further
+from Python than Python's two precisions are from each other: it keeps 157
+cells Python does not, most of them small (median 40 px, against 71 px for
+matched cells), and Python 38 it does not. Python's mask steps on the
+browser's flows give the browser's mask (F1 0.9998), so the mask steps are
+right, and the difference is in the network's output: its cell probability
+runs 0.07 above Python's float32 on average (bfloat16: −0.003), over the
+whole region and not at tile seams, and its sign differs on 1.9% of pixels
+(bfloat16: 0.37%). Not traced yet (Known Gaps).
+
+The check found three reads that failed in the exported script and in
+`compare.py`, fixed 2026-12-12 (Claude): `tifffile` was handed the image's
+address, which it opens as a local path; a `bioformats2raw` store's root has
+no `multiscales` (the BioImage Archive's conversions, and the `idr0051`
+tailbud's 0.5 store); and a manifest's fragment (the tailbud's `#t=39`)
+stayed in the address, which `zarr` sent to the host (409). The script now
+reads a TIFF at its address through `fsspec` (Cellpose 4.2.1.1 installs it
+and `aiohttp`), opens a `bioformats2raw` store's first series as the viewer
+does, and is given the address without its fragment, the plane (with an
+OME-Zarr's position) written out instead; `compare.py` follows the same
+series.
+
 ## M2. Settings In Links And Manifests
 
 Built 2026-12-12 in PR #675 (Claude).
@@ -300,11 +339,25 @@ Built 2026-12-12 in PR #675 (Claude).
 
 ## Known Gaps
 
-- [ ] Segment Region has been checked against Python on a PNG, an ND2 and
-      an OME-TIFF only: an RGB (H&E) image, OME-Zarr, CZI, LIF and
-      BigDataViewer are to run, with the H&E reference first.
+- [ ] Segment Region has not been checked against Python on CZI, LIF or
+      BigDataViewer images.
+- [ ] On the H&E SVS at level 1 (2 µm/px) the browser's cell probability
+      runs 0.07 above Python's float32 on average, over the whole region,
+      and it keeps 5% more small cells (F1 0.966; Validation). Level 0 of
+      the same slide matches (0.998). Trace it in the network, as D16 traced
+      the neck: another float16 overflow is a candidate.
+- [ ] The preview's default colour (`#f472b6`) is close to eosin: on both
+      H&E slides its outlines could not be told from the tissue until
+      `Preview colour` was changed.
 - [ ] Memory and time on an 8 GB laptop, and timings on the Xenium demo's
       morphology image, are not measured yet (Risks).
+
+## Closed Open Items
+
+- [x] Segment Region checked against Python on RGB (H&E) images, an SVS
+      and an NDPI, and on OME-Zarr 0.4, 0.5 (sharded) and `bioformats2raw`
+      stores (2026-12-12, Validation); the exported script's reads fixed on
+      the way.
 
 ## Reference Datasets
 
@@ -317,8 +370,15 @@ Built 2026-12-12 in PR #675 (Claude).
   membrane markers as inputs (D5).
 - Astroglial cells, PNG (`examples/github/Astrolglial-cell-segmentation.json`):
   a small image with a Cellpose GUI segmentation, for a quick run.
-- H&E, RGB inputs: the Sanger kidney NDPI of Phase 19, or SVS `S-BSST129`
-  of Phase 16.
+- H&E, RGB inputs: the Sanger kidney NDPI of Phase 19, and SVS
+  `S-BSST129` of Phase 16.
+- OME-Zarr: the imaging mass cytometry tonsil (`examples/idr/idr0054-tonsil.json`,
+  0.4) for merged inputs, the Allen colony's `raw.ome.zarr`
+  (`examples/allencell/20200323_05_large.json`, 0.4) for a time point and z
+  plane, and the blastocyst (`examples/idr/idr0062-blastocyst.json`, 0.5,
+  sharded). No public `bioformats2raw` store answered from this network on
+  2026-12-12 (Embassy S3 refused connections), so that layout was checked on
+  a local crop of the colony written in it.
 - Timings on the Xenium demo's morphology image opened as an OME-TIFF
   (PLAN.md, Reference Datasets).
 

@@ -30,7 +30,7 @@ export interface CellposeExport {
   readonly imageFormat: string
   readonly reader: ScriptImageReader
   readonly level: number
-  readonly plane: { readonly z?: number; readonly t?: number }
+  readonly plane: { readonly z?: number; readonly t?: number; readonly p?: number }
   // The preview's region in the level's pixels.
   readonly region: PixelRect
   readonly inputs: readonly {
@@ -91,7 +91,13 @@ const READERS: Readonly<Record<ScriptImageReader, string>> = {
     """One channel (or one sample of an RGB channel) at LEVEL and PLANE, 2D."""
     import tifffile
 
-    with tifffile.TiffFile(IMAGE) as tif:
+    if IMAGE.startswith(("http://", "https://")):
+        import fsspec
+
+        handle = fsspec.open(IMAGE, mode="rb", block_size=4 * 1024 * 1024).open()
+    else:
+        handle = open(IMAGE, "rb")
+    with handle, tifffile.TiffFile(handle) as tif:
         series = tif.series[0]
         level = series.levels[LEVEL]
         data = level.asarray()
@@ -108,10 +114,22 @@ const READERS: Readonly<Record<ScriptImageReader, string>> = {
     import zarr
 
     root = zarr.open_group(IMAGE, mode="r")
-    multiscales = root.attrs.get("ome", root.attrs)["multiscales"][0]
+    attrs = root.attrs.get("ome", root.attrs)
+    if "multiscales" not in attrs and "bioformats2raw.layout" in attrs:
+        # bioformats2raw writes each series to a group of its own, listed in
+        # the OME group's series (0 without it); the first is the image.
+        series = "0"
+        try:
+            ome = root["OME"].attrs
+            series = (ome.get("ome", ome).get("series") or [series])[0]
+        except KeyError:
+            pass
+        root = root[series]
+        attrs = root.attrs.get("ome", root.attrs)
+    multiscales = attrs["multiscales"][0]
     array = root[multiscales["datasets"][LEVEL]["path"]]
     axes = [axis["name"] if isinstance(axis, dict) else axis for axis in multiscales["axes"]]
-    picks = {"c": index, "z": PLANE.get("z"), "t": PLANE.get("t")}
+    picks = {"c": index, "z": PLANE.get("z"), "t": PLANE.get("t"), "p": PLANE.get("p")}
     selection = tuple(
         slice(None) if axis in ("y", "x") else (picks.get(axis) or 0) for axis in axes
     )
@@ -155,6 +173,7 @@ export function cellposePythonScript(settings: CellposeExport): string {
 
   if (settings.plane.z !== undefined) plane.z = settings.plane.z
   if (settings.plane.t !== undefined) plane.t = settings.plane.t
+  if (settings.plane.p !== undefined) plane.p = settings.plane.p
 
   const { region } = settings
 

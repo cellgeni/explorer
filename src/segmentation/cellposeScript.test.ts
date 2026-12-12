@@ -84,10 +84,46 @@ describe('cellposePythonScript', () => {
     expect(other).toContain(`pip install "cellpose==${CELLPOSE_PYTHON_VERSION}"\n`)
   })
 
+  // tifffile takes a path or a file, not an address: a URL was read as a
+  // local path and not found.
+  it('reads a TIFF at an address through fsspec, and a local copy as a file', () => {
+    expect(script).toContain('if IMAGE.startswith(("http://", "https://")):')
+    expect(script).toContain(
+      'handle = fsspec.open(IMAGE, mode="rb", block_size=4 * 1024 * 1024).open()',
+    )
+    expect(script).toContain('handle = open(IMAGE, "rb")')
+    expect(script).toContain('with handle, tifffile.TiffFile(handle) as tif:')
+  })
+
   it('reads OME-Zarr with zarr', () => {
     expect(cellposePythonScript({ ...EXPORT, reader: 'zarr' })).toContain(
       'root = zarr.open_group(IMAGE, mode="r")',
     )
+  })
+
+  // A bioformats2raw store's root has no multiscales, which the script read
+  // and failed on with a KeyError.
+  it("opens a bioformats2raw store's first series, as the viewer does", () => {
+    const zarrScript = cellposePythonScript({ ...EXPORT, reader: 'zarr' })
+
+    expect(zarrScript).toContain(
+      'if "multiscales" not in attrs and "bioformats2raw.layout" in attrs:',
+    )
+    expect(zarrScript).toContain(
+      'series = (ome.get("ome", ome).get("series") or [series])[0]',
+    )
+    expect(zarrScript).toContain('root = root[series]')
+  })
+
+  it("reads an OME-Zarr's position from the plane", () => {
+    const zarrScript = cellposePythonScript({
+      ...EXPORT,
+      reader: 'zarr',
+      plane: { z: 3, t: 5, p: 2 },
+    })
+
+    expect(zarrScript).toContain('PLANE = {"z": 3,"t": 5,"p": 2}\n')
+    expect(zarrScript).toContain('"p": PLANE.get("p")}')
   })
 })
 

@@ -193,6 +193,43 @@ describe('buildCellposeExport and previewSummary', () => {
     })
   })
 
+  // The tailbud example's manifest names its store with `#t=39`, which zarr
+  // sent to the host as part of each key's path (409).
+  it("drops the viewer's fragment from an address the script reads, keeping the plane", () => {
+    const options = segmentChannelOptions([
+      channel('DAPI', 0),
+      channel('CD20', 5),
+      channel('CD3', 9),
+    ])
+    const run: SegmentRun = { ...RUN, plane: { z: 100, t: 39, p: 1 } }
+    const zarrExport = buildCellposeExport(
+      'https://host/tailbud.zarr#t=39',
+      run,
+      options,
+      DEFAULT_CELLPOSE_MASK_SETTINGS,
+    )
+
+    expect(zarrExport.imageUrl).toBe('https://host/tailbud.zarr')
+    expect(zarrExport.plane).toEqual({ z: 100, t: 39, p: 1 })
+    expect(
+      buildCellposeExport(
+        'https://host/a.ome.tif?sig=1#x',
+        run,
+        options,
+        DEFAULT_CELLPOSE_MASK_SETTINGS,
+      ).imageUrl,
+    ).toBe('https://host/a.ome.tif?sig=1')
+    // Left to fill in, the read may need it: a LIF's `#image=` names the image.
+    expect(
+      buildCellposeExport(
+        'https://host/a.lif#image=2',
+        run,
+        options,
+        DEFAULT_CELLPOSE_MASK_SETTINGS,
+      ).imageUrl,
+    ).toBe('https://host/a.lif#image=2')
+  })
+
   it('says how many cells, over what and how long the network took', () => {
     expect(previewSummary(OUTLINES, RUN)).toBe(
       '1 cell · 20 × 30 px at level 1 · Cellpose-SAM 6.4 s, 4 tiles',

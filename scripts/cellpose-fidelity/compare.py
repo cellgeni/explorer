@@ -24,9 +24,10 @@ Usage:
                    browser's ONNX export was made from (default), or
                    cpsam_v2, Cellpose 4.2's default
 
-Reads TIFF (tifffile, over HTTP with fsspec), OME-Zarr (zarr), ND2 (nd2,
-downloaded first) and PNG or JPEG (imageio), at the settings' level, plane and
-region. Region bounds are in the level's pixels.
+Reads TIFF (tifffile, over HTTP with fsspec), OME-Zarr (zarr; a bioformats2raw
+store's first series, as the viewer), ND2 (nd2, downloaded first) and PNG or
+JPEG (imageio), at the settings' level, plane and region. Region bounds are in
+the level's pixels.
 """
 
 import argparse
@@ -106,14 +107,26 @@ def zarr_reader(source, level, plane, region):
     import zarr
 
     root = zarr.open_group(source, mode="r")
-    multiscales = root.attrs.get("ome", root.attrs)["multiscales"][0]
+    attrs = root.attrs.get("ome", root.attrs)
+    if "multiscales" not in attrs and "bioformats2raw.layout" in attrs:
+        # bioformats2raw writes each series to a group of its own, listed in
+        # the OME group's series (0 without it); the viewer opens the first.
+        series = "0"
+        try:
+            ome = root["OME"].attrs
+            series = (ome.get("ome", ome).get("series") or [series])[0]
+        except KeyError:
+            pass
+        root = root[series]
+        attrs = root.attrs.get("ome", root.attrs)
+    multiscales = attrs["multiscales"][0]
     array = root[multiscales["datasets"][level]["path"]]
     axes = [
         (axis["name"] if isinstance(axis, dict) else axis).upper() for axis in multiscales["axes"]
     ]
 
     def read(index, sample):
-        picks = {"C": index, "Z": plane.get("z"), "T": plane.get("t")}
+        picks = {"C": index, "Z": plane.get("z"), "T": plane.get("t"), "P": plane.get("p")}
         return np.asarray(array[pick(axes, picks, region)])
 
     return read

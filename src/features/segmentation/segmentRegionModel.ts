@@ -371,14 +371,21 @@ export function buildCellposeExport(
     }
   }
 
+  const reader = scriptImageReader(imageUrl)
+
   return {
-    imageUrl,
+    // A fragment (an OME-Zarr's `#t=39`) is the viewer's, and breaks the
+    // script's read of the address; the plane it picks is in `plane`. A
+    // format the script cannot read keeps it, as it can name the file's image
+    // (`#image=` of a LIF).
+    imageUrl: reader === 'other' ? imageUrl : (imageUrl.split('#')[0] ?? imageUrl),
     imageFormat: scriptImageFormat(imageUrl),
-    reader: scriptImageReader(imageUrl),
+    reader,
     level: run.level.level,
     plane: {
       ...(run.plane.z === undefined ? {} : { z: run.plane.z }),
       ...(run.plane.t === undefined ? {} : { t: run.plane.t }),
+      ...(run.plane.p === undefined ? {} : { p: run.plane.p }),
     },
     region: run.rect,
     inputs: run.network.inputs.map((input) => ({
