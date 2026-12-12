@@ -24,6 +24,7 @@ import {
   magicLensLoadStarted,
   magicLensReady,
   summarizeMagicLensCells,
+  type MagicLensScope,
   type MagicLensState,
 } from '../roi/magicLensModel'
 import {
@@ -263,13 +264,16 @@ export function usePanelSelection({
 export const PANEL_LENS_DELAY_MS = 320
 
 // The cells under the lens and their genes, read once the cursor rests, as
-// the main view's cursor lens reads them; idle without a query.
+// the main view's cursor lens reads them, or, for the selection, at once,
+// as its Selection card's Transcripts or Expression tab summarises it; idle
+// without a query.
 export function usePanelLens({
   url,
   loaders,
   query,
   genes,
   elementPlural,
+  scope = 'cursor',
 }: {
   readonly url: string
   readonly loaders: PanelToolLoaders | null
@@ -277,8 +281,10 @@ export function usePanelLens({
   readonly genes: readonly string[]
   // What the section's platform calls its cells, plural (Visium spots).
   readonly elementPlural?: string | undefined
+  readonly scope?: MagicLensScope
 }): MagicLensState {
-  const key = query === null ? null : JSON.stringify([url, query, genes, elementPlural])
+  const key =
+    query === null ? null : JSON.stringify([url, query, genes, elementPlural, scope])
   const [read, setRead] = useState<{ key: string; state: MagicLensState } | null>(null)
 
   useEffect(() => {
@@ -286,61 +292,64 @@ export function usePanelLens({
 
     const controller = new AbortController()
     const { signal } = controller
-    const timer = setTimeout(() => {
-      void (async () => {
-        const cells = await loaders.loadRoiCells(url, query.selection, {
-          signal,
-          limit: MAGIC_LENS_CELL_LIMIT,
-        })
-        const hitLimit = cells.length >= MAGIC_LENS_CELL_LIMIT
-        const lensCells =
-          query.filter === null ? cells : filterCellsForCircle(cells, query.filter)
-        const stats =
-          lensCells.length === 0
-            ? emptyRoiGeneStats()
-            : await loaders.loadRoiGeneStats(url, lensCells, {
-                signal,
-                cellLimit: MAGIC_LENS_CELL_LIMIT,
-                geneLimit: MAGIC_LENS_GENE_STATS_LIMIT,
-              })
-        if (signal.aborted) return
+    const timer = setTimeout(
+      () => {
+        void (async () => {
+          const cells = await loaders.loadRoiCells(url, query.selection, {
+            signal,
+            limit: MAGIC_LENS_CELL_LIMIT,
+          })
+          const hitLimit = cells.length >= MAGIC_LENS_CELL_LIMIT
+          const lensCells =
+            query.filter === null ? cells : filterCellsForCircle(cells, query.filter)
+          const stats =
+            lensCells.length === 0
+              ? emptyRoiGeneStats()
+              : await loaders.loadRoiGeneStats(url, lensCells, {
+                  signal,
+                  cellLimit: MAGIC_LENS_CELL_LIMIT,
+                  geneLimit: MAGIC_LENS_GENE_STATS_LIMIT,
+                })
+          if (signal.aborted) return
 
-        setRead({
-          key,
-          state: magicLensReady(
-            url,
-            'cursor',
-            summarizeMagicLensCells(lensCells, stats, genes, {
-              hitLimit: hitLimit || stats.hitCellLimit,
-              ...(elementPlural === undefined ? {} : { elementPlural }),
-            }),
-          ),
+          setRead({
+            key,
+            state: magicLensReady(
+              url,
+              scope,
+              summarizeMagicLensCells(lensCells, stats, genes, {
+                hitLimit: hitLimit || stats.hitCellLimit,
+                ...(elementPlural === undefined ? {} : { elementPlural }),
+              }),
+            ),
+          })
+        })().catch((error: unknown) => {
+          if (signal.aborted || isAbortError(error)) return
+          setRead({
+            key,
+            state: magicLensFailed(
+              url,
+              scope,
+              createStructuredLoadError('Magic lens', error),
+            ),
+          })
         })
-      })().catch((error: unknown) => {
-        if (signal.aborted || isAbortError(error)) return
-        setRead({
-          key,
-          state: magicLensFailed(
-            url,
-            'cursor',
-            createStructuredLoadError('Magic lens', error),
-          ),
-        })
-      })
-    }, PANEL_LENS_DELAY_MS)
+      },
+      scope === 'cursor' ? PANEL_LENS_DELAY_MS : 0,
+    )
 
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-    // `query`, `genes` and `elementPlural` are named by `key`.
+    // `query`, `genes`, `elementPlural` and `scope` are named by `key`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, loaders])
 
   if (key === null) return IDLE_MAGIC_LENS_STATE
   if (read?.key === key) return read.state
 
-  return magicLensLoadStarted(url, 'cursor')
+  return magicLensLoadStarted(url, scope)
 }
 
 export interface PanelCellState {

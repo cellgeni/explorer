@@ -4808,6 +4808,16 @@ test('selects cells in a panel beside the view, and shows their genes in its car
   expect(cellsCsv.split('\n')[0]).toMatch(/^cell_id,x_centroid_um,y_centroid_um/)
   expect(cellsCsv.trimEnd().split('\n')).toHaveLength(counted + 1)
 
+  // The main card's Cells and Expression tabs: the count, and the Magic
+  // Lens's summary of every cell in it once asked.
+  await card.getByRole('tab', { name: 'Cells' }).click()
+  await expect(card.getByLabel('ROI summary')).toContainText(`Cells${counted.toString()}`)
+  await card.getByRole('tab', { name: 'Expression' }).click()
+  await card.getByRole('button', { name: 'Summarise Expression' }).click()
+  await expect(card.getByRole('region', { name: 'Magic lens results' })).toContainText(
+    'ScopeROI',
+  )
+
   await card.getByRole('button', { name: 'Clear the selection in s2' }).click()
   await expect(card).toHaveCount(0)
   await expect(panel.locator('.linked-section-selection')).toHaveCount(0)

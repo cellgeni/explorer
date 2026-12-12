@@ -234,6 +234,35 @@ function selectionLens(lens: SelectionLensInput): SelectionLensModel | null {
   }
 }
 
+// What a selection's cells tab lists: how many cells, and their mean
+// transcripts and area where the cells carry them; also a side-by-side
+// panel's selection (plan 30).
+export function selectionStats(
+  summary: RoiSummary,
+  elementsLabel: string,
+  hitLimit: boolean,
+  unitLabel: string = MICROMETERS,
+): readonly SelectionStat[] {
+  return [
+    {
+      label: elementsLabel,
+      value: `${summary.cellCount.toLocaleString()}${hitLimit ? '+' : ''}`,
+    },
+    // Left out where the cells carry no count or area.
+    ...(summary.meanTranscriptCount === undefined
+      ? []
+      : [{ label: 'Mean transcripts', value: formatMean(summary.meanTranscriptCount) }]),
+    ...(summary.meanCellArea === undefined
+      ? []
+      : [
+          {
+            label: 'Mean area',
+            value: `${formatMean(summary.meanCellArea)} ${unitLabel}²`,
+          },
+        ]),
+  ]
+}
+
 export function cellsSelectionCard({
   elementNoun,
   genes,
@@ -312,31 +341,7 @@ export function cellsSelectionCard({
           ),
     elementsLabel,
     stats:
-      summary === null
-        ? []
-        : [
-            {
-              label: elementsLabel,
-              value: `${summary.cellCount.toLocaleString()}${hitLimit ? '+' : ''}`,
-            },
-            // Left out where the cells carry no count or area.
-            ...(summary.meanTranscriptCount === undefined
-              ? []
-              : [
-                  {
-                    label: 'Mean transcripts',
-                    value: formatMean(summary.meanTranscriptCount),
-                  },
-                ]),
-            ...(summary.meanCellArea === undefined
-              ? []
-              : [
-                  {
-                    label: 'Mean area',
-                    value: `${formatMean(summary.meanCellArea)} ${unitLabel}²`,
-                  },
-                ]),
-          ],
+      summary === null ? [] : selectionStats(summary, elementsLabel, hitLimit, unitLabel),
     genes: {
       ...genes,
       title: 'Top genes in selection',
