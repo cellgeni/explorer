@@ -117,8 +117,9 @@ from waiting behind another (see
   - Required: Optional
   - Read by: `src/data/transcriptZarr.ts`
   - Library: `zarrita` + `ZipFileStore`
-  - What is read: Root `gene_names`, `codeword_gene_names`, `fov_names`; `grids`
-    attrs and `grids/<level>/<tile>` arrays (`location`, `gene_identity`, `id`,
+  - What is read: Root `gene_names`, `codeword_gene_names`, `fov_names`;
+    `gene_category`'s `is_gene` column; `grids` attrs and
+    `grids/<level>/<tile>` arrays (`location`, `gene_identity`, `id`,
     `quality_score`, `valid`)
   - Used for: Density squares, exact points, selected-cell z distribution,
     gene-panel fallback
@@ -476,7 +477,17 @@ or exact points.
   intersect the viewport and filters by `valid`, `Min QV`, bbox,
   `Gene-only calls`, and the feature filter, stopping at the budget. A tile
   without `valid` or `codeword_identity` is read without them; a failed read
-  of either fails the view. Cell IDs
+  of either fails the view. `gene_names` also names the run's control probes
+  and deprecated codewords (10,029 entries for the demo's 5,001 genes), so
+  `Gene-only calls` keeps an entry only where the root `gene_category` array
+  (a row per entry, its columns named in `column_names`) marks it `is_gene`,
+  as the Parquet's `is_gene` does; a file without that column keeps every
+  named entry. The gene list read from the Zarr (`loadTranscriptZarrGenePanel`,
+  where there is no `gene_panel.json`) takes the same column. Since
+  2026-12-11: before, a 100 µm box on the demo kept 133 more transcripts at
+  QV ≥ 20 than the Parquet's `is_gene` rows (107 deprecated codewords, 25
+  genomic control probes, 1 negative control codeword); now both give
+  76,378. Cell IDs
   are then added from `transcripts.parquet` (1.5 s deadline), matching each
   point to the row in the same field of view whose `transcript_id` has the
   same low 32 bits. The Zarr's `id` holds those bits and the index of the
