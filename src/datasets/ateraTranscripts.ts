@@ -5,6 +5,7 @@
 
 import { ZipFileStore } from '@zarrita/storage'
 import * as zarr from 'zarrita'
+import { getRows } from '../zarr/zarrWholeArray'
 import { intToCellId } from '../data/cellid'
 import { micrometers, type BBox, type DataPoint } from '../data/coords'
 import type {
@@ -898,7 +899,7 @@ export class AteraTranscripts {
     }
 
     const promise = this.tileArray(transcripts, tile, 'gene_offset')
-      .then((array) => zarr.get(array, [null, null]))
+      .then((array) => getRows(array, 0, array.shape[0] ?? 0))
       .catch((error: unknown) => {
         this.geneOffsets.delete(tile.key)
         throw error
@@ -921,7 +922,7 @@ export class AteraTranscripts {
     }
 
     const promise = this.tileArray(transcripts, range.tile, 'location')
-      .then((array) => zarr.get(array, [zarr.slice(range.start, range.end), null]))
+      .then((array) => getRows(array, range.start, range.end))
       .catch((error: unknown) => {
         this.locations.delete(key)
         throw error
@@ -947,7 +948,7 @@ export class AteraTranscripts {
 
     const promise = this.tileArray(transcripts, range.tile, 'quality_score')
       .then(async (array) => {
-        const chunk = await zarr.get(array, [zarr.slice(range.start, range.end), 0])
+        const chunk = await getRows(array, range.start, range.end, 0)
         const values = numericData(chunk)
         const halfFloat = transcripts.halfFloatArrays.has(array.path)
 
@@ -972,7 +973,7 @@ export class AteraTranscripts {
     span: { readonly start: number; readonly end: number },
   ): Promise<readonly number[]> {
     const array = await this.tileArray(transcripts, tile, name)
-    const chunk = await zarr.get(array, [zarr.slice(span.start, span.end), 0])
+    const chunk = await getRows(array, span.start, span.end, 0)
     const values = Array.from(numericData(chunk))
 
     return transcripts.halfFloatArrays.has(array.path)
@@ -990,7 +991,7 @@ export class AteraTranscripts {
   ): Promise<ZarrChunk | null> {
     try {
       const array = await this.tileArray(transcripts, tile, name)
-      return await zarr.get(array, [zarr.slice(span.start, span.end), null])
+      return await getRows(array, span.start, span.end)
     } catch (error) {
       if (zarr.isZarritaError(error, 'NotFoundError')) {
         return null

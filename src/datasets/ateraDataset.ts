@@ -1,5 +1,6 @@
 import { datasetFetch } from '../data/datasetFetch'
 import * as zarr from 'zarrita'
+import { getRows } from '../zarr/zarrWholeArray'
 import {
   micrometers,
   type BBox,
@@ -1028,7 +1029,9 @@ export class AteraDataset implements SpatialDataset<SpatialElementId> {
     const [nucleusCounts, methods] = await Promise.all([
       summary === null || nucleusColumn < 0
         ? Promise.resolve<readonly number[]>([])
-        : zarr.get(summary, [null, nucleusColumn]).then(numbersFromChunk),
+        : getRows(summary, 0, summary.shape[0] ?? 0, nucleusColumn).then(
+            numbersFromChunk,
+          ),
       methodArray === null
         ? Promise.resolve<readonly number[]>([])
         : zarr.get(methodArray, [null]).then(numbersFromChunk),
