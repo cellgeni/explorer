@@ -1339,7 +1339,8 @@ the entry.
 - A panel's transcripts are those of Xenium, Atera, a MERSCOPE run with
   `detected_transcripts.csv` and a SpatialData store with a points element,
   read where the panels' share of the exact point limit allows. Its tool, selection, cell
-  and Measure line are not kept in the link or drawn in screenshots.
+  and Measure line are not kept in the link; of them, screenshots draw its
+  selection, as they draw the main view's.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.

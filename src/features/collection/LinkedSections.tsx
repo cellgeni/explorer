@@ -1511,6 +1511,7 @@ function LinkedSectionPanel({
             : null,
         layers: createLayers,
         legend: showsCells ? legend : [],
+        selection: tools.selection?.shown ?? null,
         units: panelScreenshotUnits(screenshot, entry, isOwn),
         loading,
         maxConcurrentTileRequests: screenshot.maxConcurrentTileRequests,

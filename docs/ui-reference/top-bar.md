@@ -329,9 +329,10 @@ With panels beside the main view, the PNG holds every viewer where it lies
 on screen (side by side, 2 by 2, or stacked on a narrow screen), with the
 1 px lines between them in the border colour (clear on Transparent). Each
 panel is drawn as the main view is, from what it shows: its image at the
-PNG's density in its own channels, its cells and outlines, and its name.
-The legend, axes and selections stay the main view's; a panel coloured by an
-annotation set of its own has that set's legend, of its shown classes. A
+PNG's density in its own channels, its cells and outlines, its name, and
+the selection drawn in it, outlined as the main view's (`panelScreenshot.ts`).
+The legend and axes stay the main view's; a panel coloured by an annotation
+set of its own has that set's legend, of its shown classes. A
 panel has a scale
 bar of its own where its unit is known: the open dataset's own panels in
 the main view's unit, a section registered to it in µm. A section in
