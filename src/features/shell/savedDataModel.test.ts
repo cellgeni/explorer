@@ -8,6 +8,10 @@ import {
   clearVolumePlaneCache,
   createVolumePlaneCache,
 } from '../../data/volumePlaneCache'
+import {
+  clearTranscriptScanCache,
+  createTranscriptScanCache,
+} from '../../data/transcriptScanCache'
 import { memoryStorage } from '../../test/memoryStorage'
 import {
   forgetAccessUrls,
@@ -100,6 +104,15 @@ async function filledTargets(): Promise<{
     },
     new Uint8Array([5, 6]),
   )
+  await createTranscriptScanCache({ indexedDB: indexedDb })?.write(
+    {
+      namespace: 'atera-scan',
+      url: 'https://example.invalid/transcripts.zarr.zip',
+      version: '48600000000',
+      selection: '{"kind":"box"}',
+    },
+    new Uint8Array([7]),
+  )
 
   // Other pages on cellgeni.github.io share both storages.
   local.setItem('other-project.theme', 'dark')
@@ -112,6 +125,7 @@ async function filledTargets(): Promise<{
       session,
       clearByteRanges: () => clearPersistentByteRangeCache(indexedDb),
       clearVolumePlanes: () => clearVolumePlaneCache(indexedDb),
+      clearTranscriptScans: () => clearTranscriptScanCache(indexedDb),
     },
     local,
     session,
@@ -147,6 +161,7 @@ describe('Clear Saved Data', () => {
     const databases = (await indexedDb.databases()).map((database) => database.name)
     expect(databases).not.toContain('cellgeni-byte-range-cache')
     expect(databases).not.toContain('cellgeni-volume-planes')
+    expect(databases).not.toContain('cellgeni-transcript-scans')
 
     expect(local.getItem('other-project.theme')).toBe('dark')
     expect(local.getItem('explorer')).toBe('a key that only starts like ours')
