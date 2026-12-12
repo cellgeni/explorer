@@ -56,7 +56,11 @@ post-Xenium skin scan in BioImage Archive `S-BIAD3788`
       15 s per channel against EBI. Closed by the optimization pass's O10
       (2026-11-26): see
       [Auto-Contrast Reads Tiles Together](optimization-pass/2026-11-26-auto-contrast-reads-tiles-together.md).
-- [ ] A QPTIFF can be added over Xenium as a custom image layer, but only
+- [x] A QPTIFF can be added over Xenium as a custom image layer, but only
       placed by its own pixel size from the dataset's origin: it is not
       registered (moved, scaled or rotated), and the alignment CSV Xenium
-      Explorer writes is not read.
+      Explorer writes is not read. **Not pursued.** **DECISION** (2026-12-12,
+      the user): registering a QPTIFF over Xenium is not pursued any
+      further. Xenium Explorer's alignment CSV needs a matched H&E, most
+      likely an NDPI, SVS or OME-TIFF; for now reading it is not followed
+      either.
