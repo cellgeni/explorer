@@ -215,6 +215,40 @@ export function CustomImageLayers({
 
   return (
     <>
+      {model.datasetImages.length === 0 ? null : (
+        <div
+          className="custom-layer-form dataset-image-layers"
+          role="group"
+          aria-labelledby={`${customLayerUrlInputId}-store-images`}
+        >
+          <span id={`${customLayerUrlInputId}-store-images`}>Store images</span>
+          <ul>
+            {model.datasetImages.map((image) => {
+              const added = model.layers.some((layer) => layer.image.url === image.url)
+
+              return (
+                <li key={image.url}>
+                  <button
+                    type="button"
+                    className="secondary-action"
+                    disabled={!model.loadEnabled || isCustomLayerLoading || added}
+                    title={
+                      added
+                        ? `${image.name} is shown as a layer`
+                        : `Show ${image.name} as a layer over the image, placed by the store's transformations`
+                    }
+                    onClick={() => {
+                      void model.onLoad(image.url)
+                    }}
+                  >
+                    {added ? `${image.name} added` : `Add ${image.name}`}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
       <form
         className="custom-layer-form"
         aria-label="Add custom image layer"

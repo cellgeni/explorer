@@ -900,7 +900,10 @@ with a post-Xenium H&E, for example.
   is not moved, scaled or rotated. A post-Xenium H&E must be registered to
   the morphology image first: resampled to its frame and saved with its pixel
   size (0.2125 µm for Xenium). The alignment CSV Xenium Explorer writes is
-  not read.
+  not read. An image group of a SpatialData dataset's own store, in the
+  coordinate system shown (`…/sample.zarr/images/he`), is the exception: the
+  store places it by its transformation
+  ([Other Images As Layers](./modalities/spatialdata.md#other-images-as-layers)).
 - A link that lists custom image layers (`customImageUrl=`) opens those in
   place of the manifest's, at the link's opacities. The app's links leave the
   manifest's layers out while they are what is shown, list the layers when

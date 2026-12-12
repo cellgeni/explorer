@@ -78,6 +78,7 @@ export function testImageSectionModel(
     customLayers: {
       loadEnabled: true,
       layers: [],
+      datasetImages: [],
       loadState: { status: 'idle' },
       opacities: {},
       onLoad: vi.fn(async () => true),

@@ -43,6 +43,13 @@ export function customMorphologyLayerLoadFailed<ErrorType>(
   return { status: 'error', url, error }
 }
 
+// An image of the open dataset that can be added as a layer: a SpatialData
+// store's other images in the coordinate system shown.
+export interface DatasetImageLayerChoice {
+  readonly name: string
+  readonly url: string
+}
+
 export interface CustomImageToOpen {
   readonly url: string
   readonly opacity?: number

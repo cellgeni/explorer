@@ -28,6 +28,7 @@ function input(overrides: Partial<ImageSectionModelInput> = {}): ImageSectionMod
     customLayerLoadState: { status: 'idle' },
     customLayerOpacities: {},
     customLayers: [],
+    datasetImageLayers: [],
     handleAutoContrast: vi.fn(),
     handleLoadCustomLayer: vi.fn(async () => true),
     handleRemoveCustomLayer: vi.fn(),

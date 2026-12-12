@@ -1,4 +1,5 @@
 import type {
+  SpatialDataImageLayer,
   SpatialDataSelection,
   SpatialDataSummary,
 } from '../../datasets/spatialDataDataset'
@@ -15,6 +16,8 @@ export type SpatialDataControlState =
       readonly coordinateSystems: readonly string[]
       readonly image?: string
       readonly images: readonly string[]
+      // The coordinate system's other images, offered as image layers.
+      readonly imageLayers: readonly SpatialDataImageLayer[]
       // The nucleus shapes element, when the store has one.
       readonly nuclei?: string
       // The points element shown as transcripts, when the store has one.
@@ -63,6 +66,7 @@ export function spatialDataControlReady(
     coordinateSystems: summary.coordinateSystems,
     ...(summary.image === undefined ? {} : { image: summary.image }),
     images: summary.images,
+    imageLayers: summary.imageLayers,
     ...(summary.nuclei === undefined ? {} : { nuclei: summary.nuclei }),
     ...(summary.points === undefined ? {} : { points: summary.points }),
     cellLabels: summary.cellLabels,
