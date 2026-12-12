@@ -1206,6 +1206,7 @@ function LinkedSectionPanel({
     url: entry.url,
     loaders: toolLoaders,
     pick: tools.pick,
+    loadBoundaryElements: boundaryLoaders?.loadBoundaryElements ?? null,
   })
   const handleSelect = useCallback(
     (shown: RoiSelection) => {
