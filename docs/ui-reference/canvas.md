@@ -245,7 +245,12 @@ settings:
   which holds each one's cell and z (the Zarr has no cell), at `Min QV` and
   `Gene-only calls`; only the selected genes when the Feature filter is on
   Selected genes. A lasso is read through DuckDB's spatial extension, as
-  `Export Transcripts` reads it.
+  `Export Transcripts` reads it. A run without `transcripts.parquet` (its
+  manifest declares it `null`, its folder's listing leaves it out, or the
+  host answers 404 or 403) has the selection read from
+  `transcripts.zarr.zip` instead, with each transcript's z and QV but no
+  cell, since the Zarr holds none: the view colours by gene (`Cell` and
+  `Unassigned` are off), leaves the cells out of the summary, and says why.
 - **Atera**: the selected genes' transcripts from `transcripts.zarr.zip`, as
   its transcript layer and export read them. With no gene selected the view
   draws the outlines only and offers `Show the top 10 genes`, enabled once

@@ -216,6 +216,28 @@ describe('exact transcripts from transcripts.zarr.zip', () => {
     expect(transcriptZarrPassShare(level, { minQv: 0, geneOnly: false })).toBe(1)
   })
 
+  it('keeps only the points in a shape within the box, before the point limit', async () => {
+    const view = {
+      minX: micrometers(0),
+      minY: micrometers(0),
+      maxX: micrometers(GRID_SIZE * 4 - 1),
+      maxY: micrometers(GRID_SIZE - 1),
+    }
+    const url = serve(transcriptZarr(['0,0', '1,0', '2,0', '3,0']))
+    const all = await loadTranscriptZarrViewport(url, view, { minQv: 20 })
+    const firstTile = all.points[0]?.position.x ?? 0
+
+    const result = await loadTranscriptZarrViewport(url, view, {
+      minQv: 20,
+      pointLimit: 1,
+      contains: (point) => point.x > firstTile,
+    })
+
+    expect(result.points).toHaveLength(1)
+    expect(result.points[0]?.position.x).toBeGreaterThan(firstTile)
+    expect(result.hitPointLimit).toBe(true)
+  })
+
   it('fails, rather than show invalid transcripts, when valid cannot be read', async () => {
     const url = serve(transcriptZarrWithValid())
     const view = {

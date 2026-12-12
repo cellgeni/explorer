@@ -152,6 +152,9 @@ export interface TranscriptViewportResult {
 export interface TranscriptRegionResult {
   readonly points: readonly TranscriptPoint[]
   readonly hitPointLimit: boolean
+  // Why the transcripts have no cells, where their source holds none (a
+  // Xenium run with transcripts.zarr.zip but no transcripts.parquet).
+  readonly cellsUnavailable?: string
 }
 
 export interface TranscriptAggregateResult {
