@@ -10,6 +10,8 @@ import {
 } from '../../components/viewerMeasurements'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
+import type { RoiSelection } from '../../data/roiSelection'
+import { screenshotSelectionPaths } from '../screenshot/screenshotOverlay'
 import { screenshotFrame } from '../screenshot/screenshotPlan'
 import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
 import type {
@@ -20,8 +22,9 @@ import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 
 // A panel beside the main view in a screenshot: its image in its own
-// channels, its cells and outlines as it draws them, its name, and the
-// legend of an annotation set of its own (plan 30-D10). It has a
+// channels, its cells and outlines as it draws them, its name, the legend of
+// an annotation set of its own (plan 30-D10), and the selection drawn in it,
+// outlined as the main view's selection is. It has a
 // scale bar where its length unit is known: the open dataset's own panels
 // have the main view's, and a section registered to the open dataset (one
 // coordinate system) is in µm, as the main view's coordinates are. Another
@@ -94,6 +97,9 @@ export interface PanelScreenshotInput {
   // Its own legend; none while it colours its cells as the main view does,
   // whose legend covers them.
   readonly legend?: readonly ViewerLegendSection[]
+  // The selection drawn in it, in the coordinates it shows; null or left
+  // out without one.
+  readonly selection?: RoiSelection | null
   readonly units: ScreenshotUnits | null
   readonly loading: boolean
   readonly maxConcurrentTileRequests: number
@@ -137,7 +143,9 @@ export function panelScreenshotSnapshot(
             ),
       axes: null,
       legend: shown ? (input.legend ?? []) : [],
-      selections: [],
+      selections: shown
+        ? screenshotSelectionPaths([], input.selection ?? null, null, viewState, frame)
+        : [],
     },
     cells: null,
     unitLabel: units?.label ?? 'units',

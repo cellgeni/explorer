@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { micrometers } from '../../data/coords'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import {
   panelScreenshotSnapshot,
@@ -114,6 +115,32 @@ describe('panels in a screenshot', () => {
     expect(panelScreenshotSnapshot(input({ legend })).overlays.legend).toBe(legend)
     expect(
       panelScreenshotSnapshot(input({ legend, viewState: null })).overlays.legend,
+    ).toEqual([])
+  })
+
+  it('outlines the selection drawn in it, as the main view’s selection', () => {
+    // 20 µm square around the view's centre (100, 50), at 2 px per µm on a
+    // 640 × 800 frame.
+    const selection = {
+      kind: 'box' as const,
+      bbox: {
+        minX: micrometers(90),
+        maxX: micrometers(110),
+        minY: micrometers(40),
+        maxY: micrometers(60),
+      },
+    }
+    const [path, ...rest] = panelScreenshotSnapshot(input({ selection })).overlays
+      .selections
+
+    expect(rest).toEqual([])
+    expect(path).toMatchObject({ color: null, saved: false })
+    for (const value of ['300', '340', '380', '420']) {
+      expect(path?.d).toContain(value)
+    }
+    // Without a view, nothing is outlined.
+    expect(
+      panelScreenshotSnapshot(input({ selection, viewState: null })).overlays.selections,
     ).toEqual([])
   })
 
