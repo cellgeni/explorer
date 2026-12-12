@@ -46,6 +46,8 @@ export interface ZipStoreWithEntries {
   // Where an entry is in the zip, for readers that fetch many entries in one
   // range (Atera's transcript scan); undefined for an entry not listed.
   readonly entryPlace: (name: string) => ZipEntryPlace | undefined
+  // The zip's version, as the byte-range cache names it (byteRangeFileVersion).
+  readonly version: () => Promise<string>
 }
 
 // An entry's local header offset in the zip, the length of its name, its
@@ -86,6 +88,7 @@ export async function cachedZipFileStoreWithEntries(
     entryNames,
     entryPlace: (name) =>
       Object.hasOwn(listed, name) ? zipEntryPlace(listed[name]) : undefined,
+    version: () => reader.version(),
   }
 }
 
@@ -144,6 +147,10 @@ export class CachedHttpRangeReader {
 
   async getLength(): Promise<number> {
     return (await this.readHead()).byteLength
+  }
+
+  async version(): Promise<string> {
+    return (await this.readHead()).version
   }
 
   // Notes the entries of the zip's directory (`ZipInfo.entries`, from unzipit),
