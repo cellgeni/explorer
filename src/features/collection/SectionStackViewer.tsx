@@ -49,6 +49,7 @@ import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewSt
 import type { LinkedSectionsColoring } from './LinkedSections'
 import { sectionOverlay } from './linkedSectionLayers'
 import type { PanelBoundaryLoaders } from './panelBoundaries'
+import { stackImageOrder } from './stackImageOrder'
 import { sectionFootprint } from './stackFootprint'
 import {
   stackBoundaryShare,
@@ -403,28 +404,6 @@ export function SectionStackViewer({
     [inputs, showContext],
   )
   const contextVisible = !(moving && heavy)
-  const stackOptions = useMemo(
-    () => ({
-      colorScale,
-      radiusScale: cellPointScale,
-      showContext,
-      contextVisible,
-      imageOpacity,
-      outlineOpacity: cellBoundaryOpacity,
-    }),
-    [
-      cellBoundaryOpacity,
-      cellPointScale,
-      colorScale,
-      contextVisible,
-      imageOpacity,
-      showContext,
-    ],
-  )
-  const stack = useMemo(
-    () => sectionStackLayers(inputs, stackOptions),
-    [inputs, stackOptions],
-  )
   const extent = useMemo(
     (): [number, number, number] =>
       frame === null
@@ -441,6 +420,46 @@ export function SectionStackViewer({
   const shownViewState = useMemo(
     () => viewState ?? fittedVolumeViewState(extent, size ?? DEFAULT_SIZE),
     [extent, size, viewState],
+  )
+  // The images' planes, farthest from the camera first, so each blends over
+  // those behind it from either side of the stack (stackImageOrder); as
+  // text, so the layers are made again only when the order changes.
+  const imageOrderKey = useMemo(
+    () =>
+      !showImages || cellsMode
+        ? ''
+        : stackImageOrder(
+            shownViewState,
+            size ?? DEFAULT_SIZE,
+            inputs.map((input) => (input?.image == null ? null : input.modelMatrix)),
+          ).join(','),
+    [cellsMode, inputs, shownViewState, showImages, size],
+  )
+  const stackOptions = useMemo(
+    () => ({
+      colorScale,
+      radiusScale: cellPointScale,
+      showContext,
+      contextVisible,
+      imageOpacity,
+      outlineOpacity: cellBoundaryOpacity,
+      ...(imageOrderKey === ''
+        ? {}
+        : { imageOrder: imageOrderKey.split(',').map(Number) }),
+    }),
+    [
+      cellBoundaryOpacity,
+      cellPointScale,
+      colorScale,
+      contextVisible,
+      imageOpacity,
+      imageOrderKey,
+      showContext,
+    ],
+  )
+  const stack = useMemo(
+    () => sectionStackLayers(inputs, stackOptions),
+    [inputs, stackOptions],
   )
   // The part of each section in view, for the outlines and transcripts read
   // for it. Where a section lies is its model matrix's (baseInputs).

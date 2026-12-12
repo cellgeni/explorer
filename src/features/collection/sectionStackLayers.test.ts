@@ -552,6 +552,38 @@ describe('sectionStackLayers section images, outlines and transcripts', () => {
     expect(plane.opacity).toBe(DEFAULT_STACK_IMAGE_OPACITY)
   })
 
+  it('draws the images in the order given, farthest from the camera first', () => {
+    const second = Float32Array.of(...MATRIX.slice(0, 14), 80, 1)
+    const imageIds = (imageOrder?: readonly number[]) =>
+      sectionStackLayers(
+        [
+          section({ image: PLANE }),
+          section({ modelMatrix: second, image: PLANE }),
+          section({ modelMatrix: second, image: PLANE }),
+        ],
+        imageOrder === undefined ? OPTIONS : { ...OPTIONS, imageOrder },
+      )
+        .layers.map((layer) => props(layer).id)
+        .filter((id) => id?.endsWith('-image'))
+
+    expect(imageIds()).toEqual([
+      'section-stack-0-image',
+      'section-stack-1-image',
+      'section-stack-2-image',
+    ])
+    expect(imageIds([2, 0, 1])).toEqual([
+      'section-stack-2-image',
+      'section-stack-0-image',
+      'section-stack-1-image',
+    ])
+    // A section the order leaves out is drawn after, in section order.
+    expect(imageIds([1])).toEqual([
+      'section-stack-1-image',
+      'section-stack-0-image',
+      'section-stack-2-image',
+    ])
+  })
+
   it('draws the images at the Image opacity', () => {
     const { layers } = sectionStackLayers([section({ image: PLANE })], {
       ...OPTIONS,
