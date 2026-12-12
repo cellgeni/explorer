@@ -336,6 +336,153 @@ describe('runDatasetDiagnostics', () => {
     })
   })
 
+  // A bucket that lists its folders shows every chunk that is there, so a
+  // missing chunk between two sampled ones is found; the sample is still
+  // requested, since a listed chunk can be unreadable.
+  it('checks every table chunk against the folder listings of a bucket that lists them', async () => {
+    const storeUrl = 'https://example.test/listed-table.sdata.zarr'
+    const array = (shape: number) => ({
+      zarr_format: 2,
+      shape: [shape],
+      chunks: [1],
+      dtype: '<f4',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    })
+    const metadata = {
+      zarr_consolidated_format: 1,
+      metadata: {
+        '.zgroup': { zarr_format: 2 },
+        'tables/table/.zgroup': { zarr_format: 2 },
+        'tables/table/.zattrs': { region: 'cells', instance_key: 'cell_id' },
+        'tables/table/X/.zgroup': { zarr_format: 2 },
+        'tables/table/X/data/.zarray': array(3_000),
+        'tables/table/obs/.zgroup': { zarr_format: 2 },
+        'tables/table/obs/area/.zarray': array(10),
+      },
+    }
+    // Chunk 1,501 is not uploaded and falls between two sampled chunks; chunk
+    // 0 is uploaded but not public.
+    const absent = 'tables/table/X/data/1501'
+    const forbidden = 'tables/table/X/data/0'
+    const listings: string[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.pathname.endsWith('/zmetadata')) return Response.json(metadata)
+
+      if (url.searchParams.get('list-type') === '2') {
+        const prefix = url.searchParams.get('prefix') ?? ''
+        listings.push(prefix)
+        const folder = prefix.slice('listed-table.sdata.zarr/'.length, -1)
+        const count = folder === 'tables/table/X/data' ? 3_000 : 10
+        const keys = Array.from({ length: count }, (_, chunk) => `${folder}/${chunk}`)
+          .filter((key) => key !== absent)
+          .map((key) => `<Contents><Key>listed-table.sdata.zarr/${key}</Key></Contents>`)
+        return new Response(
+          `<ListBucketResult><IsTruncated>false</IsTruncated>${keys.join('')}</ListBucketResult>`,
+          { headers: { 'Content-Type': 'application/xml' } },
+        )
+      }
+
+      if (init?.method !== 'HEAD') return new Response(null, { status: 404 })
+      const key = url.pathname.slice('/listed-table.sdata.zarr/'.length)
+      return new Response(null, {
+        status: key === forbidden ? 403 : key === absent ? 404 : 200,
+      })
+    }) as unknown as typeof fetch
+
+    const report = await runDatasetDiagnostics(storeUrl, {
+      fetcher,
+      detectDataset: vi.fn(async () => ({
+        platform: 'spatialdata' as const,
+        baseUrl: storeUrl,
+        spatialDataUrl: storeUrl,
+        checked: [],
+      })),
+      rangeValidator: vi.fn(async () => undefined),
+    })
+
+    // One listing per array folder, at the bucket root.
+    expect(listings.sort()).toEqual([
+      'listed-table.sdata.zarr/tables/table/X/data/',
+      'listed-table.sdata.zarr/tables/table/obs/area/',
+    ])
+    expect(
+      report.checks.find((check) => check.id === 'spatialdata-table-chunks'),
+    ).toMatchObject({
+      status: 'fail',
+      message:
+        '2 of 3,010 listed (1,999 of them requested) table chunks missing or unreadable: tables/table/X/data/0 (HTTP 403), tables/table/X/data/1501 (not in the listing)',
+    })
+  })
+
+  // A bucket that refuses keys it does not hold (as Sanger's do) answers 403
+  // for a chunk the writer skipped; the listing shows it is missing.
+  it('reads a 403 for a chunk the folder listing lacks as missing', async () => {
+    const storeUrl = 'https://example.test/refusing.sdata.zarr'
+    const metadata = {
+      zarr_consolidated_format: 1,
+      metadata: {
+        '.zgroup': { zarr_format: 2 },
+        'tables/table/.zgroup': { zarr_format: 2 },
+        'tables/table/.zattrs': { region: 'cells', instance_key: 'cell_id' },
+        'tables/table/X/.zgroup': { zarr_format: 2 },
+        'tables/table/X/data/.zarray': {
+          zarr_format: 2,
+          shape: [3],
+          chunks: [1],
+          dtype: '<f4',
+          compressor: null,
+          fill_value: 0,
+          order: 'C',
+          filters: null,
+          dimension_separator: '/',
+        },
+      },
+    }
+    const skipped = 'tables/table/X/data/2'
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      if (url.pathname.endsWith('/zmetadata')) return Response.json(metadata)
+
+      if (url.searchParams.get('list-type') === '2') {
+        const keys = ['tables/table/X/data/0', 'tables/table/X/data/1'].map(
+          (key) => `<Contents><Key>refusing.sdata.zarr/${key}</Key></Contents>`,
+        )
+        return new Response(
+          `<ListBucketResult><IsTruncated>false</IsTruncated>${keys.join('')}</ListBucketResult>`,
+          { headers: { 'Content-Type': 'application/xml' } },
+        )
+      }
+
+      if (init?.method !== 'HEAD') return new Response(null, { status: 404 })
+      const key = url.pathname.slice('/refusing.sdata.zarr/'.length)
+      return new Response(null, { status: key === skipped ? 403 : 200 })
+    }) as unknown as typeof fetch
+
+    const report = await runDatasetDiagnostics(storeUrl, {
+      fetcher,
+      detectDataset: vi.fn(async () => ({
+        platform: 'spatialdata' as const,
+        baseUrl: storeUrl,
+        spatialDataUrl: storeUrl,
+        checked: [],
+      })),
+      rangeValidator: vi.fn(async () => undefined),
+    })
+
+    expect(
+      report.checks.find((check) => check.id === 'spatialdata-table-chunks'),
+    ).toMatchObject({
+      status: 'warning',
+      message:
+        '1 of 3 table chunks missing or unreadable: tables/table/X/data/2 (not in the listing). Numeric chunks read as fill values; this is only expected when the writer skipped empty chunks.',
+    })
+  })
+
   // The H5AD reader downloads a file up to 300 MiB whole on a host that does
   // not answer Range requests (EXP-228).
   it('warns, not fails, for an H5AD file read whole on a host without Range', async () => {
@@ -967,6 +1114,105 @@ describe('runDatasetDiagnostics', () => {
     } finally {
       setSpatialDataSelection(storeUrl, undefined)
     }
+  })
+
+  it("checks every chunk of an image's levels against a bucket's listings, and requests the first", async () => {
+    const storeUrl = 'https://example.test/listed-image.sdata.zarr'
+    const cyx = [{ name: 'c' }, { name: 'y' }, { name: 'x' }]
+    const array = (shape: number[]) => ({
+      zarr_format: 2,
+      shape,
+      chunks: [1, 2, 2],
+      dtype: '<u2',
+      compressor: null,
+      fill_value: 0,
+      order: 'C',
+      filters: null,
+      dimension_separator: '/',
+    })
+    // Level 0 is 4 × 4 in 2 × 2 chunks, level 1 one chunk; level 0 lacks the
+    // chunk over empty background at row 1, column 1.
+    const present = new Set([
+      'images/he/0/0/0/0',
+      'images/he/0/0/0/1',
+      'images/he/0/0/1/0',
+      'images/he/1/0/0/0',
+    ])
+    const requested: string[] = []
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+
+      if (url.pathname.endsWith('/zmetadata')) {
+        return Response.json({
+          zarr_consolidated_format: 1,
+          metadata: {
+            '.zgroup': { zarr_format: 2 },
+            'images/he/.zgroup': { zarr_format: 2 },
+            'images/he/.zattrs': {
+              multiscales: [
+                {
+                  axes: cyx,
+                  datasets: [{ path: '0' }, { path: '1' }],
+                  coordinateTransformations: [
+                    {
+                      type: 'scale',
+                      scale: [1, 1, 1],
+                      input: { axes: cyx },
+                      output: { name: 'global', axes: cyx },
+                    },
+                  ],
+                },
+              ],
+            },
+            'images/he/0/.zarray': array([1, 4, 4]),
+            'images/he/1/.zarray': array([1, 2, 2]),
+          },
+        })
+      }
+
+      if (url.searchParams.get('list-type') === '2') {
+        const prefix = url.searchParams.get('prefix') ?? ''
+        const folder = prefix.slice('listed-image.sdata.zarr/'.length)
+        const keys = [...present]
+          .filter(
+            (key) => key.startsWith(folder) && !key.slice(folder.length).includes('/'),
+          )
+          .map((key) => `<Contents><Key>listed-image.sdata.zarr/${key}</Key></Contents>`)
+        return new Response(
+          `<ListBucketResult><IsTruncated>false</IsTruncated>${keys.join('')}</ListBucketResult>`,
+          { headers: { 'Content-Type': 'application/xml' } },
+        )
+      }
+
+      if (init?.method === 'HEAD') {
+        requested.push(url.pathname.slice('/listed-image.sdata.zarr/'.length))
+      }
+
+      return new Response(null, { status: 200 })
+    }) as unknown as typeof fetch
+
+    const report = await runDatasetDiagnostics(storeUrl, {
+      detectDataset: vi.fn(async () => ({
+        platform: 'spatialdata' as const,
+        baseUrl: storeUrl,
+        spatialDataUrl: storeUrl,
+        checked: [],
+      })),
+      fetcher,
+      rangeValidator: vi.fn(async () => undefined),
+    })
+
+    expect(
+      report.checks.find((check) => check.id === 'spatialdata-image-chunk'),
+    ).toMatchObject({
+      status: 'pass',
+      message:
+        '4 of 5 chunks in 2 levels listed. The other 1, all in finer levels, read as empty, as when the writer skips empty chunks: images/he/0/0/1/1 (not in the listing)',
+    })
+    // Only the coarsest level's first chunk is requested.
+    expect(requested.filter((key) => key.startsWith('images/'))).toEqual([
+      'images/he/1/0/0/0',
+    ])
   })
 
   it('checks Atera files at the paths experiment.spatial lists', async () => {

@@ -68,6 +68,7 @@ import { H5AD_MAX_FILE_BYTES } from '../datasets/h5adFormat'
 import { visiumHdFilteredBarcodesPath } from '../datasets/visiumHdStrategy'
 import type { ZippedZarrStore } from '../zarr/zarrZipStore'
 import { isIcechunkUrl } from '../zarr/icechunkUrl'
+import { createZarrFolderLister, type ZarrFolderLister } from '../zarr/zarrFolderLister'
 import { isBdvHdf5CandidateUrl } from '../bdv/bdvUrl'
 import type { IcechunkRepository } from '../zarr/icechunkStore'
 import { fetcherWithSignal, isAbortError } from '../utils/abort'
@@ -966,6 +967,12 @@ async function runSpatialDataDiagnostics(
         ? (targets) => storeChunkProbes(store, targets)
         : (targets) => probeChunks(url, targets, options)
   const everyChunk = zip !== undefined
+  // Over HTTP, a host that lists the store's folders has every table chunk
+  // checked against them.
+  const list =
+    zip === undefined && !icechunk
+      ? folderListingChunkLister(createZarrFolderLister(url, options.fetcher))
+      : null
   const maxTableChunks = everyChunk
     ? Infinity
     : icechunk
@@ -990,6 +997,7 @@ async function runSpatialDataDiagnostics(
     checks.push(
       await checkSpatialDataTableChunks(url, store, catalog, view, probe, {
         maxChunks: maxTableChunks,
+        list,
       }),
     )
   }
@@ -998,6 +1006,7 @@ async function runSpatialDataDiagnostics(
     checks.push(
       await checkSpatialDataRasterChunks(url, store, view.image.element, probe, {
         everyChunk,
+        list,
       }),
     )
   }
@@ -1007,6 +1016,7 @@ async function runSpatialDataDiagnostics(
     checks.push(
       await checkSpatialDataRasterChunks(url, store, entry.element, probe, {
         everyChunk,
+        list,
       }),
     )
   }
@@ -1052,6 +1062,7 @@ async function runSpatialDataDiagnostics(
     checks.push(
       await checkSpatialDataRasterChunks(url, store, nucleusLabels, probe, {
         everyChunk,
+        list,
       }),
     )
   }
@@ -1066,7 +1077,8 @@ const SPATIALDATA_CHUNK_CHECK_CONCURRENCY = 8
 
 interface ChunkProbe {
   readonly key: string
-  readonly status: number | 'error'
+  // HTTP status, a failed request, or not in the host's folder listing.
+  readonly status: number | 'error' | 'unlisted'
   readonly stringArray: boolean
 }
 
@@ -1076,6 +1088,25 @@ interface ChunkTarget {
 }
 
 type ChunkProber = (targets: readonly ChunkTarget[]) => Promise<readonly ChunkProbe[]>
+// Which chunks a host's folder listings hold, or null when it lists none of
+// their folders, or more folders than a check may list.
+type ChunkLister = (
+  targets: readonly ChunkTarget[],
+) => Promise<readonly ChunkProbe[] | null>
+
+// Missing rather than unreadable: absent from a zip or a listing, or a 404.
+function chunkMissing(probe: ChunkProbe): boolean {
+  return probe.status === 404 || probe.status === 'unlisted'
+}
+
+// A requested chunk's answer over its listing, except a 403 for a chunk the
+// listing lacks: a bucket that refuses keys it does not hold (as Sanger's
+// do) answers so for a missing chunk.
+function listedOrRead(listed: ChunkProbe, read: ChunkProbe | undefined): ChunkProbe {
+  return read === undefined || (read.status === 403 && listed.status === 'unlisted')
+    ? listed
+    : read
+}
 
 // Zarr reads absent chunks as fill values, so an interrupted upload loads
 // without errors but with empty columns. Each table chunk is probed to find
@@ -1087,7 +1118,7 @@ async function checkSpatialDataTableChunks(
   catalog: SpatialDataCatalog,
   view: SpatialDataView,
   probe: ChunkProber,
-  options: { readonly maxChunks: number },
+  options: { readonly maxChunks: number; readonly list?: ChunkLister | null },
 ): Promise<DatasetDiagnosticCheck> {
   const { maxChunks } = options
   const startedAt = Date.now()
@@ -1120,14 +1151,25 @@ async function checkSpatialDataTableChunks(
   ]
   const total = ordered.reduce((sum, array) => sum + zarrChunkCount(array.metadata), 0)
   const checked = sampleTableChunks(ordered, maxChunks)
-
-  const probes = await probe(checked)
+  // A host that lists the arrays' folders shows every chunk that is there;
+  // the sample is still requested, since a listed chunk can be unreadable
+  // (a bucket answers 403 for one uploaded but not yet public).
+  const listed =
+    options.list == null ? null : await options.list(sampleTableChunks(ordered, Infinity))
+  const read = await probe(checked)
+  const readByKey = new Map(read.map((chunk) => [chunk.key, chunk]))
+  const probes =
+    listed === null
+      ? read
+      : listed.map((chunk) => listedOrRead(chunk, readByKey.get(chunk.key)))
   const failed = probes.filter((probe) => probe.status !== 200 && probe.status !== 206)
-  const blocking = failed.filter((probe) => probe.status !== 404 || probe.stringArray)
+  const blocking = failed.filter((probe) => !chunkMissing(probe) || probe.stringArray)
   const scope =
-    checked.length < total
-      ? `${checked.length.toLocaleString()} sampled of ${total.toLocaleString()}`
-      : checked.length.toLocaleString()
+    listed !== null && checked.length < total
+      ? `${total.toLocaleString()} listed (${checked.length.toLocaleString()} of them requested)`
+      : checked.length < total
+        ? `${checked.length.toLocaleString()} sampled of ${total.toLocaleString()}`
+        : checked.length.toLocaleString()
 
   return diagnosticCheck({
     id: 'spatialdata-table-chunks',
@@ -1213,13 +1255,15 @@ function sampleTableChunks(
 
 // The first chunk of an image's or labels element's coarsest level, or with
 // `everyChunk` (a zip, checked against its directory) every chunk of every
-// level.
+// level. A host that lists the levels' folders (`list`) has every chunk of
+// every level checked against the listings, or of the coarsest level when
+// the finer ones have too many folders, and the first chunk requested.
 async function checkSpatialDataRasterChunks(
   url: string,
   store: SpatialDataStore,
   element: SpatialDataElement,
   probe: ChunkProber,
-  options: { readonly everyChunk: boolean },
+  options: { readonly everyChunk: boolean; readonly list?: ChunkLister | null },
 ): Promise<DatasetDiagnosticCheck> {
   const startedAt = Date.now()
   const isImage = element.kind === 'images'
@@ -1232,24 +1276,26 @@ async function checkSpatialDataRasterChunks(
     .map((dataset) => recordValue(dataset)?.path)
     .filter((path): path is string => typeof path === 'string')
     .map((path) => `${element.path}/${path}`)
-  const checkedLevels = options.everyChunk ? levelPaths : levelPaths.slice(-1)
-  const targets: ChunkTarget[] = []
+  const targetsAt = async (levels: readonly string[], every: boolean) => {
+    const targets: ChunkTarget[] = []
 
-  for (const levelPath of checkedLevels) {
-    const metadata = await readZarrArrayMetadata(store, levelPath)
-    const chunkKeys =
-      metadata === null
-        ? []
-        : zarrChunkKeys(metadata, options.everyChunk ? {} : { limit: 1 })
+    for (const levelPath of levels) {
+      const metadata = await readZarrArrayMetadata(store, levelPath)
+      const chunkKeys =
+        metadata === null ? [] : zarrChunkKeys(metadata, every ? {} : { limit: 1 })
 
-    for (const chunkKey of chunkKeys) {
-      targets.push({ key: `${levelPath}/${chunkKey}`, stringArray: false })
+      for (const chunkKey of chunkKeys) {
+        targets.push({ key: `${levelPath}/${chunkKey}`, stringArray: false })
+      }
     }
-  }
 
+    return targets
+  }
+  const coarsest = levelPaths.slice(-1)
+  const firstTargets = await targetsAt(coarsest, false)
   const id = isImage ? 'spatialdata-image-chunk' : `spatialdata-labels-${element.name}`
   const label = `SpatialData ${isImage ? 'image' : 'labels'} ${element.name}`
-  const firstTarget = targets[0]
+  const firstTarget = firstTargets[0]
 
   if (firstTarget === undefined) {
     return diagnosticCheck({
@@ -1263,22 +1309,46 @@ async function checkSpatialDataRasterChunks(
     })
   }
 
-  const probes = await probe(targets)
-  const failed = probes.filter((chunk) => chunk.status !== 200 && chunk.status !== 206)
-  const status =
-    failed.length === 0
-      ? 'pass'
-      : failed.every((chunk) => chunk.status === 404)
-        ? 'warning'
-        : 'fail'
+  let listed: {
+    readonly levels: readonly string[]
+    readonly targets: ChunkTarget[]
+  } | null = null
+  let probes: readonly ChunkProbe[] | null = null
 
-  if (!options.everyChunk) {
+  if (options.everyChunk) {
+    listed = { levels: levelPaths, targets: await targetsAt(levelPaths, true) }
+    probes = await probe(listed.targets)
+  } else if (options.list != null) {
+    for (const levels of levelPaths.length > 1 ? [levelPaths, coarsest] : [coarsest]) {
+      const targets = await targetsAt(levels, true)
+      const present = await options.list(targets)
+
+      if (present !== null) {
+        // The first chunk is requested too: a listed chunk can be unreadable.
+        const [read] = await probe([firstTarget])
+        listed = { levels, targets }
+        probes = present.map((chunk) =>
+          listedOrRead(
+            chunk,
+            read !== undefined && chunk.key === read.key ? read : undefined,
+          ),
+        )
+        break
+      }
+    }
+  }
+
+  if (listed === null || probes === null) {
+    const read = await probe(firstTargets)
+    const failed = read.filter((chunk) => chunk.status !== 200 && chunk.status !== 206)
+
     return diagnosticCheck({
       id,
       label,
       url: datasetFileUrl(url, firstTarget.key),
       required: false,
-      status,
+      status:
+        failed.length === 0 ? 'pass' : failed.every(chunkMissing) ? 'warning' : 'fail',
       message:
         failed.length === 0
           ? 'Coarsest level chunk readable'
@@ -1287,13 +1357,22 @@ async function checkSpatialDataRasterChunks(
     })
   }
 
+  const failed = probes.filter((chunk) => chunk.status !== 200 && chunk.status !== 206)
+  const status =
+    failed.length === 0 ? 'pass' : failed.every(chunkMissing) ? 'warning' : 'fail'
   // Writers such as zarr-python 3 skip chunks that hold only the fill value,
   // so finer levels of an image often lack the chunks over empty background.
   // That is only expected when the coarsest level, which covers the same
   // area, is complete.
-  const coarsestPrefix = `${checkedLevels.at(-1) ?? ''}/`
+  const coarsestPrefix = `${coarsest[0] ?? ''}/`
   const coarsestComplete = failed.every((chunk) => !chunk.key.startsWith(coarsestPrefix))
-  const scope = `${targets.length.toLocaleString()} chunks in ${checkedLevels.length.toLocaleString()} level${checkedLevels.length === 1 ? '' : 's'}`
+  const { levels, targets } = listed
+  const levelScope =
+    levels.length === levelPaths.length
+      ? `${levels.length.toLocaleString()} level${levels.length === 1 ? '' : 's'}`
+      : `the coarsest of ${levelPaths.length.toLocaleString()} levels`
+  const scope = `${targets.length.toLocaleString()} chunks in ${levelScope}`
+  const where = options.everyChunk ? 'in the zip' : 'listed'
 
   return diagnosticCheck({
     id,
@@ -1303,12 +1382,80 @@ async function checkSpatialDataRasterChunks(
     status: status === 'warning' && coarsestComplete ? 'pass' : status,
     message:
       failed.length === 0
-        ? `All ${scope} in the zip`
+        ? `All ${scope} ${where}${options.everyChunk ? '' : ', the first readable'}`
         : status === 'warning' && coarsestComplete
-          ? `${(targets.length - failed.length).toLocaleString()} of ${scope} in the zip. The other ${failed.length.toLocaleString()}, all in finer levels, read as empty, as when the writer skips empty chunks: ${describeChunkProbes(failed)}`
-          : `${failed.length.toLocaleString()} of ${scope} missing from the zip: ${describeChunkProbes(failed)}`,
+          ? `${(targets.length - failed.length).toLocaleString()} of ${scope} ${where}. The other ${failed.length.toLocaleString()}, all in finer levels, read as empty, as when the writer skips empty chunks: ${describeChunkProbes(failed)}`
+          : `${failed.length.toLocaleString()} of ${scope} ${options.everyChunk ? 'missing from the zip' : 'missing or unreadable'}: ${describeChunkProbes(failed)}`,
     startedAt,
   })
+}
+
+// Folders a check may list, at one request per folder of up to 20,000 names
+// (MAX_S3_LISTING_PAGES pages), before it samples instead.
+const SPATIALDATA_MAX_LISTED_FOLDERS = 400
+
+// Chunks checked against the folder listings of a host that lists its
+// folders (an S3 bucket that allows ListObjectsV2, or index pages), a
+// request per folder: every chunk of a table, where a HEAD each would be too
+// many. A folder is listed once for all checks.
+function folderListingChunkLister(lister: ZarrFolderLister): ChunkLister {
+  const listings = new Map<string, Promise<ReadonlySet<string> | null>>()
+  const namesIn = (folder: string) => {
+    let names = listings.get(folder)
+
+    if (names === undefined) {
+      names = lister.list(folder).then(
+        (entries) =>
+          entries === null || entries.truncated === true
+            ? null
+            : new Set(entries.files.map((file) => file.name)),
+        () => null,
+      )
+      listings.set(folder, names)
+    }
+
+    return names
+  }
+  const split = (key: string) => {
+    const slash = key.lastIndexOf('/')
+    return slash < 0
+      ? { folder: '', name: key }
+      : { folder: key.slice(0, slash), name: key.slice(slash + 1) }
+  }
+
+  return async (targets) => {
+    const folders = [...new Set(targets.map((target) => split(target.key).folder))]
+
+    if (folders.length > SPATIALDATA_MAX_LISTED_FOLDERS) {
+      return null
+    }
+
+    const names = new Map<string, ReadonlySet<string> | null>()
+    let next = 0
+    const worker = async () => {
+      while (next < folders.length) {
+        const folder = folders[next] ?? ''
+        next += 1
+        names.set(folder, await namesIn(folder))
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: SPATIALDATA_CHUNK_CHECK_CONCURRENCY }, () => worker()),
+    )
+
+    if ([...names.values()].some((listed) => listed === null)) {
+      return null
+    }
+
+    return targets.map((target) => {
+      const { folder, name } = split(target.key)
+      return {
+        ...target,
+        status: names.get(folder)?.has(name) === true ? 200 : 'unlisted',
+      }
+    })
+  }
 }
 
 function zipChunkProbes(
@@ -1439,7 +1586,9 @@ function describeChunkProbes(probes: readonly ChunkProbe[]): string {
     .map((probe) =>
       probe.status === 'error'
         ? `${probe.key} (request failed)`
-        : `${probe.key} (HTTP ${probe.status})`,
+        : probe.status === 'unlisted'
+          ? `${probe.key} (not in the listing)`
+          : `${probe.key} (HTTP ${probe.status})`,
     )
     .join(', ')
 
