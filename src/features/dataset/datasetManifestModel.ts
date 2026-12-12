@@ -14,6 +14,10 @@ import {
 } from '../morphology/morphologyChannels'
 import { formatChannelSetsLink, manifestChannelSets } from '../morphology/channelSets'
 import {
+  formatSegmentSettings,
+  manifestSegmentSettings,
+} from '../../segmentation/segmentSettings'
+import {
   manifestObservationColorMode,
   parseObservationColorMode,
 } from '../app-shell/appShellModel'
@@ -137,6 +141,10 @@ export function manifestDefaultsToShareableState(
       defaults.channelSets === undefined
         ? undefined
         : formatChannelSetsLink(manifestChannelSets(defaults.channelSets)),
+    segment:
+      defaults.segment === undefined
+        ? undefined
+        : formatSegmentSettings(manifestSegmentSettings(defaults.segment)),
     imageOpacity: defaults.imageOpacity,
     cellFillOpacity: defaults.cellFillOpacity,
     cellBoundaryOpacity: defaults.cellBoundaryOpacity,

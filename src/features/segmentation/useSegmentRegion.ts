@@ -16,7 +16,6 @@ import {
   CELLPOSE_HIGH_PERCENTILE,
   CELLPOSE_LOW_PERCENTILE,
   CELLPOSE_SAM_MODEL,
-  DEFAULT_CELLPOSE_MASK_SETTINGS,
   type CellposeInputSpec,
   type CellposeMaskSettings,
   type CellposeNetworkSettings,
@@ -34,6 +33,10 @@ import {
 import { regionLevels } from '../../segmentation/regionLevels'
 import { inputChannels } from '../../segmentation/segmentationInputs'
 import {
+  formatSegmentSettings,
+  parseSegmentSettings,
+} from '../../segmentation/segmentSettings'
+import {
   createSegmentationWorkerClient,
   type SegmentationWorkerClient,
 } from '../../segmentation/segmentationWorkerClient'
@@ -44,6 +47,7 @@ import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotat
 import { downloadBlob, type AppendDebugEvent } from '../app-shell/appRuntimeModel'
 import { readErrorMessage } from '../errors/loadErrorModel'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
+import { resolveSegmentSettings, segmentSettingsForLink } from './segmentLinkModel'
 import {
   buildCellposeExport,
   defaultSegmentInputs,
@@ -59,6 +63,7 @@ import {
   segmentLevelOptions,
   segmentRegionArea,
   segmentRegionOptions,
+  sameMaskSettings,
   sameNetworkSettings,
   VIEW_REGION,
   type RegionSizeDecision,
@@ -148,6 +153,10 @@ export interface SegmentRegionController {
   // Null without an image with channels.
   readonly model: SegmentRegionModel | null
   readonly previewBoundaries: readonly CellBoundaryDatum[]
+  // The group's settings for the link (`segment=`, plan 45, M2): the open
+  // dataset's as they came until the user changes one, and empty at the
+  // group's defaults. Null without an image or settings.
+  readonly link: string | null
 }
 
 export interface UseSegmentRegionInput {
@@ -165,12 +174,17 @@ export interface UseSegmentRegionInput {
   readonly createWorkerClient?: () => SegmentationWorkerClient
   readonly copyText?: (text: string) => Promise<void>
   readonly downloadFile?: (fileName: string, file: Blob) => void
+  // The open dataset's settings from its link, manifest or collection
+  // (`segment=`, plan 45, M2): the group starts from them and the user's
+  // changes go over them. Null when there are none.
+  readonly linkSettings?: string | null
 }
 
 const NO_BOUNDARIES: readonly CellBoundaryDatum[] = []
 // Shared, so that resetting a group already reset renders nothing.
 const IDLE: SegmentRunStatus = { kind: 'idle' }
 const NO_NORMALISATION: Readonly<Record<string, ChannelNormalisation>> = {}
+const NO_CHANGES: Partial<CellposeMaskSettings> = {}
 // Thresholds settle before the masks are computed again.
 const MASK_DEBOUNCE_MS = 250
 
@@ -197,6 +211,7 @@ export function useSegmentRegion({
   createWorkerClient = createSegmentationWorkerClient,
   copyText = copyToClipboard,
   downloadFile = downloadBlob,
+  linkSettings = null,
 }: UseSegmentRegionInput): SegmentRegionController {
   const channelOptions = useMemo(
     () => (image === null ? [] : segmentChannelOptions(image.channelLoaders)),
@@ -216,12 +231,30 @@ export function useSegmentRegion({
       }
     }
   }, [firstLoader])
+  // What the link, manifest or collection sets, for this image. Nothing is
+  // downloaded or run for them.
+  const linked = useMemo(
+    () =>
+      resolveSegmentSettings(
+        parseSegmentSettings(linkSettings ?? ''),
+        channelOptions,
+        Math.max(levels.length, 1),
+      ),
+    [channelOptions, levels.length, linkSettings],
+  )
+  // The user's changes; null (undefined for the diameter, which can be
+  // cleared) where the group keeps the linked or starting value.
   const [chosenInputs, setChosenInputs] = useState<readonly CellposeInputSpec[] | null>(
     null,
   )
+  const explicitInputs = chosenInputs ?? linked.inputs
+  const linkNotice =
+    linked.missing.length > 0
+      ? `The link or manifest names what this image does not have: ${linked.missing.join(', ')}.`
+      : null
   const inputs = useMemo(
-    () => chosenInputs ?? defaultSegmentInputs(channelOptions, enabledChannelIds),
-    [channelOptions, chosenInputs, enabledChannelIds],
+    () => explicitInputs ?? defaultSegmentInputs(channelOptions, enabledChannelIds),
+    [channelOptions, explicitInputs, enabledChannelIds],
   )
   const [chosenRegion, setChosenRegion] = useState<string | null>(null)
   const newestShape = shapes[0]?.id ?? null
@@ -230,11 +263,29 @@ export function useSegmentRegion({
     (chosenRegion === VIEW_REGION || shapes.some((s) => s.id === chosenRegion))
       ? chosenRegion
       : (newestShape ?? VIEW_REGION)
-  const [level, setLevel] = useState(0)
-  const [diameter, setDiameter] = useState<number | null>(null)
-  const [normalisation, setNormalisation] =
+  const [chosenLevel, setChosenLevel] = useState<number | null>(null)
+  const level = chosenLevel ?? linked.level
+  const [chosenDiameter, setChosenDiameter] = useState<number | null | undefined>(
+    undefined,
+  )
+  const diameter = chosenDiameter === undefined ? linked.diameter : chosenDiameter
+  // Computed by a run or edited, over the linked values.
+  const [chosenNormalisation, setChosenNormalisation] =
     useState<Readonly<Record<string, ChannelNormalisation>>>(NO_NORMALISATION)
-  const [masks, setMasks] = useState<CellposeMaskSettings>(DEFAULT_CELLPOSE_MASK_SETTINGS)
+  const normalisation = useMemo(
+    () =>
+      chosenNormalisation === NO_NORMALISATION
+        ? linked.normalisation
+        : { ...linked.normalisation, ...chosenNormalisation },
+    [chosenNormalisation, linked.normalisation],
+  )
+  const [maskChanges, setMaskChanges] =
+    useState<Partial<CellposeMaskSettings>>(NO_CHANGES)
+  const masks = useMemo(
+    () =>
+      maskChanges === NO_CHANGES ? linked.masks : { ...linked.masks, ...maskChanges },
+    [linked.masks, maskChanges],
+  )
   const [status, setStatus] = useState<SegmentRunStatus>(IDLE)
   const [result, setResult] = useState<PreviewResult | null>(null)
   const [updating, setUpdating] = useState(false)
@@ -270,9 +321,10 @@ export function useSegmentRegion({
     maskRequestRef.current += 1
     setChosenInputs(null)
     setChosenRegion(null)
-    setLevel(0)
-    setDiameter(null)
-    setNormalisation(NO_NORMALISATION)
+    setChosenLevel(null)
+    setChosenDiameter(undefined)
+    setChosenNormalisation(NO_NORMALISATION)
+    setMaskChanges(NO_CHANGES)
     setStatus(IDLE)
     setResult(null)
     setUpdating(false)
@@ -435,7 +487,7 @@ export function useSegmentRegion({
         currentNormalisation = { ...currentNormalisation, ...found }
 
         if (!stillCurrent()) return
-        setNormalisation((current) => ({ ...current, ...found }))
+        setChosenNormalisation((current) => ({ ...current, ...found }))
       }
 
       setStatus({ kind: 'running', detail: 'Reading the region', progress: 0 })
@@ -614,7 +666,7 @@ export function useSegmentRegion({
 
   // New thresholds recompute the masks from the kept flows (plan 45, D11).
   useEffect(() => {
-    if (result === null || result.masks === masks) return
+    if (result === null || sameMaskSettings(result.masks, masks)) return
 
     const request = maskRequestRef.current + 1
     maskRequestRef.current = request
@@ -816,7 +868,7 @@ export function useSegmentRegion({
       onRegionChange: setChosenRegion,
       levelOptions: segmentLevelOptions(levels),
       level: levelInfo?.level ?? 0,
-      onLevelChange: setLevel,
+      onLevelChange: setChosenLevel,
       regionSize:
         rect === null ? null : { width: rectWidth(rect), height: rectHeight(rect) },
       sizeDecision,
@@ -827,18 +879,20 @@ export function useSegmentRegion({
           : [{ key, label: channelLabel(channelOptions, key), ...values }]
       }),
       onNormalisationChange: (key, bound, value) => {
-        setNormalisation((current) => {
-          const values = current[key]
-          return values === undefined
-            ? current
-            : { ...current, [key]: { ...values, [bound]: value } }
-        })
+        const values = normalisation[key]
+
+        if (values !== undefined) {
+          setChosenNormalisation((current) => ({
+            ...current,
+            [key]: { ...(current[key] ?? values), [bound]: value },
+          }))
+        }
       },
       diameter,
-      onDiameterChange: setDiameter,
+      onDiameterChange: setChosenDiameter,
       masks,
       onMasksChange: (changes) => {
-        setMasks((current) => ({ ...current, ...changes }))
+        setMaskChanges((current) => ({ ...current, ...changes }))
       },
       status,
       onRun,
@@ -881,7 +935,7 @@ export function useSegmentRegion({
       onDownloadScript,
       onDownloadSettings,
       onDownloadMask,
-      notice,
+      notice: notice ?? linkNotice,
     }
   }, [
     channelOptions,
@@ -894,6 +948,7 @@ export function useSegmentRegion({
     inputs,
     levelInfo,
     levels,
+    linkNotice,
     masks,
     modelKept,
     network,
@@ -922,7 +977,43 @@ export function useSegmentRegion({
     applyPreviewAsSegmentation,
   ])
 
-  return { model, previewBoundaries }
+  // The link writes the linked settings as they came while nothing is
+  // changed, so a manifest's stay out of it; otherwise the group's.
+  const changed =
+    chosenInputs !== null ||
+    chosenLevel !== null ||
+    chosenDiameter !== undefined ||
+    chosenNormalisation !== NO_NORMALISATION ||
+    maskChanges !== NO_CHANGES
+  const link = useMemo(() => {
+    if (image === null || channelOptions.length === 0) return linkSettings
+    if (!changed) return linkSettings ?? ''
+
+    return formatSegmentSettings(
+      segmentSettingsForLink(
+        {
+          chosenInputs: explicitInputs,
+          level: levelInfo?.level ?? 0,
+          diameter,
+          normalisation: network.normalisation,
+          masks,
+        },
+        channelOptions,
+      ),
+    )
+  }, [
+    changed,
+    channelOptions,
+    diameter,
+    explicitInputs,
+    image,
+    levelInfo,
+    linkSettings,
+    masks,
+    network,
+  ])
+
+  return { model, previewBoundaries, link }
 }
 
 function channelLabel(options: readonly SegmentChannelOption[], key: string): string {

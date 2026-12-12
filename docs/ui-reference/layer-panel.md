@@ -412,8 +412,14 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
     deletes it, as Clear Saved Data does
 
 The preview is drawn as its own outline layer beside an imported
-segmentation; hovering an outline names its label. Nothing of the group is
-kept in the link.
+segmentation; hovering an outline names its label. The link keeps the
+inputs, level, normalisation, diameter and thresholds
+([`segment`](shareable-url.md)), not the region or the preview, and a
+dataset manifest or collection can set them
+([`defaults.segment`](../dataset-manifest.md#defaults)). They fill the group
+when the image opens; nothing is downloaded or run until `Run`. Channels or
+a level the image lacks are named in the group's notice. Another image
+starts the group again from them.
 
 ## Cells, Spots or Bins
 

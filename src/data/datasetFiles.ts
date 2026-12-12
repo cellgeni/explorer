@@ -13,6 +13,7 @@ import {
   type DatasetManifestChannelSetting,
   type DatasetManifestCustomImage,
   type DatasetManifestFile,
+  type DatasetManifestSegment,
 } from '../datasets/datasetManifest'
 import { dropDatasets } from '../datasets/datasetCache'
 import { folderFileUrl } from '../utils/folderUrl'
@@ -58,12 +59,15 @@ const datasetChannelSettings = new Map<
   Readonly<Record<string, DatasetManifestChannelSetting>>
 >()
 const datasetChannelSets = new Map<string, readonly DatasetManifestChannelSet[]>()
+// Segment Region's settings the collection gives them (plan 45, M2).
+const datasetSegments = new Map<string, DatasetManifestSegment>()
 // The SpatialData coordinate system a collection opens each store in.
 const datasetStoreCoordinateSystems = new Map<string, string>()
 
 export function registerCollectionDatasets(collection: DatasetCollection): void {
   const channelSettings = collection.defaults?.channelSettings
   const channelSets = collection.defaults?.channelSets
+  const segment = collection.defaults?.segment
 
   for (const entry of collection.datasets) {
     const key = datasetUrlKey(entry.url)
@@ -90,6 +94,12 @@ export function registerCollectionDatasets(collection: DatasetCollection): void 
       datasetChannelSets.delete(key)
     } else {
       datasetChannelSets.set(key, channelSets)
+    }
+
+    if (segment === undefined) {
+      datasetSegments.delete(key)
+    } else {
+      datasetSegments.set(key, segment)
     }
 
     if (entry.storeCoordinateSystem === undefined) {
@@ -142,12 +152,21 @@ export function collectionChannelSetsFor(
   return datasetChannelSets.get(datasetUrlKey(baseUrl))
 }
 
+// Segment Region's settings a collection gives the dataset, which replace its
+// manifest's (plan 45, M2).
+export function collectionSegmentFor(
+  baseUrl: string,
+): DatasetManifestSegment | undefined {
+  return datasetSegments.get(datasetUrlKey(baseUrl))
+}
+
 // For tests.
 export function clearCollectionDatasets(): void {
   datasetImages.clear()
   datasetCustomImages.clear()
   datasetChannelSettings.clear()
   datasetChannelSets.clear()
+  datasetSegments.clear()
   datasetStoreCoordinateSystems.clear()
 }
 

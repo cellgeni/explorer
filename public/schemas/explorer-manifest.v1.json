@@ -1030,6 +1030,78 @@
             "items": { "type": "string", "minLength": 1, "pattern": "\\S" }
           },
           "description": "Named groups of image channels, listed in the Image section to turn on and off together: each set's channels by name (case-insensitive) or ID, such as { \"Immune\": [\"CD3\", \"CD8\"] }. A channel can be in several sets."
+        },
+        "segment": {
+          "type": "object",
+          "properties": {
+            "inputs": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "channels": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string", "minLength": 1, "pattern": "\\S" },
+                    "description": "The input's channels by name (case-insensitive) or ID; an RGB channel's red, green or blue as \"<channel>@red\"."
+                  },
+                  "merge": {
+                    "enum": ["max", "sum"],
+                    "description": "How several channels are merged after each is normalised. Default max."
+                  }
+                },
+                "required": ["channels"],
+                "additionalProperties": false
+              },
+              "description": "Cellpose-SAM's inputs, up to three. Without them the group starts from the channels that are on."
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The pyramid level read, 0 for full resolution."
+            },
+            "diameter": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Cell diameter in pixels of the level read. Without it the network runs at the image's own scale."
+            },
+            "normalisation": {
+              "type": "object",
+              "propertyNames": { "minLength": 1, "pattern": "\\S" },
+              "additionalProperties": {
+                "type": "array",
+                "prefixItems": [{ "type": "number" }, { "type": "number" }],
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "Each channel's [low, high] in the image's pixel values, by channel name (case-insensitive) or ID. A picked channel without them is normalised by its 1st and 99th percentiles over the whole image."
+            },
+            "flowThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Cellpose's flow_threshold. Default 0.4."
+            },
+            "cellprobThreshold": {
+              "type": "number",
+              "minimum": -6,
+              "maximum": 6,
+              "description": "Cellpose's cellprob_threshold. Default 0."
+            },
+            "minSize": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Cellpose's min_size in pixels. Default 15."
+            },
+            "niter": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Cellpose's niter. Without it, Cellpose's default for the diameter."
+            }
+          },
+          "additionalProperties": false,
+          "description": "Segment Region's settings, which fill the group when the image opens; nothing is downloaded or run until Run. Channels are named as channelSets names them."
         }
       },
       "additionalProperties": false

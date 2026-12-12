@@ -214,6 +214,28 @@ export interface DatasetManifestDefaults {
   // Named groups of image channels, by channel name (any case) or ID, in the
   // order written (plan 44).
   readonly channelSets?: readonly DatasetManifestChannelSet[]
+  // The settings Segment Region opens with (plan 45, M2).
+  readonly segment?: DatasetManifestSegment
+}
+
+// Segment Region's inputs, by channel name (any case) or ID, with `@red`,
+// `@green` or `@blue` for an RGB channel's sample, and the values the group
+// opens with. Nothing is run.
+export interface DatasetManifestSegment {
+  readonly inputs?: readonly DatasetManifestSegmentInput[]
+  readonly level?: number
+  readonly diameter?: number
+  // Each channel's normalisation, [low, high], by channel as the inputs name it.
+  readonly normalisation?: Readonly<Record<string, readonly [number, number]>>
+  readonly flowThreshold?: number
+  readonly cellprobThreshold?: number
+  readonly minSize?: number
+  readonly niter?: number
+}
+
+export interface DatasetManifestSegmentInput {
+  readonly channels: readonly string[]
+  readonly merge?: 'max' | 'sum'
 }
 
 export interface DatasetManifestView {
@@ -1217,8 +1239,22 @@ export const DATASET_MANIFEST_DEFAULT_KEYS = [
   'customImages',
   'channelSettings',
   'channelSets',
+  'segment',
   'view',
 ] as const
+
+export const DATASET_MANIFEST_SEGMENT_KEYS = [
+  'inputs',
+  'level',
+  'diameter',
+  'normalisation',
+  'flowThreshold',
+  'cellprobThreshold',
+  'minSize',
+  'niter',
+] as const
+
+export const DATASET_MANIFEST_SEGMENT_INPUT_KEYS = ['channels', 'merge'] as const
 
 export const DATASET_MANIFEST_VIEW_KEYS = ['center', 'zoom'] as const
 
@@ -1366,6 +1402,10 @@ export function parseDefaults(
 
   if (value.channelSets !== undefined) {
     defaults.channelSets = parseChannelSets(value.channelSets, fail)
+  }
+
+  if (value.segment !== undefined) {
+    defaults.segment = parseSegment(value.segment, fail)
   }
 
   if (value.view !== undefined) {
@@ -1573,6 +1613,118 @@ function parseChannelSets(
   }
 
   return sets
+}
+
+function parseSegment(value: unknown, fail: Fail): DatasetManifestSegment {
+  const field = 'defaults.segment'
+
+  if (!isRecord(value)) {
+    return fail(`"${field}" must be an object.`)
+  }
+
+  checkKeys(value, DATASET_MANIFEST_SEGMENT_KEYS, `${field}.`, fail)
+  const segment: {
+    -readonly [Key in keyof DatasetManifestSegment]: DatasetManifestSegment[Key]
+  } = {}
+
+  if (value.inputs !== undefined) {
+    if (
+      !Array.isArray(value.inputs) ||
+      value.inputs.length === 0 ||
+      value.inputs.length > 3
+    ) {
+      fail(`"${field}.inputs" must be a list of one to three inputs.`)
+    }
+
+    segment.inputs = (value.inputs as readonly unknown[]).map((input, index) => {
+      const inputField = `${field}.inputs[${index.toString()}]`
+
+      if (!isRecord(input)) {
+        return fail(`"${inputField}" must be an object with "channels".`)
+      }
+
+      checkKeys(input, DATASET_MANIFEST_SEGMENT_INPUT_KEYS, `${inputField}.`, fail)
+      const channels = input.channels
+
+      if (
+        !Array.isArray(channels) ||
+        channels.length === 0 ||
+        !channels.every((channel) => typeof channel === 'string' && channel.trim() !== '')
+      ) {
+        fail(`"${inputField}.channels" must be a list of channel names or IDs.`)
+      }
+
+      if (input.merge !== undefined && input.merge !== 'max' && input.merge !== 'sum') {
+        fail(`"${inputField}.merge" must be "max" or "sum".`)
+      }
+
+      return {
+        channels: (channels as readonly string[]).map((channel) => channel.trim()),
+        ...(input.merge === undefined ? {} : { merge: input.merge as 'max' | 'sum' }),
+      }
+    })
+  }
+
+  const number = (
+    key:
+      'level' | 'diameter' | 'flowThreshold' | 'cellprobThreshold' | 'minSize' | 'niter',
+    valid: (value: number) => boolean,
+    expected: string,
+  ) => {
+    const entry = value[key]
+
+    if (entry === undefined) return
+    if (typeof entry !== 'number' || !Number.isFinite(entry) || !valid(entry)) {
+      fail(`"${field}.${key}" must be ${expected}.`)
+    }
+    segment[key] = entry as number
+  }
+
+  number('level', (level) => Number.isInteger(level) && level >= 0, 'a level: 0 or more')
+  number('diameter', (diameter) => diameter > 0, 'a diameter in pixels above 0')
+  number('flowThreshold', (threshold) => threshold >= 0, 'a number, 0 or more')
+  number(
+    'cellprobThreshold',
+    (threshold) => Math.abs(threshold) <= 6,
+    'a number from -6 to 6',
+  )
+  number(
+    'minSize',
+    (size) => Number.isInteger(size) && size >= 0,
+    'a whole number, 0 or more',
+  )
+  number(
+    'niter',
+    (niter) => Number.isInteger(niter) && niter >= 1,
+    'a whole number, 1 or more',
+  )
+
+  if (value.normalisation !== undefined) {
+    if (!isRecord(value.normalisation)) {
+      fail(`"${field}.normalisation" must be an object of channels, each [low, high].`)
+    }
+
+    const normalisation: Record<string, readonly [number, number]> = {}
+
+    for (const [rawName, bounds] of Object.entries(
+      value.normalisation as Readonly<Record<string, unknown>>,
+    )) {
+      if (
+        rawName.trim() === '' ||
+        !Array.isArray(bounds) ||
+        bounds.length !== 2 ||
+        !bounds.every((bound) => typeof bound === 'number' && Number.isFinite(bound))
+      ) {
+        fail(`"${field}.normalisation.${rawName}" must be [low, high].`)
+      }
+
+      normalisation[rawName.trim()] = [bounds[0] as number, bounds[1] as number]
+    }
+
+    segment.normalisation = normalisation
+  }
+
+  return segment
 }
 
 // "p95": above 0, up to 100, as the viewer's links write it.

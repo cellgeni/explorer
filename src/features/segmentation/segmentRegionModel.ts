@@ -248,6 +248,18 @@ export function sameNetworkSettings(
   )
 }
 
+export function sameMaskSettings(
+  left: CellposeMaskSettings,
+  right: CellposeMaskSettings,
+): boolean {
+  return (
+    left.flowThreshold === right.flowThreshold &&
+    left.cellprobThreshold === right.cellprobThreshold &&
+    left.minSize === right.minSize &&
+    left.niter === right.niter
+  )
+}
+
 // A preview's cells as outlines for the canvas, in the dataset's
 // coordinates, in the preview's colour and named as the preview.
 export function previewBoundaryData(

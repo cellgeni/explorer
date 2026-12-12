@@ -948,6 +948,7 @@ export function App({ dependencies }: AppProps = {}) {
       customMorphologyLayerState,
       customMorphologyLayers,
       flatMorphologyImage,
+      linkedSegmentSettings,
       morphologyChannelSettings,
       morphologyImage,
       nucleusBoundaryElements,
@@ -959,6 +960,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCustomMorphologyLayerState,
       setCustomMorphologyLayers,
       setFlatMorphologyImage,
+      setLinkedSegmentSettings,
       setMorphologyChannelSettings,
       setMorphologyImage,
       setNucleusBoundaryElements,
@@ -5225,6 +5227,7 @@ export function App({ dependencies }: AppProps = {}) {
       setSavedGeneSets,
       setTranscriptGeneSetColors,
       setSavedChannelSets,
+      setLinkedSegmentSettings,
       setSelectedGenes,
       setShowCellBoundaries,
       setShowNucleusBoundaries,
@@ -5722,6 +5725,27 @@ export function App({ dependencies }: AppProps = {}) {
     datasetCollection.state.url === collectionOpened.url &&
     (datasetCollection.state.status === 'loading' ||
       (datasetCollection.state.status === 'ready' && isLoading))
+  const segmentRegionChannelIds = useMemo(
+    () =>
+      new Set(
+        morphologyChannelSettings
+          .filter((setting) => setting.enabled)
+          .map((setting) => setting.id),
+      ),
+    [morphologyChannelSettings],
+  )
+  const segmentRegion = useSegmentRegion({
+    image: platformAdapter.capabilities.segmentationImport ? morphologyImage : null,
+    enabledChannelIds: segmentRegionChannelIds,
+    shapes: geometricAnnotations,
+    viewport: currentViewportDetail?.bbox ?? null,
+    hasImportedSegmentation: importedSegmentation.state.status !== 'idle',
+    onUseAsSegmentation: importedSegmentation.load,
+    createSegmenter: createCellposeSegmenter,
+    unsupportedReason: cellposeUnsupportedReason,
+    appendDebugEvent,
+    linkSettings: linkedSegmentSettings,
+  })
   const currentShareUrl = useShareableUrlHash({
     linkOpening: linkOpeningStage !== 'done' || collectionOpening,
     collectionOpened,
@@ -5824,6 +5848,7 @@ export function App({ dependencies }: AppProps = {}) {
       morphologyEnabledChannelIds: shareableMorphologyEnabledChannelIds,
       morphologyChannelColors: shareableMorphologyChannelColors,
       channelSets: formatChannelSetsLink(savedChannelSets),
+      segment: segmentRegion.link ?? undefined,
       morphologyZPlane: shareableMorphologyZPlane,
       morphologyTimePoint: shareableMorphologyTimePoint,
       morphologyPosition: shareableMorphologyPosition,
@@ -6723,26 +6748,6 @@ export function App({ dependencies }: AppProps = {}) {
     onImageOnly: handleImageCellsOff,
     linkLevel: linkCellsLevelForView,
     onLinkLevelUsed: handleLinkCellsLevelUsed,
-  })
-  const segmentRegionChannelIds = useMemo(
-    () =>
-      new Set(
-        morphologyChannelSettings
-          .filter((setting) => setting.enabled)
-          .map((setting) => setting.id),
-      ),
-    [morphologyChannelSettings],
-  )
-  const segmentRegion = useSegmentRegion({
-    image: platformAdapter.capabilities.segmentationImport ? morphologyImage : null,
-    enabledChannelIds: segmentRegionChannelIds,
-    shapes: geometricAnnotations,
-    viewport: currentViewportDetail?.bbox ?? null,
-    hasImportedSegmentation: importedSegmentation.state.status !== 'idle',
-    onUseAsSegmentation: importedSegmentation.load,
-    createSegmenter: createCellposeSegmenter,
-    unsupportedReason: cellposeUnsupportedReason,
-    appendDebugEvent,
   })
   const segmentationSection = useSegmentationSectionModel({
     cells: imageCellsModel,

@@ -105,7 +105,7 @@ function stubSegmenter(): CellposeSegmenter & {
   }
 }
 
-function setup() {
+function setup(overrides: Partial<UseSegmentRegionInput> = {}) {
   const segmenter = stubSegmenter()
   const onUseAsSegmentation = vi.fn<(source: SegmentationSource) => void>()
   const downloadFile = vi.fn<(fileName: string, file: Blob) => void>()
@@ -125,6 +125,7 @@ function setup() {
     unsupportedReason: () => null,
     appendDebugEvent: vi.fn(),
     downloadFile,
+    ...overrides,
   }
   const hook = renderHook(() => useSegmentRegion(input))
   return { hook, segmenter, onUseAsSegmentation, downloadFile }
@@ -217,5 +218,67 @@ describe('useSegmentRegion', () => {
     }
     expect(geojson.features).toHaveLength(2)
     expect(hook.result.current.model?.result).toBeNull()
+  })
+
+  it('fills the group from a link without downloading or running the model', async () => {
+    const linkSettings = 'inputs:dapi;diameter:24;minsize:30;norm:DAPI~5~180'
+    const { hook, segmenter } = setup({ linkSettings })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.modelKept).toBe(false)
+    })
+    const model = hook.result.current.model
+    expect(model?.inputs).toEqual([{ channels: ['c0'], merge: 'max' }])
+    expect(model?.diameter).toBe(24)
+    expect(model?.masks.minSize).toBe(30)
+    expect(model?.normalisation).toEqual([
+      { key: 'c0', label: 'DAPI', low: 5, high: 180 },
+    ])
+    expect(model?.status.kind).toBe('idle')
+    expect(model?.notice).toBeNull()
+    expect(segmenter.predictFlows).not.toHaveBeenCalled()
+    // Kept as it came until a setting changes.
+    expect(hook.result.current.link).toBe(linkSettings)
+
+    act(() => {
+      hook.result.current.model?.onDiameterChange(20)
+    })
+    expect(hook.result.current.link).toBe(
+      'inputs:DAPI;diameter:20;minsize:30;norm:DAPI~5~180',
+    )
+
+    // A run uses the link's normalisation rather than computing it.
+    await runPreview(hook)
+    expect(hook.result.current.model?.normalisation).toEqual([
+      { key: 'c0', label: 'DAPI', low: 5, high: 180 },
+    ])
+  })
+
+  it('says what a link names that the image does not have', () => {
+    const { hook } = setup({ linkSettings: 'inputs:CD8;level:2' })
+
+    expect(hook.result.current.model?.inputs).toEqual([
+      { channels: ['c0'], merge: 'max' },
+    ])
+    expect(hook.result.current.model?.level).toBe(0)
+    expect(hook.result.current.model?.notice).toBe(
+      'The link or manifest names what this image does not have: CD8, level 2.',
+    )
+  })
+
+  it('writes the group’s settings for the link, nothing at its defaults', async () => {
+    const { hook } = setup()
+
+    expect(hook.result.current.link).toBe('')
+    await runPreview(hook)
+    // The run computed DAPI's normalisation, which the link keeps.
+    expect(hook.result.current.link).toMatch(/^norm:DAPI~\d+(\.\d+)?~\d+(\.\d+)?$/)
+  })
+
+  it('keeps a link’s settings without an image', () => {
+    expect(setup({ image: null }).hook.result.current.link).toBeNull()
+    expect(
+      setup({ image: null, linkSettings: 'diameter:30' }).hook.result.current.link,
+    ).toBe('diameter:30')
   })
 })

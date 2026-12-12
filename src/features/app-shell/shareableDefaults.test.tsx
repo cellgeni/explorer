@@ -38,6 +38,8 @@ function initialSettings(initialShareableState: ShareableState = {}) {
     ),
     selectedGenes: genes.selectedGenes,
     channelSets: formatChannelSetsLink(morphology.savedChannelSets),
+    // Segment Region applies them once the image opens.
+    segment: morphology.linkedSegmentSettings ?? '',
     geneExpressionColorScale: genes.geneExpressionColorScale,
     geneExpressionScaleRange: formatGeneScaleRange(genes.geneExpressionScaleRange),
     geneExpressionScoreMode: genes.geneExpressionScoreMode,
@@ -214,6 +216,27 @@ describe('DEFAULT_SHAREABLE_STATE', () => {
     ).toBe('#xv=2&channelSets=')
     // Without a manifest's sets, none leave the link silent.
     expect(withoutShareableDefaults({ channelSets: '' })).toEqual({})
+  })
+
+  it('leaves out the manifest’s Segment Region settings and writes none to drop them', () => {
+    const manifest = manifestDefaultsToShareableState({
+      segment: {
+        inputs: [{ channels: ['DAPI'] }, { channels: ['CD20', 'CD3'], merge: 'sum' }],
+        diameter: 30,
+      },
+    }).state
+
+    const segment = 'inputs:DAPI,sum(CD20|CD3);diameter:30'
+
+    expect(manifest.segment).toBe(segment)
+    expect(withoutShareableDefaults({ segment }, manifest)).toEqual({})
+    expect(withoutShareableDefaults({ segment: 'diameter:20' }, manifest)).toEqual({
+      segment: 'diameter:20',
+    })
+    expect(
+      formatShareableState(withoutShareableDefaults({ segment: '' }, manifest)),
+    ).toBe('#xv=2&segment=')
+    expect(withoutShareableDefaults({ segment: '' })).toEqual({})
   })
 
   it('compares the colour mode with the one a manifest’s genes open in', () => {

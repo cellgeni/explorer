@@ -549,6 +549,12 @@ script it exports. The controls are listed in
   default is its successor) and `normalize=False`.
   `scripts/cellpose-fidelity/compare.py` compares a preview's mask with
   Python's from its settings.
+- **Links and manifests.** The link keeps the inputs, level, normalisation,
+  diameter and thresholds (`segment=`, see
+  [Shareable URL](./ui-reference/shareable-url.md)), and a dataset manifest's
+  or collection's `defaults.segment` sets them, channels by name or ID
+  ([Dataset manifest](./dataset-manifest.md#defaults)). They fill the group
+  as the image opens; a link never downloads the weights or runs the model.
 
 ## ROI And Export
 

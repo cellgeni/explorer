@@ -7145,8 +7145,6 @@ test('turns a label mask and polygons into the image’s cells @smoke', async ({
   await expect.poll(() => linkValue(page, 'cells')).toBe('0')
 })
 
-// Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
-// chunks, that looks as the screen does.
 test('offers Segment Region on an image without fetching the model @smoke', async ({
   page,
   baseURL,
@@ -7176,6 +7174,54 @@ test('offers Segment Region on an image without fetching the model @smoke', asyn
   expect(modelRequests).toEqual([])
 })
 
+// Plan 45, M2: a link's segment= fills the group, and nothing is fetched or
+// run until Run.
+test('fills Segment Region from a link without fetching the model @smoke', async ({
+  page,
+  baseURL,
+}) => {
+  await routeRangeFiles(page, '/segment-link-smoke', {
+    ...omeZarr2dFiles('slide.ome.zarr', [
+      { label: 'DAPI', color: '0000FF' },
+      { label: 'CD3', color: '00FF00' },
+    ]),
+  })
+  const modelRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('huggingface.co')) modelRequests.push(request.url())
+  })
+  const folder = new URL('/segment-link-smoke/', baseURL).toString()
+  const segment = 'inputs:sum(dapi|CD3);diameter:20;minsize:30;norm:CD3~5~180'
+  await page.goto(
+    `/#${new URLSearchParams({
+      dataset: `${folder}slide.ome.zarr`,
+      panel: 'segmentation',
+      segment,
+    }).toString()}`,
+  )
+
+  const group = page.locator('.segment-region')
+  const input = group.getByRole('group', { name: 'Input 1' })
+  await expect(input).toContainText('DAPI', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(input).toContainText('CD3')
+  await expect(group.getByRole('group', { name: 'Input 2' })).toHaveCount(0)
+  await expect(group.getByLabel('Diameter')).toHaveValue('20')
+  await expect(group.getByLabel('Minimum size')).toHaveValue('30')
+  await expect(group.getByLabel('CD3 low')).toHaveValue('5')
+  await expect(group.getByRole('button', { name: 'Run', exact: true })).toBeVisible()
+  // Kept as written until a setting changes.
+  await expect.poll(() => linkValue(page, 'segment')).toBe(segment)
+
+  await group.getByLabel('Diameter').fill('25')
+  await group.getByLabel('Diameter').press('Enter')
+  await expect
+    .poll(() => linkValue(page, 'segment'))
+    .toBe('inputs:sum(DAPI|CD3);diameter:25;minsize:30;norm:CD3~5~180')
+  expect(modelRequests).toEqual([])
+})
+
+// Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
+// chunks, that looks as the screen does.
 test('saves a 2× screenshot of the view that matches the screen @smoke @cross-browser', async ({
   page,
   baseURL,

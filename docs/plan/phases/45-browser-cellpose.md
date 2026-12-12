@@ -186,6 +186,28 @@ The model and the library, as checked on 2026-12-12:
   made; the cache and the file stay as published. After it the correlation
   is 0.9999. Why not another export: the weights come only from their
   authors' repository (D2), which publishes FP16 alone.
+- **D17 — The settings in a link sit under the user's changes.**
+  DECISION (Claude, 2026-12-12): `segment=` is one value of `;`-separated
+  `key:value` entries (`inputs`, `level`, `diameter`, `flow`, `cellprob`,
+  `minsize`, `niter`, `norm`), as `channelSets=` is one value. It names
+  channels by name, or by ID where names repeat or are blank, as
+  `channelSets=` does (D6), and an input's channels are joined by `|`:
+  `+`, the first choice, reads as a space in a link typed by hand. It writes
+  only what differs from where the group starts, with every picked channel's
+  normalisation once computed, so a link runs on the same values. The
+  group's state holds only the user's changes, over the settings the open
+  dataset's link, manifest or collection gives, so nothing is set from an
+  effect and another image starts again from those settings; the
+  thresholds now reset with the image too, where M1 kept them. While
+  nothing is changed the link writes the settings as they came, so a
+  manifest's stay out of it. Why: a link opens the group as it was shared
+  and never downloads or runs the model (L).
+- **D18 — A collection's `segment` replaces the manifest's.** DECISION
+  (Claude, 2026-12-12): unlike `channelSets`, which join by name, a
+  collection's `defaults.segment` replaces the dataset manifest's whole,
+  for every dataset it lists. Why: the inputs, normalisation and thresholds
+  are tuned together; mixing one source's inputs with another's
+  normalisation would give settings neither chose.
 
 ## M1. Preview With Cellpose-SAM
 
@@ -263,12 +285,18 @@ Before D16 the astroglial crop gave 255 cells against Python's 323 (F1
 
 ## M2. Settings In Links And Manifests
 
-- [ ] L. The link keeps the inputs, level, normalisation, diameter and
-      thresholds (`segment=`), filling the group without running it: a link
-      never downloads weights or runs the model as it opens.
-- [ ] M. A manifest's and a collection's `defaults` can name the inputs by
+Built 2026-12-12 in PR #675 (Claude).
+
+- [x] L. The link keeps the inputs, level, normalisation, diameter and
+      thresholds (`segment=`, D17; `src/segmentation/segmentSettings.ts`,
+      `src/features/segmentation/segmentLinkModel.ts`), filling the group
+      without running it: a link never downloads weights or runs the model
+      as it opens. A smoke test opens a `segment=` link and checks that no
+      request goes to Hugging Face.
+- [x] M. A manifest's and a collection's `defaults` can name the inputs by
       channel name or ID, as `channels` and `channelSets` do (D6), with the
-      schemas and [Dataset manifest](../../dataset-manifest.md).
+      schemas and [Dataset manifest](../../dataset-manifest.md)
+      (`defaults.segment`; a collection's replaces the manifest's, D18).
 
 ## Known Gaps
 

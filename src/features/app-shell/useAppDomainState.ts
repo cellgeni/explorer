@@ -441,6 +441,11 @@ export function useAppDomainState({
   const [savedChannelSets, setSavedChannelSets] = useState<readonly ChannelSet[]>(() =>
     parseChannelSetsLink(initialShareableState.channelSets),
   )
+  // Segment Region's settings from the open dataset's link, manifest or
+  // collection (plan 45, M2: segment=); a load sets them.
+  const [linkedSegmentSettings, setLinkedSegmentSettings] = useState<string | null>(
+    () => initialShareableState.segment ?? null,
+  )
   // The open dataset's link or manifest sets provisionalContrast: channels
   // being auto-contrasted are drawn in their loaded tiles' window meanwhile.
   // Each dataset load sets it again.
@@ -747,6 +752,7 @@ export function useAppDomainState({
       customMorphologyLayerState,
       customMorphologyLayers,
       flatMorphologyImage,
+      linkedSegmentSettings,
       morphologyChannelSettings,
       morphologyImage,
       nucleusBoundaryElements,
@@ -758,6 +764,7 @@ export function useAppDomainState({
       setCustomMorphologyLayerState,
       setCustomMorphologyLayers,
       setFlatMorphologyImage,
+      setLinkedSegmentSettings,
       setMorphologyChannelSettings,
       setMorphologyImage,
       setNucleusBoundaryElements,

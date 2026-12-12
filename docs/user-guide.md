@@ -1097,8 +1097,10 @@ Edge or Safari 26), and downloads the model (617 MB) once, after asking. The
 preview is drawn beside an imported segmentation; the thresholds recompute it
 in a second or two without running the model again. `Use as Segmentation`
 makes it the image's segmentation, and `Copy Script` gives a Python script
-that runs Cellpose 4 on the whole image with the same inputs and settings.
-See [Segment Region](./image-only-and-geojson.md#segment-region).
+that runs Cellpose 4 on the whole image with the same inputs and settings. A
+shared link keeps the inputs and settings; it fills the group without
+running the model. See
+[Segment Region](./image-only-and-geojson.md#segment-region).
 
 ## Diagnostics
 

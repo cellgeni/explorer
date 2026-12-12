@@ -220,6 +220,10 @@ export interface ShareableState {
   // `formatChannelSetsLink` writes. Empty when the user removed the sets the
   // dataset opens with.
   readonly channelSets?: string
+  // Segment Region's settings (plan 45, M2): `segment=`, in the form
+  // `formatSegmentSettings` writes. Empty when the user set back the
+  // settings the dataset opens with.
+  readonly segment?: string
   // Zero-based z plane of a z-stack dataset image.
   readonly morphologyZPlane?: number
   // Zero-based time point of a time series dataset image (plan 28): `t=`.
@@ -395,6 +399,7 @@ export function parseShareableState(hash: string): ShareableState {
   const morphologyChannelColors = parseChannelColors(params.get('channelColors'))
   // An empty channelSets= drops a dataset manifest's sets.
   const channelSets = params.get('channelSets') ?? undefined
+  const segment = params.get('segment') ?? undefined
   const morphologyZPlane = parseNonNegativeInteger(params.get('z'))
   const morphologyTimePoint = parseNonNegativeInteger(params.get('t'))
   const morphologyPosition = parseNonNegativeInteger(params.get('p'))
@@ -742,6 +747,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (channelSets !== undefined) {
     state.channelSets = channelSets.trim()
+  }
+
+  if (segment !== undefined) {
+    state.segment = segment.trim()
   }
 
   if (morphologyZPlane !== undefined) {
@@ -1190,6 +1199,10 @@ export function formatShareableState(state: ShareableState): string {
   // sets (withoutShareableDefaults leaves out the usual empty value).
   if (state.channelSets !== undefined) {
     params.set('channelSets', state.channelSets)
+  }
+
+  if (state.segment !== undefined) {
+    params.set('segment', state.segment)
   }
 
   if (state.morphologyZPlane !== undefined && Number.isFinite(state.morphologyZPlane)) {

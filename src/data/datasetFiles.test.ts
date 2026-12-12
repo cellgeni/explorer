@@ -4,6 +4,7 @@ import { parseDatasetManifest } from '../datasets/datasetManifest'
 import {
   clearCollectionDatasets,
   collectionChannelSetsFor,
+  collectionSegmentFor,
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   datasetFileUrl,
@@ -119,5 +120,22 @@ describe('collection channel settings', () => {
     registerCollectionDatasets(collection())
 
     expect(collectionChannelSetsFor('https://example.test/study/a.zarr')).toBe(undefined)
+  })
+
+  it('gives every dataset of the collection its Segment Region settings', () => {
+    registerCollectionDatasets(
+      collection({ segment: { inputs: [{ channels: ['DAPI'] }], diameter: 30 } }),
+    )
+
+    for (const dataset of ['a.zarr', 'b.zarr']) {
+      expect(collectionSegmentFor(`https://example.test/study/${dataset}`)).toEqual({
+        inputs: [{ channels: ['DAPI'] }],
+        diameter: 30,
+      })
+    }
+
+    registerCollectionDatasets(collection())
+
+    expect(collectionSegmentFor('https://example.test/study/a.zarr')).toBe(undefined)
   })
 })
