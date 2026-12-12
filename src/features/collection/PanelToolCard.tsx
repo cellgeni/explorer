@@ -13,6 +13,7 @@ import { CellInfoPanel } from '../cells/CellInfoPanel'
 import {
   IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE,
   type CellDetailState,
+  type CellTranscriptDistributionState,
 } from '../cells/cellDetailModel'
 import { RoiGeneStatsPanel } from '../roi/RoiPanels'
 import { roiGeneStatsStatusCopy, summarizeRoiCells } from '../roi/roiModel'
@@ -22,10 +23,11 @@ import type { PanelSelectionState } from './usePanelTools'
 // selection drawn in it, as the main view's Selection card shows the genes
 // of its own (count and area, then genes ranked as Enriched or Most
 // abundant), or the cell clicked in it, as the main view's cell card shows
-// one. Areas are in the section's own unit: µm, or "units" where its lengths
-// have none (plan 30). The selection has the main card's tabs, Genes, then
-// its cells' count and means, then the Magic Lens's summary of it where the
-// section's platform has a Magic Lens, and exports as the main card's does.
+// one, with its z-axis histogram where the section's platform has one. Areas
+// are in the section's own unit: µm, or "units" where its lengths have none
+// (plan 30). The selection has the main card's tabs, Genes, then its cells'
+// count and means, then the Magic Lens's summary of it where the section's
+// platform has a Magic Lens, and exports as the main card's does.
 
 type PanelSelectionTab = 'genes' | 'elements' | 'lens'
 
@@ -161,6 +163,7 @@ export function PanelCellCard({
   observations,
   matrixLabel,
   unitLabel = MICROMETERS,
+  transcripts = null,
   onClose,
 }: {
   readonly label: string
@@ -171,6 +174,10 @@ export function PanelCellCard({
   readonly observations: boolean
   readonly matrixLabel?: string | undefined
   readonly unitLabel?: string | undefined
+  // The cell's transcripts by depth, as the main view's z-axis histogram
+  // draws them; null where the section's platform has none (Xenium and
+  // Atera have).
+  readonly transcripts?: CellTranscriptDistributionState | null
   readonly onClose: () => void
 }) {
   return (
@@ -186,8 +193,10 @@ export function PanelCellCard({
         annotationLabels={annotationLabels}
         unitLabel={unitLabel}
         state={detail}
-        transcriptDistributionState={IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE}
-        transcriptDistributionVisible={false}
+        transcriptDistributionState={
+          transcripts ?? IDLE_CELL_TRANSCRIPT_DISTRIBUTION_STATE
+        }
+        transcriptDistributionVisible={transcripts !== null}
         variant={observations ? 'observations' : 'default'}
         matrixLabel={matrixLabel}
       />

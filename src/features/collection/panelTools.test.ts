@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { summarizeCellTranscriptZDistribution } from '../../data/cellTranscripts'
 import { micrometers, type BBox } from '../../data/coords'
 import type { CellId } from '../../data/cellid'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
@@ -187,17 +188,22 @@ describe('what a panel’s tools read', () => {
           : null,
       ),
     )
+    const loadCellTranscriptDistribution = vi.fn(() =>
+      Promise.resolve(summarizeCellTranscriptZDistribution([{ zLocation: 1 }])),
+    )
     const loaders = panelToolLoaders(previewLoaders, {
       getSpatialDataset,
       loadRoiCells,
       loadRoiGeneStats,
       loadCellRow,
+      loadCellTranscriptDistribution,
       matrix: '/raw/X',
       openUrl: options.openUrl ?? null,
     })
 
     return {
       loaders,
+      loadCellTranscriptDistribution,
       dataset,
       previewLoaders,
       getSpatialDataset,
@@ -235,6 +241,19 @@ describe('what a panel’s tools read', () => {
 
     await loaders.platform(URL)
     expect(previewLoaders.detectSpatialDataset).not.toHaveBeenCalled()
+  })
+
+  it('reads a Xenium cell’s transcripts by depth through Xenium’s own loader', async () => {
+    const { loaders, loadCellTranscriptDistribution } = setup('xenium')
+    const options = {
+      minQv: 20,
+      boundaryPolygon: [point(0, 0), point(2, 0), point(0, 2)],
+    }
+
+    await expect(
+      loaders.loadCellTranscriptDistribution?.(URL, 'b' as CellId, ['CD3E'], options),
+    ).resolves.toMatchObject({ zCount: 1 })
+    expect(loadCellTranscriptDistribution).toHaveBeenCalledWith(URL, 'b', options)
   })
 
   it('reads a Xenium section’s cells and genes through Xenium’s own loaders', async () => {
