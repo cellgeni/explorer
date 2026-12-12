@@ -931,9 +931,11 @@ viewers sit side by side, three in a row, four in a 2 by 2 grid; under
   selection, Measure or the Magic Lens. With Pan, a click on a cell shows
   its card inside the panel: its ID, position and class, its observations
   for an AnnData table, and its genes. A box or lasso shows a Selection card
-  there: how many cells it holds and its area, then its genes, Enriched over
-  cells outside it or Most abundant, as the main view's Selection card shows
-  them; a gene's name colours every view by it. The Magic Lens follows the
+  there: how many cells it holds and its area, then the main Selection
+  card's tabs: its genes, Enriched over cells outside it or Most abundant (a
+  gene's name colours every view by it); its cells' count, mean transcripts
+  and mean area; and, where the section has a Magic Lens, the lens's summary
+  of the whole selection, read when asked. The Magic Lens follows the
   pointer over the panel and summarises the cells under it, at the main
   view's lens radius, where the main view offers it (every platform with
   cells but Visium HD, whose sections show no cells beside the main view). Each is read from the section's own dataset, by the reads the

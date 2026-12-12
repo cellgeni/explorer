@@ -162,6 +162,7 @@ import {
   type PanelSelectionExportInput,
 } from './panelSelectionExport'
 import { PanelMeasureLayer } from './PanelMeasureLayer'
+import type { SelectionLensModel } from '../cards/cardModels'
 import { PanelCellCard, PanelSelectionCard } from './PanelToolCard'
 import { PanelSelectionOutline, PanelSelectLayer } from './PanelToolLayer'
 import {
@@ -1169,15 +1170,27 @@ function LinkedSectionPanel({
     tool !== 'magic-lens' || tools.lens === null
       ? null
       : panelLensQuery(tools.lens.center, lensRadius, placement)
+  const platformAdapter = platform === null ? null : platformAdapterForPlatform(platform)
+  const elementPlural = platformAdapter?.labels.embeddingElementPlural
   const lensState = usePanelLens({
     url: entry.url,
     loaders: toolLoaders,
     query: lensQuery,
     genes: coloring.genes,
-    elementPlural:
-      platform === null
-        ? undefined
-        : platformAdapterForPlatform(platform).labels.embeddingElementPlural,
+    elementPlural,
+  })
+  // The selection summarised as the Magic Lens summarises, from its card's
+  // Transcripts or Expression tab.
+  const selectionLensState = usePanelLens({
+    url: entry.url,
+    loaders: toolLoaders,
+    query:
+      tools.selection === null || !tools.selectionLens
+        ? null
+        : { selection: tools.selection.section, filter: null },
+    genes: coloring.genes,
+    elementPlural,
+    scope: 'roi',
   })
   const cellState = usePanelCell({
     url: entry.url,
@@ -1191,6 +1204,7 @@ function LinkedSectionPanel({
         ...current,
         tool: 'pan',
         selection: { shown, section: sectionSelection(shown, placement) },
+        selectionLens: false,
         pick: null,
       }))
     },
@@ -1364,6 +1378,17 @@ function LinkedSectionPanel({
           hitCellLimit: selectionState.cells.hitCellLimit,
           unitLabel: unitLabel ?? MICROMETERS,
         }
+  const selectionLens: SelectionLensModel | null =
+    lensUnavailable !== null || platformAdapter === null
+      ? null
+      : {
+          label: platformAdapter.capabilities.transcripts ? 'Transcripts' : 'Expression',
+          state: selectionLensState,
+          canRun: selectionLensState.status !== 'loading',
+          onRun: () => {
+            setTools((current) => ({ ...current, selectionLens: true }))
+          },
+        }
   const card =
     tools.selection !== null ? (
       <PanelSelectionCard
@@ -1373,6 +1398,15 @@ function LinkedSectionPanel({
         selectedGenes={coloring.genes}
         matrixLabel={sectionTable ? matrixLabel : undefined}
         unitLabel={unitLabel ?? undefined}
+        {...(elementPlural === undefined
+          ? {}
+          : {
+              elementNoun: {
+                singular: elementPlural.replace(/s$/, ''),
+                plural: elementPlural,
+              },
+            })}
+        lens={selectionLens}
         onShowGene={onShowGene}
         onExportGeoJson={() => {
           const input = exportInput()
@@ -1901,13 +1935,23 @@ interface PanelToolsState {
     readonly shown: RoiSelection
     readonly section: RoiSelection
   } | null
+  // Whether the selection is summarised as the Magic Lens summarises; a new
+  // selection is not until asked.
+  readonly selectionLens: boolean
   readonly pick: PanelCellPick | null
   // Where the lens is: the pointer in the panel and the point under it.
   readonly lens: { readonly screen: ScreenPoint; readonly center: DataPoint } | null
 }
 
 function noTools(url: string): PanelToolsState {
-  return { url, tool: 'pan', selection: null, pick: null, lens: null }
+  return {
+    url,
+    tool: 'pan',
+    selection: null,
+    selectionLens: false,
+    pick: null,
+    lens: null,
+  }
 }
 
 const PANEL_TOOL_ICONS: Readonly<Record<PanelTool, ReactNode>> = {

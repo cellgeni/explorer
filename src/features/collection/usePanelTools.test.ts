@@ -182,6 +182,34 @@ describe('a panel’s Magic Lens', () => {
     ])
   })
 
+  it('summarises a selection at once, every cell in it, for its card', async () => {
+    vi.useFakeTimers()
+    const reads = loaders({
+      loadRoiCells: vi.fn(() => Promise.resolve([cell('a', 1, 1), cell('b', 9, 9)])),
+    })
+    const { result } = renderHook(() =>
+      usePanelLens({
+        url: URL,
+        loaders: reads,
+        query: { selection: QUERY.selection, filter: null },
+        genes: ['CD3E'],
+        scope: 'roi',
+      }),
+    )
+
+    expect(result.current).toMatchObject({ status: 'loading', scope: 'roi' })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      scope: 'roi',
+      summary: { cellCount: 2 },
+    })
+    expect(vi.mocked(reads.loadRoiCells).mock.calls[0]?.[1]).toEqual(QUERY.selection)
+  })
+
   it('says why it could not read', async () => {
     vi.useFakeTimers()
     const reads = loaders({

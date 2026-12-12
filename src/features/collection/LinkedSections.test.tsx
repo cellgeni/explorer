@@ -1,4 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LinkedViewChannel } from '../../components/linkedView'
 import type { MorphologyCanvasProps } from '../../components/MorphologyCanvas'
@@ -1009,6 +1017,56 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear the selection in s2' }))
     expect(screen.queryByRole('region', { name: 'Selection in s2' })).toBeNull()
     expect(document.querySelector('.linked-section-selection')).toBeNull()
+  })
+
+  it('gives its selection the main card’s Cells and Expression tabs, the lens read on request', async () => {
+    const loaders = toolLoaders()
+    await renderPanel({ toolLoaders: loaders })
+
+    choosePanelTool('Box selection')
+    drag([100, 100], [300, 250])
+    const card = await screen.findByRole('region', { name: 'Selection in s2' })
+    await waitFor(() => {
+      expect(card).toHaveTextContent('CD3E')
+    })
+
+    fireEvent.click(within(card).getByRole('tab', { name: 'Cells' }))
+    expect(within(card).getByLabelText('ROI summary')).toHaveTextContent('Cells2')
+
+    // An H5AD section has a Magic Lens and no transcripts: its expression is
+    // summarised, once asked, from every cell in the selection.
+    expect(loaders.loadRoiCells).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(card).getByRole('tab', { name: 'Expression' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Summarise Expression' }))
+    await waitFor(() => {
+      expect(loaders.loadRoiCells).toHaveBeenCalledTimes(2)
+    })
+    expect(loaders.loadRoiCells.mock.calls[1]?.[1]).toEqual(
+      loaders.loadRoiCells.mock.calls[0]?.[1],
+    )
+    const results = await within(card).findByRole('region', {
+      name: 'Magic lens results',
+    })
+    expect(results).toHaveTextContent('ScopeROI')
+    expect(results).toHaveTextContent('CD3E')
+
+    // A new selection is not summarised until asked.
+    choosePanelTool('Box selection')
+    drag([120, 120], [280, 240])
+    await waitFor(() => {
+      expect(loaders.loadRoiCells).toHaveBeenCalledTimes(3)
+    })
+    const next = screen.getByRole('region', { name: 'Selection in s2' })
+    expect(within(next).getByRole('tab', { selected: true })).toHaveTextContent(
+      'Expression',
+    )
+    expect(
+      within(next).getByRole('button', { name: 'Summarise Expression' }),
+    ).toBeEnabled()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(loaders.loadRoiCells).toHaveBeenCalledTimes(3)
   })
 
   it('labels Measure in the section’s unit, or the open dataset’s over a moved section (plan 30)', async () => {

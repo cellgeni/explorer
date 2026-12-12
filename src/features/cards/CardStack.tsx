@@ -26,6 +26,7 @@ import type {
   RegionSelectionCardModel,
   SelectionCardModel,
   SelectionLensModel,
+  SelectionStat,
   TranscriptCardModel,
 } from './cardModels'
 import {
@@ -590,18 +591,7 @@ function RegionSelectionCard({
             ) : null}
           </>
         ) : activeTab === 'elements' ? (
-          card.stats.length === 0 ? (
-            <p className="roi-gene-status">{card.status}</p>
-          ) : (
-            <dl className="roi-summary-list" aria-label="ROI summary">
-              {card.stats.map((stat) => (
-                <div key={stat.label}>
-                  <dt>{stat.label}</dt>
-                  <dd>{stat.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )
+          <SelectionStatsList stats={card.stats} status={card.status} />
         ) : card.lens === null ? null : (
           <SelectionLens lens={card.lens} />
         )}
@@ -644,7 +634,30 @@ function RegionSelectionCard({
   )
 }
 
-function SelectionLens({ lens }: { readonly lens: SelectionLensModel }) {
+// A selection's cells tab, here and in a side-by-side panel's Selection card
+// (plan 30): its stats, or its status until they are known.
+export function SelectionStatsList({
+  stats,
+  status,
+}: {
+  readonly stats: readonly SelectionStat[]
+  readonly status: string
+}) {
+  return stats.length === 0 ? (
+    <p className="roi-gene-status">{status}</p>
+  ) : (
+    <dl className="roi-summary-list" aria-label="ROI summary">
+      {stats.map((stat) => (
+        <div key={stat.label}>
+          <dt>{stat.label}</dt>
+          <dd>{stat.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function SelectionLens({ lens }: { readonly lens: SelectionLensModel }) {
   return (
     <div className="shell-card-lens">
       <Button
@@ -660,7 +673,7 @@ function SelectionLens({ lens }: { readonly lens: SelectionLensModel }) {
 }
 
 // Tabs with arrow-key movement between them; only the active panel renders.
-function Tabs<T extends string>({
+export function Tabs<T extends string>({
   label,
   tabs,
   active,
