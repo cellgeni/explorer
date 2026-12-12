@@ -6,10 +6,12 @@ import type {
 import { visibleMorphologyChannels } from '../../components/morphologyCanvasChannels'
 import {
   scaleBarModel,
+  type MeasurementLine,
   type ViewerDistanceUnit,
 } from '../../components/viewerMeasurements'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
+import { screenshotMeasurement } from '../screenshot/screenshotOverlay'
 import { screenshotFrame } from '../screenshot/screenshotPlan'
 import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
 import type {
@@ -20,13 +22,13 @@ import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 
 // A panel beside the main view in a screenshot: its image in its own
-// channels, its cells and outlines as it draws them, its name, and the
-// legend of an annotation set of its own (plan 30-D10). It has a
-// scale bar where its length unit is known: the open dataset's own panels
-// have the main view's, and a section registered to the open dataset (one
-// coordinate system) is in µm, as the main view's coordinates are. Another
-// section's unit is known only once it is opened (a SpatialData dataset can
-// have none), so it has no scale bar.
+// channels, its cells and outlines as it draws them, its name, the legend
+// of an annotation set of its own (plan 30-D10), and its Measure line. It
+// has a scale bar where its length unit is known: the open dataset's own
+// panels have the main view's, and a section registered to the open
+// dataset (one coordinate system) is in µm, as the main view's coordinates
+// are. Another section's unit is known only once it is opened (a
+// SpatialData dataset can have none), so it has no scale bar.
 
 // The main view's units, as its scale bar shows them.
 export interface ScreenshotUnits {
@@ -95,6 +97,12 @@ export interface PanelScreenshotInput {
   // whose legend covers them.
   readonly legend?: readonly ViewerLegendSection[]
   readonly units: ScreenshotUnits | null
+  // The finished Measure line, in the coordinates the panel shows, labelled
+  // in their unit as on screen.
+  readonly measurement?: {
+    readonly line: MeasurementLine
+    readonly unitLabel: string
+  } | null
   readonly loading: boolean
   readonly maxConcurrentTileRequests: number
   readonly viewChangedAt: number
@@ -138,6 +146,19 @@ export function panelScreenshotSnapshot(
       axes: null,
       legend: shown ? (input.legend ?? []) : [],
       selections: [],
+      // In the coordinates shown, whatever their image's pixel size, as the
+      // panel's Measure tool reads them.
+      measurement:
+        !shown || input.measurement == null
+          ? null
+          : screenshotMeasurement(
+              input.measurement.line,
+              viewState,
+              frame,
+              'um',
+              1,
+              input.measurement.unitLabel,
+            ),
     },
     cells: null,
     unitLabel: units?.label ?? 'units',

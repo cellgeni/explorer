@@ -61,6 +61,11 @@ const INCLUDE: readonly {
     label: 'Selections',
     title: 'Draw the outlines of the saved and active selections',
   },
+  {
+    key: 'measurement',
+    label: 'Measurement',
+    title: 'Draw the line drawn with the Measure tool, and its length',
+  },
 ]
 // With panels beside the main view.
 const NAMES_OPTION = {
@@ -125,12 +130,22 @@ export function ScreenshotPanel({
   const anyMap = preview.views.some(({ snapshot }) => !isOrbitSnapshot(snapshot))
   const size = screenshotPixelSize(frame, scale)
   const running = state.status === 'running'
+  // A Measure line, in the main view or a panel.
+  const measured = preview.views.some(
+    ({ snapshot }) => !isOrbitSnapshot(snapshot) && snapshot.overlays.measurement != null,
+  )
   // A 3D view's marks are its legend: the scale bar is the 2D viewers', the
-  // axes and selections the 2D main view's.
+  // axes and selections the 2D main view's, and the Measurement where a line
+  // is drawn.
   const includeOptions = [
-    ...INCLUDE.filter(
-      (option) =>
-        option.key === 'legend' || (option.key === 'scaleBar' ? anyMap : main !== null),
+    ...INCLUDE.filter((option) =>
+      option.key === 'legend'
+        ? true
+        : option.key === 'scaleBar'
+          ? anyMap
+          : option.key === 'measurement'
+            ? measured
+            : main !== null,
     ),
     ...(withPanels ? [NAMES_OPTION] : []),
   ]

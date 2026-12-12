@@ -19,7 +19,10 @@ import { MorphologyCanvas } from './MorphologyCanvas'
 import { visibleMorphologyChannels } from './morphologyCanvasChannels'
 import { screenshotLayerOptions } from '../features/screenshot/screenshotDeck'
 import { useSingleKeyShortcuts } from '../features/shell/singleKeyShortcuts'
-import { screenshotSelectionPaths } from '../features/screenshot/screenshotOverlay'
+import {
+  screenshotMeasurement,
+  screenshotSelectionPaths,
+} from '../features/screenshot/screenshotOverlay'
 import {
   SCREENSHOT_DEFAULT_TILE_REQUESTS,
   screenshotFrame,
@@ -1737,6 +1740,14 @@ function ViewerSurface({
             activeSelectionOutlineColor ?? null,
             viewState,
             frame,
+          ),
+          measurement: screenshotMeasurement(
+            activeMeasurementLine,
+            viewState,
+            frame,
+            measurementUnit,
+            micrometersPerPixel,
+            physicalUnitLabel,
           ),
         },
         cells: hasCells

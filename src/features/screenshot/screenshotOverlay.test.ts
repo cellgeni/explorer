@@ -9,6 +9,7 @@ import {
   wrapText,
   screenshotOverlayPaint,
   screenshotOverlaySvg,
+  screenshotMeasurement,
   screenshotSceneOverlaySvg,
   screenshotSelectionPaths,
   type ScreenshotInclude,
@@ -23,6 +24,7 @@ const ALL: ScreenshotInclude = {
   legend: true,
   axes: true,
   selections: true,
+  measurement: true,
   names: true,
 }
 const NONE: ScreenshotInclude = {
@@ -30,6 +32,7 @@ const NONE: ScreenshotInclude = {
   legend: false,
   axes: false,
   selections: false,
+  measurement: false,
   names: false,
 }
 const paint = screenshotOverlayPaint('canvas', null)
@@ -299,6 +302,107 @@ describe('screenshot overlays (plan 27, task E)', () => {
 
     expect(fitText('Astrocytes', 100, font, measure)).toBe('Astrocytes')
     expect(fitText('Oligodendrocyte precursors', 60, font, measure)).toBe('Oligodend…')
+  })
+
+  it('draws the Measure line, its ends and its length as the screen does', () => {
+    const withLine: ScreenshotOverlayModels = {
+      ...models,
+      measurement: {
+        start: { x: 100, y: 200 },
+        end: { x: 300, y: 200 },
+        label: '42.5 µm',
+        labelAt: { x: 200, y: 192 },
+      },
+    }
+    const svg =
+      screenshotOverlaySvg(
+        frame,
+        withLine,
+        { ...NONE, measurement: true },
+        paint,
+        measure,
+      ) ?? ''
+
+    // The dark line under it, then the line.
+    expect(svg).toContain(
+      '<line x1="100" y1="200" x2="300" y2="200" stroke="rgb(0 0 0 / 0.85)" stroke-width="4"',
+    )
+    expect(svg).toContain(
+      '<line x1="100" y1="200" x2="300" y2="200" stroke="#25aca6" stroke-width="2"',
+    )
+    expect(svg.match(/<circle [^>]*r="3"/g)).toHaveLength(2)
+    expect(svg).toContain('>42.5 µm</text>')
+    // Its box sits above the midpoint, its bottom at the label's anchor.
+    const [, , y, , height] =
+      /<rect x="([\d.]+)" y="([\d.]+)" width="(\d+)" height="(\d+)"/
+        .exec(svg)
+        ?.map(Number) ?? []
+    expect((y ?? 0) - 0.5 + (height ?? 0) + 1).toBe(192)
+
+    expect(
+      screenshotOverlaySvg(
+        frame,
+        withLine,
+        { ...ALL, measurement: false },
+        paint,
+        measure,
+      ),
+    ).not.toContain('42.5 µm')
+    expect(
+      screenshotOverlaySvg(frame, models, { ...NONE, measurement: true }, paint, measure),
+    ).toBeNull()
+  })
+
+  it('keeps the Measure line’s length inside the frame near an edge', () => {
+    const svg =
+      screenshotOverlaySvg(
+        frame,
+        {
+          ...models,
+          measurement: {
+            start: { x: 0, y: 300 },
+            end: { x: 10, y: 300 },
+            label: '1,234.5 µm',
+            labelAt: { x: 8, y: 292 },
+          },
+        },
+        { ...NONE, measurement: true },
+        paint,
+        measure,
+      ) ?? ''
+    const [, x] = /<rect x="([\d.]+)"/.exec(svg)?.map(Number) ?? []
+
+    expect(x).toBeGreaterThanOrEqual(4)
+  })
+
+  it('places a finished Measure line in the frame, and none without one', () => {
+    const viewState: OverviewViewState = {
+      target: [50, -50, 0],
+      zoom: 1,
+      minZoom: -10,
+      maxZoom: 10,
+    }
+    const line = {
+      start: { x: micrometers(40), y: micrometers(50) },
+      end: { x: micrometers(60), y: micrometers(50) },
+    }
+
+    expect(
+      screenshotMeasurement(line, viewState, { width: 100, height: 100 }, 'um', 1, 'µm'),
+    ).toEqual({
+      start: { x: 30, y: 50 },
+      end: { x: 70, y: 50 },
+      label: '20 µm',
+      labelAt: { x: 50, y: 42 },
+    })
+    // In image pixels of 0.5 µm, as the main view's Measure reads them.
+    expect(
+      screenshotMeasurement(line, viewState, { width: 100, height: 100 }, 'px', 0.5, 'µm')
+        ?.label,
+    ).toBe('40 px')
+    expect(
+      screenshotMeasurement(null, viewState, { width: 100, height: 100 }, 'um', 1, 'µm'),
+    ).toBeNull()
   })
 
   it('draws saved selections dashed and the card’s own as it is drawn', () => {

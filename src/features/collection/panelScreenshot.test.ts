@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { micrometers } from '../../data/coords'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import {
   panelScreenshotSnapshot,
@@ -91,6 +92,26 @@ describe('panels in a screenshot', () => {
 
     expect(image(0.4)).toBe(0.4)
     expect(image()).toBe(1)
+  })
+
+  it('draws its finished Measure line, labelled in the unit it shows', () => {
+    const line = {
+      start: { x: micrometers(90), y: micrometers(50) },
+      end: { x: micrometers(110), y: micrometers(50) },
+    }
+    const measured = (viewState: PanelScreenshotInput['viewState']) =>
+      panelScreenshotSnapshot(
+        input({ viewState, measurement: { line, unitLabel: 'units' } }),
+      ).overlays.measurement
+
+    // In the coordinates shown, whatever the main view's pixel size.
+    expect(measured(input().viewState)).toMatchObject({
+      start: { x: 300, y: 400 },
+      end: { x: 340, y: 400 },
+      label: '20 units',
+    })
+    expect(measured(null)).toBeNull()
+    expect(panelScreenshotSnapshot(input()).overlays.measurement).toBeNull()
   })
 
   it('has no scale bar where its unit is not known', () => {

@@ -560,7 +560,9 @@ as a selection's outline does, so it keeps 3:1 against it over H&E, bright
 fluorescence and white: 85 % black (`--overlay-casing`), with no light halo on
 the line to lighten it. The label shows µm or px; pixel values use the image
 µm/px. It sits over the line's midpoint, moved along to stay inside the view
-near its left or right edge.
+near its left or right edge. A screenshot draws the finished line as the view
+does ([Screenshot](top-bar.md#screenshot) › `Measurement`); the link does not
+keep it.
 
 ## ROI Drawing
 

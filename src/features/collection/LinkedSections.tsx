@@ -45,7 +45,7 @@ import { MagicLensOverlay } from '../../components/viewerMagicLensOverlay'
 import { magicLensOverlayModel } from '../../components/viewerMagicLensModel'
 import { ViewerSelectionOverlay } from '../../components/ViewerSelectionOverlay'
 import { selectionOverlayModel } from '../../components/viewerSelectionModel'
-import type { ScreenPoint } from '../../components/viewerMeasurements'
+import type { MeasurementLine, ScreenPoint } from '../../components/viewerMeasurements'
 import { micrometers, type DataPoint } from '../../data/coords'
 import type { RoiSelection } from '../../data/roiSelection'
 import { placedImageExtent } from '../../data/imagePyramid'
@@ -1398,6 +1398,11 @@ function LinkedSectionPanel({
   useEffect(() => {
     viewChangedAtRef.current = performance.now()
   }, [viewState])
+  const measuredLineRef = useRef<MeasurementLine | null>(null)
+  const handleMeasuredLine = useCallback((line: MeasurementLine | null) => {
+    measuredLineRef.current = line
+  }, [])
+  const measureUnitLabel = moved ? openUnitLabel : (unitLabel ?? MICROMETERS)
   const screenshotSourceRef = useRef<ScreenshotPanelSource>(() => null)
   useLayoutEffect(() => {
     screenshotSourceRef.current = () => {
@@ -1423,6 +1428,10 @@ function LinkedSectionPanel({
         layers: createLayers,
         legend: showsCells ? legend : [],
         units: panelScreenshotUnits(screenshot, entry, isOwn),
+        measurement:
+          measuredLineRef.current === null
+            ? null
+            : { line: measuredLineRef.current, unitLabel: measureUnitLabel },
         loading,
         maxConcurrentTileRequests: screenshot.maxConcurrentTileRequests,
         viewChangedAt: viewChangedAtRef.current,
@@ -1526,7 +1535,8 @@ function LinkedSectionPanel({
             enabled={tool === 'measure'}
             viewState={viewState}
             size={size}
-            unitLabel={moved ? openUnitLabel : (unitLabel ?? MICROMETERS)}
+            unitLabel={measureUnitLabel}
+            onLineChange={handleMeasuredLine}
           />
           {tool !== 'magic-lens' || tools.lens === null || size === null ? null : (
             <MagicLensOverlay
