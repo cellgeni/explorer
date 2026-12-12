@@ -47,7 +47,8 @@ import type { StackTranscripts } from './stackTranscriptsModel'
 // nothing.
 //
 // A section's image is a translucent plane at its depth, drawn first and
-// writing no depth, so it never hides a cell. Its cell outlines and the
+// writing no depth, so it never hides a cell; the planes are drawn farthest
+// from the camera first, each blended over those behind it. Its cell outlines and the
 // selected genes' transcripts are drawn over its cells, whichever section is
 // nearer: both lie in the plane of the section, where the cells' balls cross
 // it, so a depth test would cut them in half. Every layer of a section is
@@ -159,6 +160,10 @@ export interface SectionStackLayerOptions {
   readonly contextVisible?: boolean
   // How opaque the section images are (the Image opacity), 0 to 1.
   readonly imageOpacity?: number
+  // The order to draw the images in, section indices farthest from the
+  // camera first (stackImageOrder); section order when not given, and for a
+  // section it leaves out.
+  readonly imageOrder?: readonly number[]
   // The main view's Boundary opacity, for the outlines.
   readonly outlineOpacity?: number
 }
@@ -204,7 +209,7 @@ export function sectionStackLayers(
   const context: Layer[] = []
   const rings: Layer[] = []
   // The images go under every cell, the outlines and transcripts over them.
-  const images: Layer[] = []
+  const images = new Map<number, Layer>()
   const details: Layer[] = []
 
   sections.forEach((section, index) => {
@@ -215,7 +220,7 @@ export function sectionStackLayers(
     const id = (part: string) => `section-stack-${index.toString()}-${part}`
 
     if (section.image != null) {
-      images.push(imageLayer(id('image'), section.image, modelMatrix, options))
+      images.set(index, imageLayer(id('image'), section.image, modelMatrix, options))
     }
     details.push(...outlineLayers(id('outlines'), section, options))
     if (section.transcripts != null && section.transcripts.count > 0) {
@@ -363,7 +368,16 @@ export function sectionStackLayers(
     }
   })
 
-  return { layers: [...images, ...layers, ...details, ...rings, ...context], targets }
+  return {
+    layers: [
+      ...orderedImages(images, options.imageOrder),
+      ...layers,
+      ...details,
+      ...rings,
+      ...context,
+    ],
+    targets,
+  }
 }
 
 // The section and cell or score under the pointer, from a deck.gl pick.
@@ -455,6 +469,22 @@ export function stackPickText(
   ]
     .filter((part): part is string => part !== undefined && part !== '')
     .join(' · ')
+}
+
+// The images in `order`, then any it leaves out in section order.
+function orderedImages(
+  images: ReadonlyMap<number, Layer>,
+  order: readonly number[] = [],
+): Layer[] {
+  const ordered = order.flatMap((index) => {
+    const layer = images.get(index)
+    return layer === undefined ? [] : [layer]
+  })
+  const rest = [...images.entries()]
+    .filter(([index]) => !order.includes(index))
+    .map(([, layer]) => layer)
+
+  return [...ordered, ...rest]
 }
 
 // A section's image as a plane in the section's coordinates, drawn first. It
