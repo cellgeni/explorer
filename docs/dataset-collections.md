@@ -1052,8 +1052,11 @@ the button again, returns to them.
   and each is placed with its section's cells: through the section's
   [`transform`](#transforms) when it has one, turned, flipped or scaled with
   the cells, which a panel beside the open dataset does not do (its image is
-  off for a moved section). They are blended in the order of the sections,
-  not the nearest first, which their translucency hides. A
+  off for a moved section). They are drawn farthest from the camera first,
+  so each blends over those behind it whichever side the stack is seen from
+  (`stackImageOrder.ts`: the planes are parallel, so by how far each one's
+  depth is from the camera's); the layers are made again only when that
+  order changes. A
   section with no image, or none in the coordinate system that registers it,
   is named under the stack; a Visium section's
   tissue image is a plane too. The switch is off at first because each plane
