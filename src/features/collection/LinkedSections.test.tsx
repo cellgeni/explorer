@@ -1011,6 +1011,57 @@ describe('a panel’s selection, Magic Lens and cell card', () => {
     expect(document.querySelector('.linked-section-selection')).toBeNull()
   })
 
+  it('opens with the tool and selection its link names, and tells the link of its own', async () => {
+    const loaders = toolLoaders()
+    const onPanelChange = vi.fn()
+    const selection: RoiSelection = {
+      kind: 'box',
+      bbox: {
+        minX: micrometers(0),
+        minY: micrometers(0),
+        maxX: micrometers(5),
+        maxY: micrometers(5),
+      },
+    }
+    // Twice the size: the section's box is drawn at twice its size.
+    await renderPanel({
+      toolLoaders: loaders,
+      onPanelChange,
+      placement: { a: 2, b: 0, c: 0, d: 0, e: 2, f: 0 },
+      panel: { selection, tool: 'measure' },
+    })
+
+    await screen.findByRole('region', { name: 'Selection in s2' })
+    // Read in the section's coordinates, as the link names it.
+    expect(loaders.loadRoiCells.mock.calls[0]?.[1]).toEqual(selection)
+    expect(document.querySelector('.measurement-draw-layer')).not.toBeNull()
+    // The link already names them: nothing to tell it.
+    expect(onPanelChange).not.toHaveBeenCalled()
+
+    // Clearing the selection and choosing Pan tells the link.
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the selection in s2' }))
+    await waitFor(() => {
+      expect(onPanelChange).toHaveBeenLastCalledWith(expect.anything(), {
+        tool: 'measure',
+        selection: null,
+      })
+    })
+    choosePanelTool('Box selection')
+    await waitFor(() => {
+      expect(onPanelChange).toHaveBeenLastCalledWith(expect.anything(), {
+        tool: 'box',
+        selection: null,
+      })
+    })
+    drag([100, 100], [300, 250])
+    await waitFor(() => {
+      expect(onPanelChange).toHaveBeenLastCalledWith(expect.anything(), {
+        tool: null,
+        selection: expect.objectContaining({ kind: 'box' }),
+      })
+    })
+  })
+
   it('labels Measure in the section’s unit, or the open dataset’s over a moved section (plan 30)', async () => {
     const measure = () => {
       choosePanelTool('Measure')

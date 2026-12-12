@@ -1229,7 +1229,13 @@ its own (`z,t,p`, zero-based, a part left empty for the image's own: `3,,`
 is the fourth z plane), a `compareGroups=` each when any panel colours its
 cells by an annotation set of its own (the set's ID, as `groups=` names the
 main view's: `analysis:cell-state`; empty for a panel coloured as the main
-view is), and `sectionView=3d` while the sections are stacked
+view is), a `compareTool=` each when any panel's tool is not Pan (`box`,
+`lasso`, `measure` or `magic-lens`, as `tool=` names the main view's; empty
+for Pan), a `compareRoi=` each when any panel's card has a selection (as
+`roi=` writes the main view's, but in the section's own coordinates, so the
+selection stays on its cells when a section a transform moves is drawn
+beside another dataset; empty for none, and read again when the link
+opens), and `sectionView=3d` while the sections are stacked
 in 3D, with the stack's camera as `sectionCamera=` once it is moved, its
 `Depth` as `sectionDepth=` once it is changed, and the depths of the first
 and last section shown as `sectionRange=` while not all are. It keeps the
@@ -1295,8 +1301,9 @@ the entry.
   view). A section a transform moves draws only its cells. Sections that are
   not registered are lined up by hand, by moving and zooming only.
 - A panel's transcripts are Xenium's and Atera's only, read where the
-  panels' share of the exact point limit allows. Its tool, selection, cell
-  and Measure line are not kept in the link or drawn in screenshots.
+  panels' share of the exact point limit allows. Its clicked cell and
+  Measure line are not kept in the link, as the main view's are not; nor are
+  they, its tool or its selection drawn in screenshots.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.

@@ -163,6 +163,7 @@ import {
   panelLensUnavailable,
   panelReferenceCells,
   sectionSelection,
+  shownSelection,
   shownPoint,
   type PanelCellPick,
   type PanelTool,
@@ -1120,10 +1121,26 @@ function LinkedSectionPanel({
   // The panel's tools (panelTools.ts). Selecting reads the section's cells,
   // so a panel showing none, or without loaders, offers Measure alone. They
   // start again for another dataset in the panel.
-  const [tools, setTools] = useState<PanelToolsState>(() => noTools(entry.url))
+  // The tool and the card's selection start as the link names them, and the
+  // link follows them (plan 30).
+  const [tools, setTools] = useState<PanelToolsState>(() =>
+    toolsFromPanel(entry.url, panel, placement),
+  )
   if (tools.url !== entry.url) {
-    setTools(noTools(entry.url))
+    setTools(toolsFromPanel(entry.url, panel, placement))
   }
+  const linkTool = tools.tool === 'pan' ? null : tools.tool
+  const linkSelection = tools.selection?.section ?? null
+  useEffect(() => {
+    if (
+      (panel.tool ?? null) === linkTool &&
+      sameSelection(panel.selection ?? null, linkSelection)
+    ) {
+      return
+    }
+
+    onPanelChange(panel, { tool: linkTool, selection: linkSelection })
+  }, [linkSelection, linkTool, onPanelChange, panel])
   const showsSectionCells = cells !== null && showsCells
   const platform = usePanelPlatform(entry.url, toolLoaders, showsSectionCells)
   const unitLabel = usePanelUnitLabel(
@@ -1881,6 +1898,27 @@ interface PanelToolsState {
 
 function noTools(url: string): PanelToolsState {
   return { url, tool: 'pan', selection: null, pick: null, lens: null }
+}
+
+// The tool and selection a panel's link names; its selection, in the
+// section's coordinates, drawn through the placement.
+function toolsFromPanel(
+  url: string,
+  panel: ResolvedPanel,
+  placement: Affine2D | null,
+): PanelToolsState {
+  const section = panel.selection ?? null
+
+  return {
+    ...noTools(url),
+    tool: panel.tool ?? 'pan',
+    selection:
+      section === null ? null : { shown: shownSelection(section, placement), section },
+  }
+}
+
+function sameSelection(first: RoiSelection | null, second: RoiSelection | null): boolean {
+  return first === second || JSON.stringify(first) === JSON.stringify(second)
 }
 
 const PANEL_TOOL_ICONS: Readonly<Record<PanelTool, ReactNode>> = {
