@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { micrometers } from '../../data/coords'
 import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import {
   canShowBeside,
@@ -6,6 +7,8 @@ import {
   compareNucleiForLink,
   comparePlanesForLink,
   compareAnnotationSetsForLink,
+  compareRoisForLink,
+  compareToolsForLink,
   compareTranscriptsForLink,
   compareLinksForLink,
   comparePanelsFromLink,
@@ -386,6 +389,53 @@ describe('sections side by side', () => {
     ])
     expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
       { url: S1, link: LINKED, annotationSet: 'analysis:cell-state' },
+    ])
+  })
+
+  it('keeps each panel’s tool and the selection in its card (plan 30)', () => {
+    const selection = {
+      kind: 'box' as const,
+      bbox: {
+        minX: micrometers(0),
+        minY: micrometers(0),
+        maxX: micrometers(5),
+        maxY: micrometers(5),
+      },
+    }
+    // Pan, and a tool the menu does not have, are no tool.
+    expect(
+      comparePanelsFromLink(
+        [S2, S3, S4],
+        [null, null, null],
+        undefined,
+        undefined,
+        undefined,
+        {
+          tools: ['measure', 'pan', 'zoom'],
+          selections: [null, selection, null],
+        },
+      ),
+    ).toEqual([
+      { url: S2, link: null, tool: 'measure' },
+      { url: S3, link: null, selection },
+      { url: S4, link: null },
+    ])
+    const panels = [
+      { ...panel(S2), tool: 'box' as const },
+      { ...panel(S3), selection },
+    ]
+    expect(compareToolsForLink(panels)).toEqual(['box', null])
+    expect(compareRoisForLink(panels)).toEqual([null, selection])
+    expect(compareToolsForLink([panel(S2)])).toBeUndefined()
+    expect(compareRoisForLink([panel(S2)])).toBeUndefined()
+
+    // Opening a panel's section, the open dataset takes its place without
+    // the panel's tool or selection, which were the section's.
+    const shown = shownPanels(COLLECTION, S1, [
+      { ...panel(S2, LINKED), tool: 'lasso', selection },
+    ])
+    expect(panelsAfterOpening(COLLECTION, S1, shown, S2, MAIN).panels).toEqual([
+      { url: S1, link: LINKED },
     ])
   })
 

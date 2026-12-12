@@ -611,6 +611,40 @@ describe('shareableState', () => {
     ).toBeUndefined()
   })
 
+  it('round-trips each panel’s tool and the selection in its card (plan 30)', () => {
+    const box = {
+      kind: 'box' as const,
+      bbox: {
+        minX: micrometers(10),
+        minY: micrometers(20),
+        maxX: micrometers(30.5),
+        maxY: micrometers(40),
+      },
+    }
+    const hash = formatShareableState({
+      compareUrls: ['https://example.test/s2.zarr', 'https://example.test/s3.zarr'],
+      compareTools: [null, 'lasso'],
+      compareRois: [box, null],
+    })
+    const params = new URLSearchParams(hash.slice(1))
+
+    expect(params.getAll('compareTool')).toEqual(['', 'lasso'])
+    expect(params.getAll('compareRoi')).toEqual(['box:10,20,30.5,40', ''])
+    const parsed = parseShareableState(hash)
+    expect(parsed.compareTools).toEqual([null, 'lasso'])
+    expect(parsed.compareRois).toEqual([box, null])
+    // Pan and no selection everywhere write nothing; a selection that cannot
+    // be read is none.
+    expect(
+      formatShareableState({ compareTools: [null], compareRois: [null] }),
+    ).not.toMatch(/compare/)
+    expect(
+      parseShareableState(
+        '#compareRoi=box:1,2&compareRoi=lasso:0,0;1,0;1,1',
+      ).compareRois?.map((selection) => selection?.kind ?? null),
+    ).toEqual([null, 'lasso'])
+  })
+
   it('round-trips the serial sections stacked in 3D', () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',

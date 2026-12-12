@@ -86,6 +86,12 @@ export interface ShareableState {
   // as `groups=` names the main view's; empty (null) to colour them as the
   // main view does.
   readonly compareAnnotationSets?: readonly (string | null)[]
+  // Each one's tool (`compareTool=`), as `tool=` names the main view's;
+  // empty (null) for Pan.
+  readonly compareTools?: readonly (string | null)[]
+  // The selection in each one's card (`compareRoi=`), as `roi=` writes the
+  // main view's but in the section's own coordinates; empty (null) for none.
+  readonly compareRois?: readonly (RoiSelection | null)[]
   // `3d` when the collection's serial sections are stacked in 3D:
   // `sectionView=`.
   readonly sectionView?: string
@@ -313,6 +319,12 @@ export function parseShareableState(hash: string): ShareableState {
   const compareAnnotationSets = params
     .getAll('compareGroups')
     .map((value) => (value.trim() === '' ? null : value.trim()))
+  const compareTools = params
+    .getAll('compareTool')
+    .map((value) => (value.trim() === '' ? null : value.trim()))
+  const compareRois = params
+    .getAll('compareRoi')
+    .map((value) => parseRoiSelection(value) ?? null)
   const sectionView = readString(params, 'sectionView')
   const sectionCamera = readString(params, 'sectionCamera')
   const sectionDepth = readString(params, 'sectionDepth')
@@ -485,6 +497,14 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (compareAnnotationSets.some((set) => set !== null)) {
     state.compareAnnotationSets = compareAnnotationSets
+  }
+
+  if (compareTools.some((tool) => tool !== null)) {
+    state.compareTools = compareTools
+  }
+
+  if (compareRois.some((selection) => selection !== null)) {
+    state.compareRois = compareRois
   }
 
   if (sectionView !== undefined) {
@@ -956,6 +976,18 @@ export function formatShareableState(state: ShareableState): string {
   if (state.compareAnnotationSets?.some((set) => set !== null) === true) {
     for (const set of state.compareAnnotationSets) {
       params.append('compareGroups', set ?? '')
+    }
+  }
+
+  if (state.compareTools?.some((tool) => tool !== null) === true) {
+    for (const tool of state.compareTools) {
+      params.append('compareTool', tool ?? '')
+    }
+  }
+
+  if (state.compareRois?.some((selection) => selection !== null) === true) {
+    for (const selection of state.compareRois) {
+      params.append('compareRoi', selection === null ? '' : formatRoiSelection(selection))
     }
   }
 
