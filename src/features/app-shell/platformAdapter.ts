@@ -452,21 +452,63 @@ export function appPlatformAdapterFor(
     return XENIUM_PLATFORM_ADAPTER
   }
 
-  if (datasetTranscripts !== undefined && datasetPlatform === 'spatialdata') {
+  return platformAdapterWithTranscripts(datasetPlatform, datasetTranscripts)
+}
+
+// A platform's adapter, with transcripts on for a SpatialData store or a
+// MERSCOPE run that names transcripts to read whole.
+function platformAdapterWithTranscripts(
+  platform: Platform,
+  datasetTranscripts: string | undefined,
+): AppPlatformAdapter {
+  if (datasetTranscripts !== undefined && platform === 'spatialdata') {
     return SPATIALDATA_POINTS_PLATFORM_ADAPTER
   }
 
-  if (datasetTranscripts !== undefined && datasetPlatform === 'merscope') {
+  if (datasetTranscripts !== undefined && platform === 'merscope') {
     return MERSCOPE_TRANSCRIPTS_PLATFORM_ADAPTER
   }
 
-  return PLATFORM_ADAPTERS[datasetPlatform]
+  return PLATFORM_ADAPTERS[platform]
 }
 
 // The adapter of a dataset's platform, whether or not it is the open one, as
 // for a panel beside the main view.
 export function platformAdapterForPlatform(platform: Platform): AppPlatformAdapter {
   return PLATFORM_ADAPTERS[platform]
+}
+
+// The adapter of a dataset that need not be the open one, for its
+// transcripts beside the main view (a panel, a section of the 3D stack): its
+// platform's, with transcripts on as appPlatformAdapterFor turns them on for
+// the open dataset, for a SpatialData store with a points element in its
+// view or a MERSCOPE run with detected_transcripts.csv. Neither is read to
+// tell.
+export async function loadDatasetPlatformAdapter(
+  dataset: unknown,
+  platform: Platform,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<AppPlatformAdapter> {
+  if (
+    (platform !== 'spatialdata' && platform !== 'merscope') ||
+    !hasMethod(dataset, 'transcriptSourceName')
+  ) {
+    return PLATFORM_ADAPTERS[platform]
+  }
+
+  const name = await (dataset as TranscriptSourceNamed).transcriptSourceName(options)
+
+  return platformAdapterWithTranscripts(platform, name ?? undefined)
+}
+
+// Why a dataset beside the main view has no transcripts to draw.
+export function transcriptsUnavailableReason(adapter: AppPlatformAdapter): string {
+  if (adapter.kind === 'spatialdata') {
+    return 'its store has no points element in its coordinate system'
+  }
+  if (adapter.kind === 'merscope') return 'its run has no detected_transcripts.csv'
+
+  return `${PLATFORM_NAMES[adapter.kind]} datasets have no transcripts to read`
 }
 
 // Whether a dataset of the platform draws its points at their physical size,
@@ -855,6 +897,12 @@ export async function loadPlatformGeneExpression(
 // SpatialData's from its points element, and MERSCOPE's from
 // detected_transcripts.csv. Options a dataset has no use for (Min QV for
 // SpatialData and MERSCOPE) are left unread.
+interface TranscriptSourceNamed {
+  transcriptSourceName(options?: {
+    readonly signal?: AbortSignal
+  }): Promise<string | null>
+}
+
 interface DatasetTranscriptSource {
   transcriptCapabilities(options?: {
     readonly signal?: AbortSignal

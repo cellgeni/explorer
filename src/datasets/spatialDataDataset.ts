@@ -974,6 +974,17 @@ export class SpatialDataDataset
     }
   }
 
+  // The points element shown as transcripts, from the store's metadata
+  // without reading it; null for a store without one in its view.
+  async transcriptSourceName(
+    options: { readonly signal?: AbortSignal } = {},
+  ): Promise<string | null> {
+    options.signal?.throwIfAborted()
+    const { view } = await this.state()
+
+    return view.points?.element.name ?? null
+  }
+
   // Transcripts come from the view's points element, read on the first call:
   // whole, or by the row groups each view touches when it has more points
   // than the row limit. A store without one has none.

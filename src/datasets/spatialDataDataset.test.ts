@@ -1924,6 +1924,9 @@ describe('SpatialDataDataset points', () => {
       points: 'transcripts',
       skippedElements: [],
     })
+    // Named for a panel or the stack from the metadata, without reading them.
+    await expect(dataset.transcriptSourceName()).resolves.toBe('transcripts')
+    expect(readPoints).not.toHaveBeenCalled()
     await expect(dataset.transcriptCapabilities()).resolves.toMatchObject({
       rawParquet: true,
       nativeZarr: true,
@@ -1970,6 +1973,7 @@ describe('SpatialDataDataset points', () => {
     })
 
     await expect(dataset.summary()).resolves.not.toHaveProperty('points')
+    await expect(dataset.transcriptSourceName()).resolves.toBeNull()
     await expect(dataset.transcriptCapabilities()).resolves.toEqual({
       rawParquet: false,
       nativeZarr: false,

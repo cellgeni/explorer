@@ -24,6 +24,7 @@ import {
   isAnnDataPlatform,
   PLATFORM_NAMES,
   isVisiumHdPlatform,
+  loadDatasetPlatformAdapter,
   loadPlatformBoundaryElements,
   loadPlatformCellOutlines,
   loadPlatformCellTranscriptDistribution,
@@ -44,6 +45,7 @@ import {
   platformRoiCompleteHandler,
   platformRoiSelection,
   platformSelectedEmbeddingElementId,
+  transcriptsUnavailableReason,
   trueSizePointsFor,
 } from './platformAdapter'
 
@@ -1562,5 +1564,60 @@ describe('platformAdapter', () => {
         selection.bbox,
       ),
     ).resolves.toEqual({ elements: [] })
+  })
+})
+
+describe('a dataset beside the open one', () => {
+  const named = (name: string | null) => ({
+    transcriptSourceName: vi.fn(() => Promise.resolve(name)),
+  })
+
+  it('has transcripts where its dataset names some, as the open dataset would', async () => {
+    const points = named('transcripts')
+    const spatialData = await loadDatasetPlatformAdapter(points, 'spatialdata')
+    expect(spatialData.capabilities.transcripts).toBe(true)
+    expect(spatialData).toBe(
+      appPlatformAdapterFor(readyLoadState, 'spatialdata', 'transcripts'),
+    )
+
+    const csv = await loadDatasetPlatformAdapter(
+      named('detected_transcripts.csv'),
+      'merscope',
+      {
+        signal: new AbortController().signal,
+      },
+    )
+    expect(csv).toBe(
+      appPlatformAdapterFor(readyLoadState, 'merscope', 'detected_transcripts.csv'),
+    )
+    expect(csv.capabilities.transcripts).toBe(true)
+  })
+
+  it('has none where its dataset names none, and asks only SpatialData and MERSCOPE', async () => {
+    const none = named(null)
+    const spatialData = await loadDatasetPlatformAdapter(none, 'spatialdata')
+    expect(spatialData.capabilities.transcripts).toBe(false)
+    expect(transcriptsUnavailableReason(spatialData)).toBe(
+      'its store has no points element in its coordinate system',
+    )
+    const merscope = await loadDatasetPlatformAdapter(none, 'merscope')
+    expect(transcriptsUnavailableReason(merscope)).toBe(
+      'its run has no detected_transcripts.csv',
+    )
+    expect(none.transcriptSourceName).toHaveBeenCalledTimes(2)
+
+    // Other platforms are their platform's adapter, asked nothing.
+    const asked = named('transcripts')
+    const xenium = await loadDatasetPlatformAdapter(asked, 'xenium')
+    expect(xenium.capabilities.transcripts).toBe(true)
+    const cosmx = await loadDatasetPlatformAdapter(asked, 'cosmx')
+    expect(transcriptsUnavailableReason(cosmx)).toBe(
+      `${PLATFORM_NAMES.cosmx} datasets have no transcripts to read`,
+    )
+    expect(asked.transcriptSourceName).not.toHaveBeenCalled()
+    // A dataset that cannot say is taken to have none.
+    expect(
+      (await loadDatasetPlatformAdapter({}, 'spatialdata')).capabilities.transcripts,
+    ).toBe(false)
   })
 })
