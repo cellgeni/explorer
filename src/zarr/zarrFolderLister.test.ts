@@ -292,6 +292,23 @@ describe('Zarr folder listings', () => {
       ])
     })
 
+    it('says when a folder lists past the pages it reads', async () => {
+      // Every page names one more page.
+      const { fetcher } = fakeFetch((url) =>
+        xml(
+          s3Page({
+            files: [[`s.zarr/c/${url.searchParams.get('continuation-token') ?? '0'}`, 1]],
+            next: String(Number(url.searchParams.get('continuation-token') ?? 0) + 1),
+          }),
+        ),
+      )
+      const lister = createZarrFolderLister('https://bucket.s3.test/s.zarr', fetcher)
+      const listed = await lister.list('c')
+
+      expect(listed?.files).toHaveLength(20)
+      expect(listed?.truncated).toBe(true)
+    })
+
     it('pages a folder asked for after the listing settled', async () => {
       const { fetcher, requests } = fakeFetch((url) => {
         const token = url.searchParams.get('continuation-token')
