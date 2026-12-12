@@ -64,9 +64,25 @@ hovering names the section and the Aqp4 score.
 
 ## Known Gaps
 
-- [ ] A SpatialData store's own transformations are not read for the
-      collection: a manifest's `coordinateSystem` chooses the one that
-      registers it, and an entry's `transform` places a section.
+- [x] A SpatialData store's own transformations for the collection
+      (2026-12-11): a collection entry's `storeCoordinateSystem` opens the
+      store in its own coordinate system that registers the section, as a
+      manifest's `options.coordinateSystem` does (the entry's replaces it),
+      so a collection of stores needs no manifest per section. A store
+      without that coordinate system opens in the one chosen for it, with a
+      notice naming its systems, whichever of a link, manifest or
+      collection asked. Checked on two LYNX liver sections listed by URL
+      alone: section 05 opened in `aligned`, its image turned 90.8° in
+      place, and section 04, the reference with no `aligned`, opened in
+      `global` with the notice. See
+      [Transforms](../../dataset-collections.md#transforms).
+      **DECISION** (2026-12-11, Claude): the entry names the store's
+      coordinate system rather than the viewer deriving an entry `transform`
+      from the store's transformations between its systems. Opening the
+      section in the system that registers it already places its cells,
+      image and outlines there (turned images are drawn since 2026-11-30),
+      and which of a store's systems registers it is not something a store
+      declares, so the collection says it.
 - [x] A truly registered serial-section dataset in the stack (2026-11-18):
       [`examples/zenodo/21110855-liver-sections.json`](../../../examples/zenodo/21110855-liver-sections.json),
       seven LYNX liver Xenium sections 5 µm apart, each opened by a manifest

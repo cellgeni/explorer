@@ -136,6 +136,12 @@
           },
           "description": "Where the section lies in its coordinate system's shared frame: a 2 × 3 affine matrix, [[a, b, tx], [c, d, ty]], taking the section's own coordinates (micrometres, x to the right and y down as the viewer reads them) to x' = a·x + b·y + tx, y' = c·x + d·y + ty. A turn by θ about the origin is [[cos θ, -sin θ, tx], [sin θ, cos θ, ty]] (clockwise on screen for positive θ); a flip has a negative determinant. The viewer applies it where sections share a frame: in the 3D stack, and to a section shown beside the open one, but not to the section opened alone. Affine only, no warping, and the determinant must not be 0. Sections without one are taken to be in the frame already. Needs `coordinateSystem`."
         },
+        "storeCoordinateSystem": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "For a SpatialData store: the store's own coordinate system to open it in, as a dataset manifest's `options.coordinateSystem` does (and over it), such as one that registers the section to the others, so the store's transformations place it. A store without that coordinate system opens in the one the viewer chooses, with a notice."
+        },
         "customImages": {
           "type": "array",
           "items": {

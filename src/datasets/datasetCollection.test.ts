@@ -435,6 +435,33 @@ describe('parseDatasetCollection', () => {
     ).toBe('collection.json: "datasets[0].coordinateSystem" must be a non-empty string.')
   })
 
+  it("keeps the SpatialData coordinate system each store opens in, apart from the collection's", () => {
+    const collection = parse({
+      version: 1,
+      datasets: [
+        {
+          dataset: 's1.zarr',
+          coordinateSystem: 'block',
+          storeCoordinateSystem: 'aligned',
+        },
+        { dataset: 's2.zarr' },
+      ],
+    })
+
+    expect(collection.datasets.map((entry) => entry.storeCoordinateSystem)).toEqual([
+      'aligned',
+      undefined,
+    ])
+    expect(
+      parseError({
+        version: 1,
+        datasets: [{ dataset: 's1.zarr', storeCoordinateSystem: 3 }],
+      }),
+    ).toBe(
+      'collection.json: "datasets[0].storeCoordinateSystem" must be a non-empty string.',
+    )
+  })
+
   it('keeps each serial section’s depth, and every section of a system has one or none does', () => {
     const collection = parse({
       version: 1,

@@ -123,9 +123,13 @@ element's coordinate transforms (`src/datasets/spatialDataTransforms.ts`).
    number of the table's region elements placed in the system, then whether it
    holds an image, then total elements, then whether it is named `global`, then
    declaration order. The `Coordinate system` select in the info drawer's View
-   options overrides it (`sdCs` in the shareable URL). A store with a table but
-   no element placed in any system opens under `global`, and the table's rows
-   are placed from `obsm`.
+   options overrides it (`sdCs` in the shareable URL), as do a manifest's
+   `options.coordinateSystem` and a collection entry's
+   [`storeCoordinateSystem`](../dataset-collections.md#transforms), which
+   replaces the manifest's. A coordinate system the store lacks is passed
+   over for the chosen one, with a notice that names the store's systems.
+   A store with a table but no element placed in any system opens under
+   `global`, and the table's rows are placed from `obsm`.
 3. **Region shapes / labels**: region elements placed in that system. For a
    table that annotates labels, the `Cells from` select in the View options
    (`sdShapes` in the shareable URL, `options.cellShapes` in a manifest) can

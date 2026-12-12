@@ -58,6 +58,8 @@ const datasetChannelSettings = new Map<
   Readonly<Record<string, DatasetManifestChannelSetting>>
 >()
 const datasetChannelSets = new Map<string, readonly DatasetManifestChannelSet[]>()
+// The SpatialData coordinate system a collection opens each store in.
+const datasetStoreCoordinateSystems = new Map<string, string>()
 
 export function registerCollectionDatasets(collection: DatasetCollection): void {
   const channelSettings = collection.defaults?.channelSettings
@@ -88,6 +90,12 @@ export function registerCollectionDatasets(collection: DatasetCollection): void 
       datasetChannelSets.delete(key)
     } else {
       datasetChannelSets.set(key, channelSets)
+    }
+
+    if (entry.storeCoordinateSystem === undefined) {
+      datasetStoreCoordinateSystems.delete(key)
+    } else {
+      datasetStoreCoordinateSystems.set(key, entry.storeCoordinateSystem)
     }
   }
 }
@@ -121,6 +129,12 @@ export function collectionChannelSettingsFor(
   return datasetChannelSettings.get(datasetUrlKey(baseUrl))
 }
 
+// The coordinate system a collection opens the dataset's SpatialData store
+// in, over its manifest's.
+export function collectionStoreCoordinateSystemFor(baseUrl: string): string | undefined {
+  return datasetStoreCoordinateSystems.get(datasetUrlKey(baseUrl))
+}
+
 // The channel sets a collection gives the dataset's image (plan 44).
 export function collectionChannelSetsFor(
   baseUrl: string,
@@ -134,6 +148,7 @@ export function clearCollectionDatasets(): void {
   datasetCustomImages.clear()
   datasetChannelSettings.clear()
   datasetChannelSets.clear()
+  datasetStoreCoordinateSystems.clear()
 }
 
 // URL of a file inside a dataset. Relative paths resolve against the
