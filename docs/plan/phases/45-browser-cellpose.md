@@ -395,7 +395,7 @@ Built 2026-12-12 in PR #675 (Claude).
 
 Requested 2026-12-12 by the user: segment the images that come with a
 Xenium or Atera run, and compare the preview with the segmentation the run
-draws. Built 2026-12-12 (Claude).
+draws. Built 2026-12-12 in PR #679 (Claude).
 
 - [x] N. Segment Region on a Xenium or Atera run's morphology image: a
       `segmentRegion` platform capability apart from `segmentationImport`,
