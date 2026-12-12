@@ -12,7 +12,9 @@ import {
   cellDetailLoading,
   cellDetailReady,
   cellExpressionSummaryFromStats,
+  loadSelectedCellBoundary,
   summarizeCellShape,
+  type CellBoundaryElementsLoader,
   type CellDetailState,
 } from '../cells/cellDetailModel'
 import {
@@ -353,15 +355,20 @@ export interface PanelCellState {
 const NO_CELL: PanelCellState = { cell: null, detail: IDLE_CELL_DETAIL_STATE }
 
 // A cell clicked in a panel, read as the main view reads its selected cell:
-// its row (observations, for an AnnData table) and its genes.
+// its row (observations, for an AnnData table), its genes, and its outline
+// around it, for the outline's shape metrics, where the section has
+// outlines to read.
 export function usePanelCell({
   url,
   loaders,
   pick,
+  loadBoundaryElements = null,
 }: {
   readonly url: string
   readonly loaders: PanelToolLoaders | null
   readonly pick: PanelCellPick | null
+  // Reads the section's cell outlines in a box; null where it has none.
+  readonly loadBoundaryElements?: CellBoundaryElementsLoader | null
 }): PanelCellState {
   const [read, setRead] = useState<{
     readonly url: string
@@ -380,7 +387,7 @@ export function usePanelCell({
     }
 
     void (async () => {
-      const [row, stats] = await Promise.all([
+      const [row, stats, boundary] = await Promise.all([
         loaders.loadCell(url, pick, signal),
         loaders.loadRoiGeneStats(
           url,
@@ -392,6 +399,11 @@ export function usePanelCell({
             sampleStrategy: 'head',
           },
         ),
+        // As the main view reads it: around where the cell was drawn, an
+        // outline that cannot be read leaving its shape to the row's area.
+        loadBoundaryElements === null
+          ? null
+          : loadSelectedCellBoundary(url, cell, loadBoundaryElements, signal),
       ])
       cell = row ?? cell
       show(
@@ -399,8 +411,8 @@ export function usePanelCell({
           url,
           cellId: pick.id,
           expression: cellExpressionSummaryFromStats(stats),
-          shape: summarizeCellShape(cell, null),
-          boundary: null,
+          shape: summarizeCellShape(cell, boundary),
+          boundary,
         }),
       )
     })().catch((error: unknown) => {
@@ -413,7 +425,7 @@ export function usePanelCell({
     return () => {
       controller.abort()
     }
-  }, [loaders, pick, url])
+  }, [loadBoundaryElements, loaders, pick, url])
 
   if (pick === null) return NO_CELL
   if (read !== null && read.url === url && read.pick === pick) return read.state

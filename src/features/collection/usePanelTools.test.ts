@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { CellBoundaryElementsLoader } from '../cells/cellDetailModel'
 import { micrometers, type BBox } from '../../data/coords'
 import type { CellId } from '../../data/cellid'
 import type { RoiGeneStats } from '../../data/roiGeneStats'
@@ -229,6 +230,64 @@ describe('a panel’s clicked cell', () => {
       [{ id: 'c', position: point(4, 5) }],
       expect.objectContaining({ cellLimit: 1, sampleStrategy: 'head' }),
     )
+  })
+
+  it('gives its outline’s shape, read around it as the main view reads one', async () => {
+    // A 4 µm square around the cell at (4, 5), and a neighbour's.
+    const square = (id: string, x: number, y: number) => ({
+      id,
+      geometry: {
+        kind: 'polygon' as const,
+        rings: [
+          [
+            point(x - 2, y - 2),
+            point(x + 2, y - 2),
+            point(x + 2, y + 2),
+            point(x - 2, y + 2),
+          ],
+        ],
+      },
+    })
+    const loadBoundaryElements = vi.fn<CellBoundaryElementsLoader>(() =>
+      Promise.resolve({ elements: [square('b', 20, 20), square('c', 4, 5)] }),
+    )
+    const { result } = renderHook(() =>
+      usePanelCell({ url: URL, loaders: loaders(), pick: PICK, loadBoundaryElements }),
+    )
+
+    await waitFor(() => {
+      expect(result.current.detail.status).toBe('ready')
+    })
+    const detail = result.current.detail
+    if (detail.status !== 'ready') throw new Error('Expected the cell’s details.')
+    expect(detail.boundary?.id).toBe('c')
+    expect(detail.shape).toMatchObject({
+      boundaryAreaMicrometersSquared: 16,
+      perimeterMicrometers: 16,
+    })
+    // Read in a box around where the cell was drawn.
+    const read = loadBoundaryElements.mock.calls[0]?.[1]
+    expect(read !== undefined && read.minX < 4 && read.maxX > 4).toBe(true)
+    expect(read !== undefined && read.minY < 5 && read.maxY > 5).toBe(true)
+  })
+
+  it('leaves the shape to its row where its outline cannot be read', async () => {
+    const { result } = renderHook(() =>
+      usePanelCell({
+        url: URL,
+        loaders: loaders(),
+        pick: PICK,
+        loadBoundaryElements: vi.fn(() => Promise.reject(new Error('No outlines'))),
+      }),
+    )
+
+    await waitFor(() => {
+      expect(result.current.detail.status).toBe('ready')
+    })
+    const detail = result.current.detail
+    expect(
+      detail.status === 'ready' ? detail.shape.perimeterMicrometers : 0,
+    ).toBeUndefined()
   })
 
   it('says why its genes could not be read', async () => {
