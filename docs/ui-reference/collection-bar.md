@@ -213,7 +213,9 @@ under its header, however many lines that takes, at most 320 px wide and scrolli
 short) is the selection's or the cell's, whichever was picked last:
 `Selection in {label}`, with "{n} cells · {area} µm²" and the Selection
 card's Genes tab (`Clear the selection in {label}`), or `Cell in {label}`,
-with the main view's cell card for the section's platform, without its
+with the main view's cell card for the section's platform, its shape metrics
+read from the cell's outline where the section has outlines, as the main
+view reads them (`loadSelectedCellBoundary` around the cell), without its
 z-axis histogram (`Clear the selected cell in {label}`). Areas are in the
 section's own unit, as the main view's: `units²` for a SpatialData section
 whose units are unknown or cells placed by a UMAP, t-SNE or PCA. Escape in the
