@@ -12,12 +12,14 @@ import { MICROMETERS } from '../../data/units'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import type {
   CellRowLoader,
+  CellTranscriptDistributionLoader,
   RoiCellsLoader,
   RoiGeneStatsLoader,
   SpatialDatasetLoader,
 } from '../app-shell/appDependencies'
 import {
   isAnnDataPlatform,
+  loadPlatformCellTranscriptDistribution,
   platformAdapterForPlatform,
 } from '../app-shell/platformAdapter'
 import {
@@ -108,6 +110,15 @@ export interface PanelToolLoaders {
     cell: PanelCellPick,
     signal?: AbortSignal,
   ) => Promise<OverviewCellDatum | null>
+  // A cell's transcripts by depth, inside its outline, as the main view's
+  // cell card reads them (its z-axis histogram), for a platform that has
+  // them (Xenium, Atera; Atera's of the given genes).
+  readonly loadCellTranscriptDistribution?: (
+    url: string,
+    cellId: CellId,
+    genes: readonly string[],
+    options: Parameters<CellTranscriptDistributionLoader>[2],
+  ) => ReturnType<CellTranscriptDistributionLoader>
 }
 
 // A SpatialData store's micrometres per unit and where they come from.
@@ -138,6 +149,7 @@ export function panelToolLoaders(
     // A Xenium cell's whole row, for the columns a selection's read leaves
     // out.
     readonly loadCellRow: CellRowLoader
+    readonly loadCellTranscriptDistribution?: CellTranscriptDistributionLoader
     readonly matrix?: string
     // The open dataset's URL.
     readonly openUrl: string | null
@@ -197,11 +209,25 @@ export function panelToolLoaders(
       readOptions,
     )
 
+  const { loadCellTranscriptDistribution } = dependencies
+
   return {
     platform: platformOf,
     unitLabel: unitLabelOf,
     loadRoiCells,
     loadRoiGeneStats,
+    ...(loadCellTranscriptDistribution === undefined
+      ? {}
+      : {
+          loadCellTranscriptDistribution: async (url, cellId, genes, readOptions) =>
+            loadPlatformCellTranscriptDistribution(
+              await adapterFor(url, readOptions?.signal),
+              { getSpatialDataset, loadCellTranscriptDistribution, selectedGenes: genes },
+              url,
+              cellId,
+              readOptions,
+            ),
+        }),
     loadCell: async (url, cell, signal) => {
       const adapter = await adapterFor(url, signal)
       const near = bboxFromCircle(cell.position, 1)

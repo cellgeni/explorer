@@ -223,8 +223,11 @@ with the `roi` scope). Under them are its `Export GeoJSON` and
 `Export Cells` (`Clear the selection in {label}`). Or the card is `Cell in {label}`,
 with the main view's cell card for the section's platform, its shape metrics
 read from the cell's outline where the section has outlines, as the main
-view reads them (`loadSelectedCellBoundary` around the cell), without its
-z-axis histogram (`Clear the selected cell in {label}`). Areas are in the
+view reads them (`loadSelectedCellBoundary` around the cell), and, for
+Xenium and Atera, its `Z-axis transcripts` histogram, counted inside that
+outline at the main view's Min QV (20), limit and 16 bins, Atera's of the
+genes the cells are coloured by (`usePanelCellTranscripts`; `Clear the
+selected cell in {label}`). Areas are in the
 section's own unit, as the main view's: `units²` for a SpatialData section
 whose units are unknown or cells placed by a UMAP, t-SNE or PCA. Escape in the
 panel leaves its tool for Pan, else clears its cell. Each reads the
