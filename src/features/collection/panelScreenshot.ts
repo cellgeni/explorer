@@ -6,12 +6,16 @@ import type {
 import { visibleMorphologyChannels } from '../../components/morphologyCanvasChannels'
 import {
   scaleBarModel,
+  type MeasurementLine,
   type ViewerDistanceUnit,
 } from '../../components/viewerMeasurements'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { OverviewViewState } from '../../rendering/deckLayerTypes'
 import type { RoiSelection } from '../../data/roiSelection'
-import { screenshotSelectionPaths } from '../screenshot/screenshotOverlay'
+import {
+  screenshotMeasurement,
+  screenshotSelectionPaths,
+} from '../screenshot/screenshotOverlay'
 import { screenshotFrame } from '../screenshot/screenshotPlan'
 import type { ScreenshotRunner } from '../screenshot/screenshotRunner'
 import type {
@@ -22,9 +26,9 @@ import type { DatasetCollectionEntry } from '../../datasets/datasetCollection'
 import type { ViewerLegendSection } from '../../components/viewerLegendTypes'
 
 // A panel beside the main view in a screenshot: its image in its own
-// channels, its cells and outlines as it draws them, its name, the legend of
-// an annotation set of its own (plan 30-D10), and the selection drawn in it,
-// outlined as the main view's selection is. It has a
+// channels, its cells and outlines as it draws them, its name, the legend
+// of an annotation set of its own (plan 30-D10), the selection drawn in it,
+// outlined as the main view's selection is, and its Measure line. It has a
 // scale bar where its length unit is known: the open dataset's own panels
 // have the main view's, and a section registered to the open dataset (one
 // coordinate system) is in µm, as the main view's coordinates are. Another
@@ -101,6 +105,12 @@ export interface PanelScreenshotInput {
   // out without one.
   readonly selection?: RoiSelection | null
   readonly units: ScreenshotUnits | null
+  // The finished Measure line, in the coordinates the panel shows, labelled
+  // in their unit as on screen.
+  readonly measurement?: {
+    readonly line: MeasurementLine
+    readonly unitLabel: string
+  } | null
   readonly loading: boolean
   readonly maxConcurrentTileRequests: number
   readonly viewChangedAt: number
@@ -146,6 +156,19 @@ export function panelScreenshotSnapshot(
       selections: shown
         ? screenshotSelectionPaths([], input.selection ?? null, null, viewState, frame)
         : [],
+      // In the coordinates shown, whatever their image's pixel size, as the
+      // panel's Measure tool reads them.
+      measurement:
+        !shown || input.measurement == null
+          ? null
+          : screenshotMeasurement(
+              input.measurement.line,
+              viewState,
+              frame,
+              'um',
+              1,
+              input.measurement.unitLabel,
+            ),
     },
     cells: null,
     unitLabel: units?.label ?? 'units',

@@ -6893,6 +6893,7 @@ export function App({ dependencies }: AppProps = {}) {
               legend: showLegend,
               axes: showAxes,
               selections: true,
+              measurement: true,
               names: true,
             },
             expressionSampled:

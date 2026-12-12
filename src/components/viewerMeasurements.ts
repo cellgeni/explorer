@@ -61,10 +61,6 @@ export function measurementOverlayModel(
 ): MeasurementOverlayModel {
   const start = rawDataPointToScreen(measurement.start, viewState, viewport)
   const end = rawDataPointToScreen(measurement.end, viewState, viewport)
-  const midpoint = {
-    x: (start.x + end.x) / 2,
-    y: (start.y + end.y) / 2,
-  }
 
   return {
     start,
@@ -76,10 +72,25 @@ export function measurementOverlayModel(
       micrometersPerPixel,
       physicalUnitLabel,
     ),
-    labelStyle: {
-      left: Math.max(8, Math.min(viewport.width - 8, midpoint.x)),
-      top: Math.max(24, Math.min(viewport.height - 8, midpoint.y - 8)),
-    },
+    labelStyle: measurementLabelAnchor(start, end, viewport),
+  }
+}
+
+// Where the distance label's bottom centre sits: a little above the line's
+// midpoint, kept inside the frame.
+export function measurementLabelAnchor(
+  start: ScreenPoint,
+  end: ScreenPoint,
+  viewport: CssViewportSize,
+): { readonly left: number; readonly top: number } {
+  const midpoint = {
+    x: (start.x + end.x) / 2,
+    y: (start.y + end.y) / 2,
+  }
+
+  return {
+    left: Math.max(8, Math.min(viewport.width - 8, midpoint.x)),
+    top: Math.max(24, Math.min(viewport.height - 8, midpoint.y - 8)),
   }
 }
 

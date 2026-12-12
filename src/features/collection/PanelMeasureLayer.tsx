@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react'
+import { useEffect, useState, type PointerEvent } from 'react'
 import { announce } from '../../components/ui/announce'
 import { MeasurementOverlay } from '../../components/viewerMeasurementOverlay'
 import {
@@ -7,6 +7,7 @@ import {
   measurementOverlayModel,
   placeMeasurementEnd,
   releaseMeasurement,
+  type MeasurementLine,
   type MeasurementPlacement,
 } from '../../components/viewerMeasurements'
 import { pointerEventToDataPoint } from '../../components/viewerNavigation'
@@ -19,6 +20,7 @@ import type { PanelSize } from './panelBoundaries'
 // coordinates the panel shows (the open dataset's, for a section a transform
 // moves), labelled in their unit. Lines shorter than 3 screen px are
 // ignored. The line stays while the tool is on, and goes when it is off.
+// The finished line is reported, so screenshots draw it.
 
 const NONE: MeasurementPlacement = { draft: null, line: null }
 
@@ -27,12 +29,16 @@ export function PanelMeasureLayer({
   viewState,
   size,
   unitLabel = MICROMETERS,
+  onLineChange,
 }: {
   readonly enabled: boolean
   readonly viewState: OverviewViewState
   readonly size: PanelSize | null
   // "units" where the coordinates shown have none (plan 30).
   readonly unitLabel?: string
+  // The finished line shown, in the coordinates the panel shows; null
+  // without one.
+  readonly onLineChange?: (line: MeasurementLine | null) => void
 }) {
   const [drawn, setDrawn] = useState<MeasurementPlacement>(NONE)
   const [wasEnabled, setWasEnabled] = useState(enabled)
@@ -40,6 +46,14 @@ export function PanelMeasureLayer({
     setWasEnabled(enabled)
     setDrawn(NONE)
   }
+  const shownLine = enabled ? drawn.line : null
+  useEffect(() => {
+    if (onLineChange === undefined) return
+    onLineChange(shownLine)
+    return () => {
+      onLineChange(null)
+    }
+  }, [onLineChange, shownLine])
 
   if (!enabled || size === null || size.width <= 0 || size.height <= 0) return null
 
