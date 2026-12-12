@@ -30,6 +30,11 @@ import {
   type ResolvedPanel,
 } from './linkedSectionsModel'
 import type { PanelImage } from './panelImage'
+import type { LinkedSectionsScreenshot } from './panelScreenshot'
+import {
+  ScreenshotRunner,
+  type ScreenshotPanelSource,
+} from '../screenshot/screenshotRunner'
 import type { PanelBoundaryLoaders } from './panelBoundaries'
 import type { PanelCellPick, PanelToolLoaders } from './panelTools'
 import type { CellId } from '../../data/cellid'
@@ -186,6 +191,7 @@ async function renderPanel(
     readonly toolLoaders?: PanelToolLoaders
     // The unit of the open dataset's lengths.
     readonly unitLabel?: string
+    readonly screenshot?: LinkedSectionsScreenshot
   } = {},
 ) {
   rendered.decks.length = 0
@@ -226,6 +232,7 @@ async function renderPanel(
       {...(boundaryLoaders === undefined ? {} : { boundaryLoaders })}
       {...(options.toolLoaders === undefined ? {} : { toolLoaders: options.toolLoaders })}
       {...(options.unitLabel === undefined ? {} : { unitLabel: options.unitLabel })}
+      {...(options.screenshot === undefined ? {} : { screenshot: options.screenshot })}
       hoverTooltips
       onOpen={vi.fn()}
       onClose={vi.fn()}
@@ -800,6 +807,54 @@ describe('a panel’s nuclei, transcripts, planes and Measure tool', () => {
     choosePanelTool('Pan')
     expect(tools).not.toHaveClass('is-active')
     expect(document.querySelector('.measurement-label')).toBeNull()
+  })
+
+  it('puts its finished Measure line in screenshots, until Measure is off', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 300,
+      width: 400,
+      height: 300,
+      toJSON: () => ({}),
+    } as DOMRect)
+    const runner = new ScreenshotRunner()
+    let source: ScreenshotPanelSource = () => null
+    vi.spyOn(runner, 'connectPanel').mockImplementation((shown) => {
+      source = shown
+      return () => {}
+    })
+    await renderPanel({
+      screenshot: {
+        runner,
+        units: { unit: 'um', micrometersPerPixel: 1, label: 'µm' },
+        coordinateSystem: null,
+        maxConcurrentTileRequests: 4,
+      },
+    })
+    const measurement = () => source()?.overlays.measurement
+
+    choosePanelTool('Measure')
+    const layer = document.querySelector('.measurement-draw-layer')
+    if (layer === null) throw new Error('Expected the Measure layer.')
+    fireEvent.pointerDown(layer, { button: 0, clientX: 100, clientY: 100, pointerId: 1 })
+    fireEvent.pointerMove(layer, { clientX: 200, clientY: 100, pointerId: 1 })
+    // Not while it is being drawn.
+    expect(measurement()).toBeNull()
+
+    fireEvent.pointerUp(layer, { clientX: 200, clientY: 100, pointerId: 1 })
+    expect(measurement()).toMatchObject({
+      start: { x: 100, y: 100 },
+      end: { x: 200, y: 100 },
+      label: document.querySelector('.measurement-label')?.textContent,
+    })
+
+    choosePanelTool('Pan')
+    expect(measurement()).toBeNull()
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore()
   })
 })
 

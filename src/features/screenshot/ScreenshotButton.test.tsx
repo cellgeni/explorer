@@ -107,7 +107,14 @@ function model(
   return {
     runner,
     available: true,
-    include: { scaleBar: true, legend: false, axes: true, selections: true, names: true },
+    include: {
+      scaleBar: true,
+      legend: false,
+      axes: true,
+      selections: true,
+      measurement: true,
+      names: true,
+    },
     expressionSampled: false,
     transcriptsAsDensity: false,
     loadingLabels: [],
@@ -252,6 +259,7 @@ describe('Screenshot (plan 27, task H)', () => {
         legend: true,
         axes: false,
         selections: true,
+        measurement: true,
         names: true,
       },
       background: 'white',
@@ -525,6 +533,41 @@ describe('Screenshot (plan 27, task H)', () => {
     expect(
       await within(dialog).findByText('Reads 2 image tiles (2 MB).'),
     ).toBeInTheDocument()
+  })
+
+  it('offers the Measurement where the main view or a panel has a line', async () => {
+    const line = {
+      start: { x: 10, y: 20 },
+      end: { x: 50, y: 20 },
+      label: '8 µm',
+      labelAt: { x: 30, y: 12 },
+    }
+    const measured = snapshot({
+      overlays: {
+        scaleBar: null,
+        axes: null,
+        legend: [],
+        selections: [],
+        measurement: line,
+      },
+    })
+    const { unmount } = render(
+      <ScreenshotButton screenshot={model(snapshot())} iconOnly={false} />,
+    )
+    expect(
+      within(await open()).queryByRole('checkbox', { name: 'Measurement' }),
+    ).toBeNull()
+    unmount()
+
+    render(
+      <ScreenshotButton
+        screenshot={model(snapshot(), {}, {}, [panel('Section 2', measured)])}
+        iconOnly={false}
+      />,
+    )
+    expect(
+      within(await open()).getByRole('checkbox', { name: 'Measurement' }),
+    ).toBeChecked()
   })
 
   it('offers no Names without panels', async () => {

@@ -3032,6 +3032,48 @@ describe('ViewerCore', () => {
     })
   })
 
+  it('puts its finished Measure line in screenshots, not one being drawn', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const runner = new ScreenshotRunner()
+    render(
+      <ViewerCore
+        cells={[overviewCellDatum()]}
+        screenshot={runner}
+        measurementEnabled
+        initialViewStateOverride={{ target: [0, 0, 0], zoom: -4 }}
+      />,
+    )
+    await waitFor(() => {
+      expect(runner.preview()).not.toBeNull()
+    })
+    const measurement = () => {
+      const shown = runner.preview()?.views[0]?.snapshot
+      return shown === undefined || 'orbit' in shown
+        ? undefined
+        : shown.overlays.measurement
+    }
+    const measurementLayer = document.querySelector('.measurement-draw-layer')
+    if (!(measurementLayer instanceof HTMLElement)) {
+      throw new Error('Expected measurement draw layer.')
+    }
+
+    fireEvent.pointerDown(measurementLayer, { clientX: 100, clientY: 50, pointerId: 1 })
+    fireEvent.pointerMove(measurementLayer, { clientX: 116, clientY: 50, pointerId: 1 })
+    expect(await screen.findByText('256 µm')).toBeInTheDocument()
+    expect(measurement()).toBeNull()
+
+    fireEvent.pointerUp(measurementLayer, { clientX: 116, clientY: 50, pointerId: 1 })
+    await waitFor(() => {
+      expect(measurement()).toEqual({
+        start: { x: 100, y: 50 },
+        end: { x: 116, y: 50 },
+        label: '256 µm',
+        labelAt: { x: 108, y: 42 },
+      })
+    })
+  })
+
   it('does not bring back a measurement Esc cancelled mid-drag', async () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect)
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)

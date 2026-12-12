@@ -269,6 +269,12 @@ popover is named "Screenshot", as the button is. Its popover:
     cannot hold either is "+n more". A caption that is too long wraps. A 3D
     stack's or 3D cells' legend starts with what the view shows: "7 sections, z
     0 to 35 µm; depth ×32 (×1 is their true spacing)"
+- `Measurement`
+  - Type: Checkbox, where the main view or a panel has a finished Measure line
+  - Default: On
+  - Notes: The line, its dark line under it, its ends and its length in a box
+    over its midpoint, moved along to stay inside the frame, as on screen. A
+    line still being drawn is left out. The link does not keep the line
 - `Names`
   - Type: Checkbox, with panels beside
   - Default: On
@@ -329,10 +335,11 @@ With panels beside the main view, the PNG holds every viewer where it lies
 on screen (side by side, 2 by 2, or stacked on a narrow screen), with the
 1 px lines between them in the border colour (clear on Transparent). Each
 panel is drawn as the main view is, from what it shows: its image at the
-PNG's density in its own channels, its cells and outlines, its name, and
-the selection drawn in it, outlined as the main view's (`panelScreenshot.ts`).
-The legend and axes stay the main view's; a panel coloured by an annotation
-set of its own has that set's legend, of its shown classes. A
+PNG's density in its own channels, its cells and outlines, its name, the
+selection drawn in it, outlined as the main view's (`panelScreenshot.ts`),
+and its finished Measure line, labelled as it shows it. The legend and axes
+stay the main view's; a panel coloured by an annotation set of its own has
+that set's legend, of its shown classes. A
 panel has a scale
 bar of its own where its unit is known: the open dataset's own panels in
 the main view's unit, a section registered to it in µm. A section in
@@ -348,7 +355,8 @@ as the whole PNG. It is drawn again off screen at the PNG's scale, through
 the same camera, in tiles of one projection for large sizes. A perspective
 has no one scale, so a 3D view has no scale bar, axes or selections, and the
 popover offers only the marks its viewers can draw (`Scale bar` with a 2D
-viewer, `Axes` and `Selections` with the 2D main view). The 3D cells and the
+viewer, `Axes` and `Selections` with the 2D main view, `Measurement` with a
+2D viewer's Measure line). The 3D cells and the
 section stack have a legend of their colouring as their settings show it:
 the genes' scale (to each section's percentile, `p99`, or the typed top),
 the metadata track's range, or the annotation set's classes across the

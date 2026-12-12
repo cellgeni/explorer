@@ -420,8 +420,9 @@ a figure. Frame the view, then pick:
   the larger size needs, and points, outlines and text grow with it, so the
   PNG looks like the screen, only sharper.
 - **Include**: the scale bar, legend and axes start from Settings; the
-  selections' outlines start on. With panels beside the view, `Names` puts
-  each viewer's name at its top.
+  selections' outlines start on, and so does `Measurement`, the line drawn
+  with the Measure tool and its length, where there is one. With panels
+  beside the view, `Names` puts each viewer's name at its top.
 - **Background**: black as on screen, white, or transparent.
 
 With sections side by side, or an image shown beside itself, the PNG holds

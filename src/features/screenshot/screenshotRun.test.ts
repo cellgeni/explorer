@@ -30,6 +30,7 @@ const NONE: ScreenshotInclude = {
   legend: false,
   axes: false,
   selections: false,
+  measurement: false,
   names: false,
 }
 const viewState: OverviewViewState = {

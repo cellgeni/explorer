@@ -16,6 +16,7 @@ const include: ScreenshotInclude = {
   legend: true,
   axes: false,
   selections: true,
+  measurement: true,
   names: true,
 }
 const options = { scale: 2 as const, dpi: 300, include, background: 'canvas' as const }

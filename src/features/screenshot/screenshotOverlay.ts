@@ -8,7 +8,15 @@ import {
   type PythonLegendSection,
   type ViewerLegendSection,
 } from '../../components/viewerLegendTypes'
-import type { ScaleBarModel } from '../../components/viewerMeasurements'
+import { centredLabelShift } from '../../components/overlayPlacement'
+import {
+  measurementLabelAnchor,
+  measurementOverlayModel,
+  type MeasurementLine,
+  type ScaleBarModel,
+  type ScreenPoint,
+  type ViewerDistanceUnit,
+} from '../../components/viewerMeasurements'
 import type { ViewerSelectionOutline } from '../../components/viewerCoreTypes'
 import { roiSelectionToScreenPath } from '../../components/viewerRoiInteraction'
 import type { RoiSelection } from '../../data/roiSelection'
@@ -18,7 +26,8 @@ import type { ScreenshotSize } from './screenshotPlan'
 import type { ScreenshotScene } from './screenshotScene'
 
 // The marks over the map (plan 27, task E): the scale bar, the legend, the
-// axes and the selections, as one SVG over the frame in CSS pixels. It is
+// axes, the selections and the Measure line, as one SVG over the frame in
+// CSS pixels. It is
 // drawn on the PNG at its scale, so they are as sharp as the rest, and laid
 // out as the screen lays them out. It holds no external fonts or images, so
 // the canvas it is drawn on can still be read.
@@ -30,6 +39,8 @@ export interface ScreenshotInclude {
   readonly legend: boolean
   readonly axes: boolean
   readonly selections: boolean
+  // The finished Measure line and its length, where one is drawn.
+  readonly measurement: boolean
   // Each viewer's name at its top, as its header, with panels beside the
   // main view.
   readonly names: boolean
@@ -69,11 +80,53 @@ export function screenshotSelectionPaths(
   return paths
 }
 
+// A finished Measure line, in the frame's CSS pixels.
+export interface ScreenshotMeasurement {
+  readonly start: ScreenPoint
+  readonly end: ScreenPoint
+  // Its length, as its label on screen reads.
+  readonly label: string
+  // The label's bottom centre.
+  readonly labelAt: ScreenPoint
+}
+
+// The finished line drawn with the Measure tool, as the screen draws it; a
+// line still being placed is left out.
+export function screenshotMeasurement(
+  line: MeasurementLine | null,
+  viewState: OverviewViewState,
+  frame: ScreenshotSize,
+  unit: ViewerDistanceUnit,
+  micrometersPerPixel: number,
+  unitLabel: string,
+): ScreenshotMeasurement | null {
+  if (line === null) return null
+
+  const model = measurementOverlayModel(
+    { ...line, isDraft: false },
+    viewState,
+    frame,
+    unit,
+    micrometersPerPixel,
+    unitLabel,
+  )
+  const anchor = measurementLabelAnchor(model.start, model.end, frame)
+
+  return {
+    start: model.start,
+    end: model.end,
+    label: model.label,
+    labelAt: { x: anchor.left, y: anchor.top },
+  }
+}
+
 export interface ScreenshotOverlayModels {
   readonly scaleBar: ScaleBarModel | null
   readonly axes: AxesModel | null
   readonly legend: readonly ViewerLegendSection[]
   readonly selections: readonly ScreenshotSelectionPath[]
+  // Absent or null without a finished line.
+  readonly measurement?: ScreenshotMeasurement | null
 }
 
 export interface ScreenshotOverlayPaint {
@@ -91,6 +144,11 @@ export interface ScreenshotOverlayPaint {
   readonly selection: string
   readonly shade: string
   readonly halo: string
+  // The Measure line, the dark line under it and its ends, over the map
+  // whatever the background.
+  readonly measure: string
+  readonly casing: string
+  readonly endpoint: string
   readonly font: string
 }
 
@@ -105,6 +163,8 @@ const DARK = {
   text: '#f0ede5',
   muted: '#c9c4b8',
   selection: '#f0c84b',
+  measure: '#25aca6',
+  casing: 'rgb(0 0 0 / 0.85)',
 }
 
 // D8: on White the boxes turn white with dark text.
@@ -153,6 +213,9 @@ export function screenshotOverlayPaint(
     selection: token('--overlay-selection', DARK.selection),
     shade: SHADE,
     halo: HALO,
+    measure: token('--overlay-measure', DARK.measure),
+    casing: token('--overlay-casing', DARK.casing),
+    endpoint: token('--text-1', DARK.text),
     font: bodyFont.trim() === '' ? FALLBACK_FONT : bodyFont.trim(),
   }
 }
@@ -261,6 +324,9 @@ function overlayMarks(
   const parts: string[] = []
 
   if (include.selections) parts.push(...selectionMarks(models.selections, paint))
+  if (include.measurement && models.measurement != null) {
+    parts.push(...measurementMarks(frame, models.measurement, paint, measure))
+  }
   if (include.axes && models.axes !== null)
     parts.push(...axesMarks(frame, models.axes, paint))
   if (include.scaleBar && models.scaleBar !== null) {
@@ -323,6 +389,49 @@ function selectionMarks(
 
 const CAPTION_FONT_SIZE = 11
 const CONTROL_FONT_SIZE = 12
+const MEASURE_LABEL_HEIGHT = 1 + 4 + CAPTION_FONT_SIZE + 4 + 1
+const MEASURE_LABEL_PADDING = 6
+const MEASURE_LABEL_MAX_WIDTH = 160
+
+// The Measure line, as MeasurementOverlay draws it: a dark line under it
+// (ISS-002), its ends, and its length in a box above its midpoint, moved
+// along so the frame does not cut it off (EXP-304).
+function measurementMarks(
+  frame: ScreenshotSize,
+  measurement: ScreenshotMeasurement,
+  paint: ScreenshotOverlayPaint,
+  measure: MeasureText,
+): string[] {
+  const { start, end, labelAt } = measurement
+  const ends = `x1="${round(start.x)}" y1="${round(start.y)}" x2="${round(end.x)}" y2="${round(end.y)}"`
+  const labelFont = font(paint, CAPTION_FONT_SIZE, 850)
+  const boxMax = Math.min(MEASURE_LABEL_MAX_WIDTH, frame.width - 16)
+  const value = fitText(
+    measurement.label,
+    Math.max(0, boxMax - 2 * MEASURE_LABEL_PADDING - 2),
+    labelFont,
+    measure,
+  )
+  const width = Math.ceil(measure(value, labelFont)) + 2 * MEASURE_LABEL_PADDING + 2
+  const centre = labelAt.x + centredLabelShift(labelAt.x, width, frame.width)
+  const top = labelAt.y - MEASURE_LABEL_HEIGHT
+
+  return [
+    `<line ${ends} stroke="${escapeXml(paint.casing)}" stroke-width="4" stroke-linecap="round"/>`,
+    `<line ${ends} stroke="${escapeXml(paint.measure)}" stroke-width="2" stroke-linecap="round"/>`,
+    ...[start, end].map(
+      (point) =>
+        `<circle cx="${round(point.x)}" cy="${round(point.y)}" r="3" fill="${escapeXml(paint.endpoint)}" stroke="${escapeXml(paint.measure)}" stroke-width="1.5"/>`,
+    ),
+    `<rect x="${round(centre - width / 2 + 0.5)}" y="${round(top + 0.5)}" width="${width - 1}" height="${MEASURE_LABEL_HEIGHT - 1}" rx="6" fill="${paint.box}" stroke="${escapeXml(paint.measure)}" stroke-width="1"/>`,
+    text(centre, top + MEASURE_LABEL_HEIGHT / 2, value, {
+      fill: paint.text,
+      size: CAPTION_FONT_SIZE,
+      weight: 850,
+      anchor: 'middle',
+    }),
+  ]
+}
 
 function font(paint: ScreenshotOverlayPaint, size: number, weight: number): string {
   return `${weight.toString()} ${size.toString()}px ${paint.font}`
