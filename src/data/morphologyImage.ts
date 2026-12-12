@@ -65,6 +65,41 @@ export interface MorphologyImage {
   // what the 3D view reads. A loader that reads the whole stack itself
   // (OME-Zarr's `loadVolume`) has no use for it.
   readonly volume?: MorphologyImageVolume
+  // Set while the image is shown at one micrometre per unit before its
+  // dataset's units are known (a SpatialData store estimating them from its
+  // shapes, plan 10): lengths over it are in units, not micrometres.
+  readonly unitsPending?: true
+}
+
+// Whether two images have the same channels, in order, so that one can take
+// the other's place with its channel settings.
+export function sameMorphologyChannels(
+  left: MorphologyImage,
+  right: MorphologyImage,
+): boolean {
+  return (
+    left.channelLoaders.length === right.channelLoaders.length &&
+    left.channelLoaders.every(
+      (channel, index) => channel.info.id === right.channelLoaders[index]?.info.id,
+    )
+  )
+}
+
+// The image marked as shown before its dataset's units are known, at any
+// plane it is moved to.
+export function withUnitsPending(image: MorphologyImage): MorphologyImage {
+  const { openPlane } = image
+
+  return {
+    ...image,
+    unitsPending: true,
+    ...(openPlane === undefined
+      ? {}
+      : {
+          openPlane: async (plane, signal) =>
+            withUnitsPending(await openPlane(plane, signal)),
+        }),
+  }
 }
 
 // The planes of a TIFF z-stack read as volumes, one channel at a time.

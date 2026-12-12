@@ -757,8 +757,14 @@ function channelRequest(
 // Tiles are kept as decoded, and windowed and coloured as they are drawn, so
 // one cache serves a channel in every window and colour (B1): a new window or
 // colour draws the tiles again without reading them.
+// Tiles keep their bounds in the loader's frame, so a loader of the same
+// image at another scale or origin keeps tiles of its own: a SpatialData
+// image shown at one micrometre per unit until its units are known, then
+// placed (plan 10).
 function channelCacheKey(channel: MorphologyCanvasChannel): string {
-  return `${channel.id}:${channel.loader.url}`
+  const frame = channel.loader.tileBounds(0, 0, 0)
+
+  return `${channel.id}:${channel.loader.url}:${frame.minX},${frame.minY},${frame.maxX},${frame.maxY}`
 }
 
 // Not clamped to x, y >= 0: an image can sit at a negative origin (MERSCOPE
