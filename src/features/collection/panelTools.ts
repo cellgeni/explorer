@@ -306,14 +306,22 @@ export function sectionSelection(
   if (placement === null) return selection
 
   const inverse = inverseAffine(placement)
-  if (inverse === null) return selection
+  return inverse === null ? selection : placedSelection(selection, inverse)
+}
 
-  if (selection.kind === 'box' && inverse.b === 0 && inverse.d === 0) {
-    const first = placedPoint({ x: selection.bbox.minX, y: selection.bbox.minY }, inverse)
-    const second = placedPoint(
-      { x: selection.bbox.maxX, y: selection.bbox.maxY },
-      inverse,
-    )
+// A selection in the section's coordinates, as the panel draws it, such as
+// one the link names (plan 30): sectionSelection undone.
+export function shownSelection(
+  selection: RoiSelection,
+  placement: Affine2D | null,
+): RoiSelection {
+  return placement === null ? selection : placedSelection(selection, placement)
+}
+
+function placedSelection(selection: RoiSelection, affine: Affine2D): RoiSelection {
+  if (selection.kind === 'box' && affine.b === 0 && affine.d === 0) {
+    const first = placedPoint({ x: selection.bbox.minX, y: selection.bbox.minY }, affine)
+    const second = placedPoint({ x: selection.bbox.maxX, y: selection.bbox.maxY }, affine)
     return { kind: 'box', bbox: pointsBbox([first, second]) }
   }
 
@@ -326,7 +334,7 @@ export function sectionSelection(
           { x: selection.bbox.maxX, y: selection.bbox.maxY },
           { x: selection.bbox.minX, y: selection.bbox.maxY },
         ]
-  const points = corners.map((point) => placedPoint(point, inverse))
+  const points = corners.map((point) => placedPoint(point, affine))
 
   return { kind: 'lasso', bbox: pointsBbox(points), points }
 }

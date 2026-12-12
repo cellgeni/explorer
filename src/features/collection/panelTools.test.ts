@@ -16,6 +16,7 @@ import {
   sectionPoint,
   sectionSelection,
   shownPoint,
+  shownSelection,
 } from './panelTools'
 
 const point = (x: number, y: number) => ({ x: micrometers(x), y: micrometers(y) })
@@ -63,6 +64,22 @@ describe('a panel’s tools in a placed section', () => {
       [20, 0],
     ])
     expect(read.bbox).toEqual(bbox(0, -10, 20, 0))
+  })
+
+  it('draws a selection the link names where the placement puts it (plan 30)', () => {
+    const read: RoiSelection = { kind: 'box', bbox: bbox(0, 0, 10, 20) }
+
+    expect(shownSelection(read, null)).toBe(read)
+    // Scaled and moved, a box stays a box, sectionSelection undone.
+    expect(shownSelection(read, SCALED)).toEqual({
+      kind: 'box',
+      bbox: bbox(10, 20, 30, 60),
+    })
+    expect(sectionSelection(shownSelection(read, SCALED), SCALED)).toEqual(read)
+    // Turned, its corners make a lasso.
+    const turned = shownSelection(read, TURNED)
+    expect(turned.kind).toBe('lasso')
+    expect(turned.bbox).toEqual(bbox(-20, 0, 0, 10))
   })
 
   it('reads the lens as the main view’s: the box around its circle, then the circle', () => {

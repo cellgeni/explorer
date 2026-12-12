@@ -206,6 +206,8 @@ import {
   compareNucleiForLink,
   comparePlanesForLink,
   compareAnnotationSetsForLink,
+  compareRoisForLink,
+  compareToolsForLink,
   compareTranscriptsForLink,
   compareChannelsForLink,
   compareImagesForLink,
@@ -720,6 +722,8 @@ export function App({ dependencies }: AppProps = {}) {
         transcripts: initialShareableState.compareTranscripts,
         planes: initialShareableState.comparePlanes,
         annotationSets: initialShareableState.compareAnnotationSets,
+        tools: initialShareableState.compareTools,
+        selections: initialShareableState.compareRois,
       },
     ),
   )
@@ -1536,6 +1540,12 @@ export function App({ dependencies }: AppProps = {}) {
   const linkCompareAnnotationSets = panelsSettled
     ? compareAnnotationSetsForLink(linkPanels)
     : initialShareableState.compareAnnotationSets
+  const linkCompareTools = panelsSettled
+    ? compareToolsForLink(linkPanels)
+    : initialShareableState.compareTools
+  const linkCompareRois = panelsSettled
+    ? compareRoisForLink(linkPanels)
+    : initialShareableState.compareRois
   // A link's view is for the dataset it names. Once another dataset loads,
   // datasets open fitted to their extent again.
   const [linkViewApplies, setLinkViewApplies] = useState(
@@ -5713,6 +5723,8 @@ export function App({ dependencies }: AppProps = {}) {
       compareTranscripts: linkCompareTranscripts,
       comparePlanes: linkComparePlanes,
       compareAnnotationSets: linkCompareAnnotationSets,
+      compareTools: linkCompareTools,
+      compareRois: linkCompareRois,
       // The loaded dataset, not the address box: until a load finishes the
       // link keeps the dataset it was opened with (15.1-L), and its reader.
       datasetUrl: loadedDatasetUrl ?? initialShareableState.datasetUrl ?? '',

@@ -4799,6 +4799,64 @@ test('selects cells in a panel beside the view, and shows their genes in its car
   await expect(panel.locator('.linked-section-selection')).toHaveCount(0)
 })
 
+test('keeps a panel’s selection in the link, and reads it again when the link opens @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+
+  await routeH5adBytes(page, '/sections-3d.h5ad', await createSections3dH5ad())
+  const link = new URLSearchParams({
+    collection: new URL('/sections-3d.h5ad', baseURL).toString(),
+  })
+  await page.goto(`/#${link.toString()}`)
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  await expect(bar.getByRole('button', { name: 's1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+    { timeout: H5AD_LOAD_TIMEOUT_MS },
+  )
+
+  await bar.getByRole('button', { name: 'Show s2 beside' }).click()
+  const panel = page.getByRole('region', { name: 's2' })
+  await panel.getByRole('button', { name: 'Tools of s2' }).click()
+  await page
+    .getByRole('group', { name: 'Tool in s2' })
+    .getByRole('button', { name: /^Box selection/ })
+    .click()
+  await expect.poll(() => new URL(page.url()).hash).toContain('compareTool=box')
+
+  const box = await panel.boundingBox()
+  if (box === null) throw new Error('Expected the panel on screen.')
+  await page.mouse.move(box.x + box.width * 0.04, box.y + box.height * 0.12)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.96, box.y + box.height * 0.96, {
+    steps: 8,
+  })
+  await page.mouse.up()
+  const card = panel.getByRole('region', { name: 'Selection in s2' })
+  await expect(card).toContainText(/^Selection in s2\d+ cells/)
+  const counted = /^Selection in s2(\d+) cells/.exec(
+    (await card.textContent()) ?? '',
+  )?.[1]
+
+  // Drawn, the panel is back at Pan and its selection is in the link.
+  await expect.poll(() => new URL(page.url()).hash).toMatch(/compareRoi=box%3A/)
+  expect(new URL(page.url()).hash).not.toContain('compareTool=')
+
+  // The link opens with the selection read again.
+  await page.reload()
+  const reopened = page
+    .getByRole('region', { name: 's2' })
+    .getByRole('region', { name: 'Selection in s2' })
+  await expect(reopened).toContainText(`Selection in s2${counted ?? ''} cells`, {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(
+    page.getByRole('region', { name: 's2' }).locator('.linked-section-selection'),
+  ).toHaveCount(1)
+})
+
 test('says why the 3D views and side-by-side sections are not drawn without WebGL 2 @smoke', async ({
   baseURL,
   page,
