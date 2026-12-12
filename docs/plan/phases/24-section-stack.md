@@ -176,16 +176,24 @@ dev server, data from Sanger's bucket, coloured by Aqp4:
 
 Known gaps:
 
-- [ ] One coarse image level per section, read whole when switched on and
-      blended in section order rather than nearest first. When measured, a
+- [ ] One coarse image level per section, read whole when switched on. A
       SpatialData image turned into the registering coordinate system (the
-      LYNX sections but 04) had no image in the stack; such images are drawn
-      turned since #531, through the compositor the stack's planes use, which
-      has not been checked in the stack.
+      LYNX sections but 04) draws in the stack since #531, but its placement
+      there has not been checked against its cells.
+- [x] Images were blended in section order, so correctly from one side of
+      the stack only. Since 2026-12-11 (#671) they are drawn farthest from
+      the camera first (`stackImageOrder`, by each plane's depth from the
+      camera's), the layers re-made only when the order changes; a test
+      checks the order against the planes' depth as deck.gl projects them.
+      On the LYNX collection the images drew, the turned ones too, but the
+      order could not be judged by eye there.
 - [ ] Outlines and transcripts are drawn in their section's plane, over the
-      cells of every section; a transcript's own z is not used. SpatialData
-      points are read only for a store's own 2D view, so platforms other
-      than Xenium and Atera have no transcripts in the stack.
+      cells of every section; a transcript's own z is not used.
+- [x] Only Xenium and Atera had transcripts in the stack. Since 2026-12-11
+      (#665) a MERSCOPE run with `detected_transcripts.csv` and a SpatialData
+      store with a points element in its view have them too, read whole with
+      the first points asked for; without tile counts the stack's
+      cells-in-view rule decides when they are read.
 - [ ] The 250,000-cell rule was measured on one laptop GPU only; a slower
       GPU may need it lower.
 

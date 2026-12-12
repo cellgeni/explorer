@@ -556,7 +556,9 @@ outline. On the demo, with a manifest declaring the Parquet `null`, the same
 100 µm box gave 76,511 transcripts in 9.3 s from 54 requests for 22.6 MB of
 the Zarr: the Parquet's 76,378 genes and 133 rows its `is_gene` leaves out
 (107 deprecated codewords, 25 genomic control probes, 1 negative control
-codeword), which the Zarr reader keeps under `Gene-only calls`.
+codeword). That was measured before the Zarr reader took `is_gene` from
+`gene_category` (above); with it, `Gene-only calls` leaves those 133 out of
+the Zarr's read too.
 
 Measured 2026-12-02 on the demo, headless Chromium on the Mac's GPU: a 100 ×
 100 µm box in the brain (`roi=box:1253,1870,1353,1970`) held 76,378

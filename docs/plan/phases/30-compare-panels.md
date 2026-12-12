@@ -346,10 +346,31 @@ Known gaps:
 - [x] No selection, Magic Lens or cards in a panel (done 2026-11-30: see
       [Panel Tools](#follow-up-2026-11-30-panel-tools)). No embedding of
       its own.
-- [ ] A section a transform moves draws only its cells: its image, outlines
-      and transcripts are in its own coordinates.
-- [ ] Transcripts for Xenium and Atera only. A panel's Measure line is not
-      in the link or in screenshots.
+- [x] A section a transform moved drew only its cells: its image, outlines
+      and transcripts are in its own coordinates. Since 2026-12-11 (#664)
+      its cell and nucleus outlines and its transcripts are read for the
+      part of the section under the panel's view, with the placement undone
+      (`panelSectionBbox`, at `sectionZoom`, so the Boundary limit and
+      outline simplification follow the main view's rules), and drawn
+      through the cells' model matrix. Checked on LYNX sections 04 and 02,
+      02 turned 30°: the cell points sit on the nuclei drawn, so both follow
+      the turn. **DECISION** (2026-12-11, Claude): its image stays out of the
+      panel, which draws images on a canvas that cannot follow an affine; the
+      3D stack draws it through the transform.
+- [ ] A section a transform moves draws no image in a panel (see the
+      decision above).
+- [x] Transcripts were Xenium's and Atera's only, and a panel's Measure line
+      was in neither the link nor screenshots. Since 2026-12-11 (#665)
+      panels and the 3D stack draw a MERSCOPE run's
+      `detected_transcripts.csv` and a SpatialData store's points element
+      too: `transcriptSourceName()` names them without reading them, and
+      `loadDatasetPlatformAdapter` gives such a section the adapter with
+      transcripts. Checked on the SE_ISS mouse store with a panel of itself
+      (10 requests under `points/`). Since 2026-12-12 (#672) screenshots draw
+      the finished Measure line, in the main view and in each panel, as the
+      screen draws it, with `Measurement` under Include. **DECISION**
+      (2026-12-12, the user): "Measure line in the screenshots, not the
+      link."
 - [ ] No e2e test draws a panel's nuclei or transcripts: the local fixtures
       have neither, so unit tests and the check above cover them.
 
@@ -411,11 +432,32 @@ card.
 
 Known gaps:
 
-- [ ] A panel's selection is not listed in Annotations, saved, renamed or
-      exported, and its card has no Cells or Transcripts tab; its cell card
-      has no outline shape metrics or z-axis histogram.
-- [ ] A panel's tool, selection, cell and lens are not in the link or in
-      screenshots.
+- [ ] A panel's selection is not listed in Annotations, saved or renamed.
+      The main view's Save adds a class to the open dataset's Annotations,
+      which another section's dataset does not share; where a panel's would
+      be kept awaits a decision.
+- [x] A panel's selection could not be exported, its card had no Cells or
+      Transcripts tab, and its cell card no outline shape metrics or z-axis
+      histogram. Since 2026-12-11 the card has `Export GeoJSON` and
+      `Export Cells`, in the section's own coordinates
+      (`panelSelectionExport.ts`, #663); the main card's tabs, `Cells` (or
+      `Spots`) by `selectionStats` and `Transcripts` or `Expression` read
+      on request by `usePanelLens`'s `roi` scope (#666); a clicked cell's
+      shape from its outline (`loadSelectedCellBoundary`, #667); and, for
+      Xenium and Atera, its `Z-axis transcripts` histogram inside that
+      outline (`usePanelCellTranscripts`, #668). Xenium demo beside itself:
+      a box of 514 cells summarised 120,473 transcripts; aaaadhgj-1 had a
+      22.8 µm perimeter; aaaaenob-1 395 z records, as in the main view.
+- [x] A panel's tool, selection, cell and lens were in neither the link nor
+      screenshots. Since 2026-12-11 the link keeps each panel's tool
+      (`compareTool=`) and selection (`compareRoi=`, in the section's own
+      coordinates, so it stays on its cells whichever dataset is open; #670),
+      and screenshots outline its selection (#669). Xenium demo: a box drawn
+      in the panel gave "514 cells · 15,834 µm²" again when its link opened.
+      **DECISION** (2026-12-11, Claude): its clicked cell and Magic Lens stay
+      out of both, as the main view's do: the main view's link has no
+      clicked cell, the lens follows the pointer (its tool is kept), and
+      screenshots draw neither the main view's cell ring nor its lens.
 - [x] Areas were in µm², as the panel's Measure gives lengths: a SpatialData
       section whose units are unknown was not told apart. Since 2026-12-11
       a panel's Selection and Cell cards give areas in the section's own

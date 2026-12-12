@@ -67,7 +67,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     [feature-fix pass](docs/plan/phases/feature-fix-pass.md#accessibility-and-ui-review-2026-12-08-to-2026-12-10)
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
-  - Status: Done; gene set colours in links 2026-12-09
+  - Status: Done; gene set colours in links 2026-12-09; Zarr `Gene-only calls`
+    by `gene_category` 2026-12-11 (#661)
 - [Phase 6](docs/plan/phases/06-visium-hd.md)
   - Scope: Visium HD
   - Status: MVP done; open items and 2 µm memory closed 2026-11-17
@@ -87,7 +88,9 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 10](docs/plan/phases/10-spatialdata.md)
   - Scope: SpatialData stores
   - Status: Done (2026-11-06); image no longer waits for shapes 2026-11-18;
-    points shown as transcripts 2026-12-03
+    points shown as transcripts 2026-12-03; points over 5 million rows by row
+    group, other images as layers, image shown before estimated units,
+    diagnostics by folder listing 2026-12-11 (#652–#654, #656)
 - [Phase 11](docs/plan/phases/11-dataset-manifest.md)
   - Scope: Dataset manifest (`explorer.json`)
   - Status: Done (2026-11-09)
@@ -96,7 +99,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-09); zipped runs 2026-11-18
 - [Phase 13](docs/plan/phases/13-qptiff.md)
   - Scope: QPTIFF images
-  - Status: Done (2026-11-09)
+  - Status: Done (2026-11-09); registering over Xenium not pursued 2026-12-12
+    (#673)
 - [Phase 14](docs/plan/phases/14-standard-visium.md)
   - Scope: Standard Visium spots (original Phase 6 `VisiumDataset`)
   - Status: Done (2026-11-10); full-resolution image named by a manifest
@@ -134,7 +138,9 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: M1 and M2 done (2026-11-18)
 - [Phase 24](docs/plan/phases/24-section-stack.md)
   - Scope: 3D section stack: registered serial sections in 3D
-  - Status: Done (2026-11-18); one file's z and sections 2026-11-20
+  - Status: Done (2026-11-18); one file's z and sections 2026-11-20; a store's
+    registering coordinate system, MERSCOPE and SpatialData transcripts,
+    images blended farthest first 2026-12-11 (#655, #665, #671)
 - [Phase 25](docs/plan/phases/25-imported-segmentations.md)
   - Scope: Segmentations imported onto images (masks, polygons)
   - Status: Done (2026-11-19); stripped label TIFFs traced from reduced levels
@@ -156,7 +162,10 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 30](docs/plan/phases/30-compare-panels.md)
   - Scope: Compare panels: links and offsets, images, same image
   - Status: M1–M4 built 2026-11-27: links, offsets, images, same image,
-    boundaries
+    boundaries; panel selections exported, the card's tabs, a cell's shape
+    and z histogram, tool and selection in links and screenshots, moved
+    sections' outlines and transcripts, MERSCOPE and SpatialData transcripts
+    2026-12-11 (#663–#670); Measure line in screenshots 2026-12-12 (#672)
 - [Phase 31](docs/plan/phases/31-nd2.md)
   - Scope: ND2 (Nikon) images: versions 2 and 3, lossless frames, channels,
     time, z, positions
@@ -181,7 +190,9 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     demo
 - [Phase 36](docs/plan/phases/36-region-transcripts-3d.md)
   - Scope: A selection's transcripts in 3D: z, cell outlines, colours by cell
-  - Status: Built 2026-12-02; checked against DuckDB on the Xenium demo
+  - Status: Built 2026-12-02; checked against DuckDB on the Xenium demo;
+    nuclei, Atera scans kept, Zarr-only Xenium runs, an even sample over the
+    budget 2026-12-11 (#657, #659, #660, #662)
 - [Phase 37](docs/plan/phases/37-s3-buckets.md)
   - Scope: S3 addresses (`s3://bucket/key`) on Amazon and S3-compatible
     endpoints; private buckets with the reader's own credentials
