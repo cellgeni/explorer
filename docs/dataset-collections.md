@@ -1296,7 +1296,8 @@ the entry.
   not registered are lined up by hand, by moving and zooming only.
 - A panel's transcripts are Xenium's and Atera's only, read where the
   panels' share of the exact point limit allows. Its tool, selection, cell
-  and Measure line are not kept in the link or drawn in screenshots.
+  and Measure line are not kept in the link; of them, screenshots draw its
+  selection, as they draw the main view's.
 - Panels colour cells by genes, annotation classes or metadata tracks, not
   by transcript count, cell area or Python layers, and the genes' scores
   come from `X`: a panel cannot read an H5AD layer.
