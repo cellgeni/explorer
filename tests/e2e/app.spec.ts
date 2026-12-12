@@ -7147,6 +7147,35 @@ test('turns a label mask and polygons into the image’s cells @smoke', async ({
 
 // Plan 27: a 2× PNG of an image with outlines over it, with its dpi and text
 // chunks, that looks as the screen does.
+test('offers Segment Region on an image without fetching the model @smoke', async ({
+  page,
+  baseURL,
+}) => {
+  // A 64 x 64 image of two channels; CI has no GPU, so nothing is run.
+  await routeRangeFiles(page, '/segment-smoke', {
+    ...omeZarr2dFiles('slide.ome.zarr', [
+      { label: 'DAPI', color: '0000FF' },
+      { label: 'CD3', color: '00FF00' },
+    ]),
+  })
+  const modelRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('huggingface.co')) modelRequests.push(request.url())
+  })
+  const folder = new URL('/segment-smoke/', baseURL).toString()
+  await page.goto(
+    `/#dataset=${encodeURIComponent(`${folder}slide.ome.zarr`)}&panel=segmentation`,
+  )
+
+  const group = page.locator('.segment-region')
+  await expect(group).toContainText('Segment Region', { timeout: H5AD_LOAD_TIMEOUT_MS })
+  await expect(group).toContainText('Input 1')
+  await expect(group.getByLabel('Region', { exact: true })).toHaveValue('view')
+  await expect(group).toContainText('64 × 64 px')
+  await expect(group.getByRole('button', { name: 'Run', exact: true })).toBeVisible()
+  expect(modelRequests).toEqual([])
+})
+
 test('saves a 2× screenshot of the view that matches the screen @smoke @cross-browser', async ({
   page,
   baseURL,

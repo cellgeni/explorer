@@ -154,6 +154,39 @@ export function npyDtypeName(descr: string): string {
   }
 }
 
+// A 2D uint32 array as a version 1 `.npy` file, C order. Typed arrays are in
+// the machine's byte order, little-endian on every browser's platform.
+export function npyUint32Bytes(
+  values: Uint32Array,
+  height: number,
+  width: number,
+): Uint8Array<ArrayBuffer> {
+  if (values.length !== height * width) {
+    throw new Error(`Expected ${height * width} values, got ${values.length}.`)
+  }
+
+  const dict = `{'descr': '<u4', 'fortran_order': False, 'shape': (${height}, ${width}), }`
+  // The header, with its newline, ends on a multiple of 64 bytes.
+  const unpadded = NPY_PREAMBLE_BYTES + dict.length + 1
+  const header = `${dict}${' '.repeat((64 - (unpadded % 64)) % 64)}\n`
+  const bytes = new Uint8Array(NPY_PREAMBLE_BYTES + header.length + values.byteLength)
+
+  bytes.set(NPY_MAGIC, 0)
+  bytes[6] = 1
+  bytes[7] = 0
+  new DataView(bytes.buffer).setUint16(8, header.length, true)
+
+  for (let index = 0; index < header.length; index += 1) {
+    bytes[NPY_PREAMBLE_BYTES + index] = header.charCodeAt(index)
+  }
+
+  bytes.set(
+    new Uint8Array(values.buffer, values.byteOffset, values.byteLength),
+    NPY_PREAMBLE_BYTES + header.length,
+  )
+  return bytes
+}
+
 function checkMagic(bytes: Uint8Array) {
   if (
     bytes.byteLength < NPY_PREAMBLE_BYTES ||

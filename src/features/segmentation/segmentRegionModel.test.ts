@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest'
+import type { ImagePyramidLoader } from '../../data/imagePyramid'
+import type { MorphologyImageChannel } from '../../data/morphologyImage'
+import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../../segmentation/cellposeSettings'
+import type { RegionLevel } from '../../segmentation/regionGeometry'
+import type { PreviewOutlines } from '../../workers/segmentationMessages'
+import {
+  buildCellposeExport,
+  defaultSegmentInputs,
+  previewGeoJson,
+  previewSummary,
+  regionSizeDecision,
+  sameNetworkSettings,
+  scriptImageReader,
+  segmentChannelOptions,
+  type SegmentRun,
+} from './segmentRegionModel'
+
+function channel(id: string, index: number, samplesPerPixel = 1): MorphologyImageChannel {
+  return {
+    info: {
+      id,
+      index,
+      name: id,
+      color: [255, 255, 255],
+      contrast: { min: 0, max: 255 },
+      samplesPerPixel,
+    },
+    loader: {} as ImagePyramidLoader,
+  } as MorphologyImageChannel
+}
+
+const LEVEL_1: RegionLevel = {
+  level: 1,
+  width: 500,
+  height: 400,
+  scaleX: 2,
+  scaleY: 2,
+  micrometersPerPixelX: 1,
+  micrometersPerPixelY: 1,
+}
+
+const RUN: SegmentRun = {
+  network: {
+    inputs: [
+      { channels: ['DAPI'], merge: 'max' },
+      { channels: ['CD20', 'CD3'], merge: 'sum' },
+    ],
+    normalisation: {
+      DAPI: { low: 10, high: 200 },
+      CD20: { low: 0, high: 90 },
+      CD3: { low: 1, high: 50 },
+    },
+    diameter: null,
+  },
+  level: LEVEL_1,
+  rect: { x0: 10, y0: 20, x1: 30, y1: 50 },
+  plane: { z: 2 },
+  regionChoice: 'view',
+  shapes: null,
+  tiles: 4,
+  networkMs: 6400,
+}
+
+const OUTLINES: PreviewOutlines = {
+  count: 1,
+  labels: Uint32Array.from([7]),
+  ringOffsets: Uint32Array.from([0, 8]),
+  rings: Float64Array.from([0, 0, 2, 0, 2, 1, 0, 1]),
+  centroids: Float64Array.from([1, 0.5]),
+  pixelCounts: Uint32Array.from([2]),
+  maskCount: 1,
+  timings: { dynamicsMs: 0, flowCheckMs: 0, fillMs: 0, traceMs: 0 },
+}
+
+describe('segmentChannelOptions and defaultSegmentInputs', () => {
+  it('offers each channel, and the red, green and blue of an RGB one', () => {
+    const options = segmentChannelOptions([channel('DAPI', 0), channel('HE', 1, 3)])
+
+    expect(options.map((option) => option.key)).toEqual(['DAPI', 'HE:0', 'HE:1', 'HE:2'])
+    expect(options.map((option) => option.label)).toEqual([
+      'DAPI',
+      'HE red',
+      'HE green',
+      'HE blue',
+    ])
+  })
+
+  it('starts from the channels shown, one to an input, at most three', () => {
+    const options = segmentChannelOptions(
+      ['a', 'b', 'c', 'd', 'e'].map((id, index) => channel(id, index)),
+    )
+
+    expect(defaultSegmentInputs(options, new Set(['b', 'd']))).toEqual([
+      { channels: ['b'], merge: 'max' },
+      { channels: ['d'], merge: 'max' },
+    ])
+    expect(defaultSegmentInputs(options, new Set(['a', 'b', 'c', 'd']))).toHaveLength(3)
+    // None shown: the first channel.
+    expect(defaultSegmentInputs(options, new Set())).toEqual([
+      { channels: ['a'], merge: 'max' },
+    ])
+  })
+
+  it('starts an RGB image from its red, green and blue', () => {
+    const options = segmentChannelOptions([channel('HE', 0, 3)])
+
+    expect(
+      defaultSegmentInputs(options, new Set()).map((input) => input.channels),
+    ).toEqual([['HE:0'], ['HE:1'], ['HE:2']])
+  })
+})
+
+describe('regionSizeDecision', () => {
+  it('runs up to 2048², asks up to 4096², refuses beyond', () => {
+    expect(regionSizeDecision({ x0: 0, y0: 0, x1: 2048, y1: 2048 })).toBe('run')
+    expect(regionSizeDecision({ x0: 0, y0: 0, x1: 2049, y1: 2048 })).toBe('ask')
+    expect(regionSizeDecision({ x0: 0, y0: 0, x1: 4096, y1: 4096 })).toBe('ask')
+    expect(regionSizeDecision({ x0: 0, y0: 0, x1: 4097, y1: 4096 })).toBe('refuse')
+  })
+})
+
+describe('sameNetworkSettings', () => {
+  it('tells a change that needs the network from one that does not', () => {
+    const network = RUN.network
+
+    expect(sameNetworkSettings(network, { ...network })).toBe(true)
+    expect(sameNetworkSettings(network, { ...network, diameter: 30 })).toBe(false)
+    expect(
+      sameNetworkSettings(network, {
+        ...network,
+        normalisation: { ...network.normalisation, DAPI: { low: 10, high: 201 } },
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('scriptImageReader', () => {
+  it('reads TIFF formats with tifffile and OME-Zarr with zarr', () => {
+    expect(scriptImageReader('https://host/a.ome.tif?x=1')).toBe('tifffile')
+    expect(scriptImageReader('https://host/a.qptiff')).toBe('tifffile')
+    expect(scriptImageReader('https://host/a.ome.zarr/')).toBe('zarr')
+    expect(scriptImageReader('https://host/a.nd2')).toBe('other')
+  })
+})
+
+describe('previewGeoJson', () => {
+  it('gives each cell as a closed polygon in full-resolution pixels, by its label', () => {
+    const geojson = JSON.parse(previewGeoJson(OUTLINES, RUN.rect, RUN.level)) as {
+      features: { id: string; geometry: { coordinates: number[][][] } }[]
+    }
+
+    expect(geojson.features).toHaveLength(1)
+    expect(geojson.features[0]?.id).toBe('7')
+    // Level 1 is twice as coarse; the region starts at (10, 20) of it.
+    expect(geojson.features[0]?.geometry.coordinates[0]).toEqual([
+      [20, 40],
+      [24, 40],
+      [24, 42],
+      [20, 42],
+      [20, 40],
+    ])
+  })
+})
+
+describe('buildCellposeExport and previewSummary', () => {
+  it("names each input's channels by index, with the run's level, plane and region", () => {
+    const options = segmentChannelOptions([
+      channel('DAPI', 0),
+      channel('CD20', 5),
+      channel('CD3', 9),
+    ])
+    const exported = buildCellposeExport(
+      'https://host/tonsil.ome.tiff',
+      RUN,
+      options,
+      DEFAULT_CELLPOSE_MASK_SETTINGS,
+    )
+
+    expect(exported).toMatchObject({
+      reader: 'tifffile',
+      level: 1,
+      plane: { z: 2 },
+      region: RUN.rect,
+      diameter: null,
+    })
+    expect(exported.inputs[1]).toEqual({
+      merge: 'sum',
+      channels: [
+        { key: 'CD20', name: 'CD20', index: 5, sample: null },
+        { key: 'CD3', name: 'CD3', index: 9, sample: null },
+      ],
+    })
+  })
+
+  it('says how many cells, over what and how long the network took', () => {
+    expect(previewSummary(OUTLINES, RUN)).toBe(
+      '1 cell · 20 × 30 px at level 1 · Cellpose-SAM 6.4 s, 4 tiles',
+    )
+  })
+})

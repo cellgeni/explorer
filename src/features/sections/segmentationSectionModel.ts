@@ -20,6 +20,7 @@ import type {
   ImportedSegmentationState,
 } from '../segmentation/useImportedSegmentation'
 import type { SegmentationCellsModel } from '../segmentation/useImageCellsModel'
+import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // The Segmentation section (plan 25): import a label mask or polygon outlines
 // onto a plain image, and how its outlines are drawn.
@@ -42,6 +43,9 @@ export interface SegmentationSectionModel {
   readonly onRemove: () => void
   // Turning the outlines into cells, or the cells view's summary (plan 34).
   readonly cells: SegmentationCellsModel | null
+  // Cellpose-SAM on a region of the image (plan 45); null where it is not
+  // offered.
+  readonly segmentRegion: SegmentRegionModel | null
 }
 
 export interface SegmentationImportOptions {
@@ -85,6 +89,7 @@ export interface SegmentationSectionModelInput {
   readonly setShowOutlines: (show: boolean) => void
   readonly showOutlines: boolean
   readonly cells?: SegmentationCellsModel | null
+  readonly segmentRegion?: SegmentRegionModel | null
 }
 
 export function useSegmentationSectionModel({
@@ -100,6 +105,7 @@ export function useSegmentationSectionModel({
   setShowOutlines,
   showOutlines,
   cells = null,
+  segmentRegion = null,
 }: SegmentationSectionModelInput): SegmentationSectionModel {
   // Counting a million polygons in view takes milliseconds, so the count is
   // kept until the view or the segmentation changes.
@@ -191,6 +197,7 @@ export function useSegmentationSectionModel({
       appendDebugEvent('Segmentation removed', { coalesceKey: 'segmentation' })
     },
     cells,
+    segmentRegion,
   }
 }
 

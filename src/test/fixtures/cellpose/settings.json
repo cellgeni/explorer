@@ -1,0 +1,9 @@
+{
+  "height": 72,
+  "width": 96,
+  "niter": 200,
+  "cellprob_threshold": 0.0,
+  "flow_threshold": 0.4,
+  "min_size": 15,
+  "max_size_fraction": 0.4
+}

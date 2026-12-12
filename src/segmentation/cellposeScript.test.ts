@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest'
+import {
+  cellposePythonScript,
+  cellposeSettingsJson,
+  type CellposeExport,
+} from './cellposeScript'
+import {
+  CELLPOSE_PYTHON_VERSION,
+  DEFAULT_CELLPOSE_MASK_SETTINGS,
+} from './cellposeSettings'
+
+const EXPORT: CellposeExport = {
+  imageUrl: 'https://example.test/tonsil.ome.tif',
+  imageFormat: 'OME.TIF',
+  reader: 'tifffile',
+  level: 1,
+  plane: { z: 3 },
+  region: { x0: 10, y0: 20, x1: 522, y1: 532 },
+  inputs: [
+    { merge: 'max', channels: [{ key: 'ch:0', name: 'DAPI', index: 0, sample: null }] },
+    {
+      merge: 'sum',
+      channels: [
+        { key: 'ch:4', name: 'PanCK', index: 4, sample: null },
+        { key: 'ch:7', name: 'CD45', index: 7, sample: null },
+      ],
+    },
+  ],
+  normalisation: {
+    'ch:0': { low: 120, high: 3011.5 },
+    'ch:4': { low: 0.25, high: 900 },
+    'ch:7': { low: 3, high: 1500 },
+  },
+  diameter: null,
+  masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, flowThreshold: 0.6 },
+}
+
+describe('cellposePythonScript', () => {
+  const script = cellposePythonScript(EXPORT)
+
+  it('pins the Cellpose release the preview reproduces', () => {
+    expect(script).toContain(
+      `pip install "cellpose==${CELLPOSE_PYTHON_VERSION}" tifffile`,
+    )
+  })
+
+  it('names the image, level, plane and region', () => {
+    expect(script).toContain('IMAGE = "https://example.test/tonsil.ome.tif"')
+    expect(script).toContain('LEVEL = 1\n')
+    expect(script).toContain('PLANE = {"z": 3}\n')
+    expect(script).toContain('REGION = (20, 532, 10, 522)\n')
+  })
+
+  it('builds the inputs with fixed normalisation and the merge of each', () => {
+    expect(script).toContain(
+      '    {"merge": "max", "channels": [{"name": "DAPI", "index": 0, "sample": None}]},',
+    )
+    expect(script).toContain('"merge": "sum"')
+    expect(script).toContain('    (0, None): (120, 3011.5),')
+    expect(script).toContain('    (4, None): (0.25, 900),')
+    expect(script).toContain('return (x - np.float32(low)) / np.float32(high - low)')
+  })
+
+  it("asks for the preview's weights, not Cellpose 4.2's default cpsam_v2", () => {
+    expect(script).toContain('models.CellposeModel(gpu=True, pretrained_model="cpsam")')
+  })
+
+  it('calls Cellpose 4 with normalisation off and the thresholds', () => {
+    expect(script).toContain('diameter=None,')
+    expect(script).toContain('flow_threshold=0.6,')
+    expect(script).toContain('cellprob_threshold=0,')
+    expect(script).toContain('min_size=15,')
+    expect(script).toContain('niter=None,')
+    expect(script).toContain(
+      'model.eval(image, channel_axis=-1, normalize=False, **SETTINGS)',
+    )
+  })
+
+  it('leaves the read to fill in for formats it cannot read', () => {
+    const other = cellposePythonScript({ ...EXPORT, reader: 'other', imageFormat: 'ND2' })
+
+    expect(other).toContain('# FILL IN:')
+    expect(other).toContain('raise NotImplementedError')
+    expect(other).toContain(`pip install "cellpose==${CELLPOSE_PYTHON_VERSION}"\n`)
+  })
+
+  it('reads OME-Zarr with zarr', () => {
+    expect(cellposePythonScript({ ...EXPORT, reader: 'zarr' })).toContain(
+      'root = zarr.open_group(IMAGE, mode="r")',
+    )
+  })
+})
+
+describe('cellposeSettingsJson', () => {
+  it('gives the settings with each channel and its normalisation', () => {
+    const settings = JSON.parse(cellposeSettingsJson(EXPORT)) as Record<string, unknown>
+
+    expect(settings).toMatchObject({
+      cellpose: CELLPOSE_PYTHON_VERSION,
+      model: 'cpsam',
+      image: { level: 1, plane: { z: 3 }, region: EXPORT.region },
+      flow_threshold: 0.6,
+      cellprob_threshold: 0,
+      min_size: 15,
+      niter: null,
+      diameter: null,
+    })
+    expect(settings.inputs).toEqual([
+      {
+        merge: 'max',
+        channels: [
+          {
+            name: 'DAPI',
+            index: 0,
+            sample: null,
+            normalisation: { low: 120, high: 3011.5 },
+          },
+        ],
+      },
+      {
+        merge: 'sum',
+        channels: [
+          {
+            name: 'PanCK',
+            index: 4,
+            sample: null,
+            normalisation: { low: 0.25, high: 900 },
+          },
+          { name: 'CD45', index: 7, sample: null, normalisation: { low: 3, high: 1500 } },
+        ],
+      },
+    ])
+  })
+})

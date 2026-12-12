@@ -136,6 +136,9 @@ vi.mock('./data/datasetWarmup', () => ({
   warmDatasetForRoi: vi.fn(async () => undefined),
 }))
 
+// A shape's name, leaving out Segment Region's list of regions.
+const SHAPE_NAME_TEXT = { ignore: 'script, style, option' }
+
 function TestApp(props: AppTestDependencyProps) {
   return <App dependencies={appTestDependencies(props)} />
 }
@@ -581,7 +584,7 @@ describe('App', () => {
       })
 
       // In the Annotations list and the legend (a11y-ui review ISS-112).
-      expect(await screen.findAllByText('Image region')).toHaveLength(2)
+      expect(await screen.findAllByText('Image region', SHAPE_NAME_TEXT)).toHaveLength(2)
       expect(screen.queryByText(/line\.geojson has no/)).toBeNull()
       expect(screen.getByRole('button', { name: 'Export GeoJSON' })).toBeEnabled()
       expect(screen.getByTestId('deck-layer-geometric-annotations')).toHaveAttribute(
@@ -669,8 +672,8 @@ describe('App', () => {
 
         // They come back with their name, colour and visibility.
         // In the Annotations list and the legend (a11y-ui review ISS-112).
-        expect(await screen.findAllByText('Tumour edge')).toHaveLength(2)
-        expect(screen.getAllByText('Stroma')).toHaveLength(2)
+        expect(await screen.findAllByText('Tumour edge', SHAPE_NAME_TEXT)).toHaveLength(2)
+        expect(screen.getAllByText('Stroma', SHAPE_NAME_TEXT)).toHaveLength(2)
         expect(screen.getByLabelText('Tumour edge visible')).not.toBeChecked()
         expect(screen.getByLabelText('Stroma visible')).toBeChecked()
         expect(screen.getByLabelText('Stroma color')).toHaveValue('#abcdef')
@@ -695,7 +698,7 @@ describe('App', () => {
         fireEvent.pointerMove(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
         fireEvent.pointerUp(roiLayer, { clientX: 200, clientY: 150, pointerId: 1 })
 
-        expect(await screen.findAllByText('ROI 1')).toHaveLength(2)
+        expect(await screen.findAllByText('ROI 1', SHAPE_NAME_TEXT)).toHaveLength(2)
         await waitFor(() => {
           expect(shapesInHash()).not.toBe(value.value)
         })
@@ -775,7 +778,7 @@ describe('App', () => {
         })
 
         // The shape stays in the list; the link says it is not in the link.
-        expect(await screen.findAllByText('Crowded')).toHaveLength(2)
+        expect(await screen.findAllByText('Crowded', SHAPE_NAME_TEXT)).toHaveLength(2)
         expect(
           await screen.findByText(
             'The shape is too large for the link; export it as GeoJSON.',

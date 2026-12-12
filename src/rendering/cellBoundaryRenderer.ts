@@ -252,16 +252,44 @@ export function createNucleusBoundaryLayers(
   geometry: CellBoundaryLayerGeometry,
   opacity: number | undefined,
 ): LayersList {
+  return createOwnColourOutlineLayers(geometry, opacity, {
+    polygons: NUCLEUS_BOUNDARY_LAYER_ID,
+    paths: NUCLEUS_BOUNDARY_PATH_LAYER_ID,
+  })
+}
+
+export const SEGMENTATION_PREVIEW_LAYER_ID = 'segmentation-preview-polygons'
+export const SEGMENTATION_PREVIEW_PATH_LAYER_ID = 'segmentation-preview-paths'
+
+// A segmentation preview's outlines (plan 45, D12), beside an imported
+// segmentation's: hovered by their fills, drawn in their own colour.
+export function createSegmentationPreviewLayers(
+  geometry: CellBoundaryLayerGeometry,
+  opacity: number | undefined,
+): LayersList {
+  return createOwnColourOutlineLayers(geometry, opacity, {
+    polygons: SEGMENTATION_PREVIEW_LAYER_ID,
+    paths: SEGMENTATION_PREVIEW_PATH_LAYER_ID,
+  })
+}
+
+// Outlines each in their own colours at the layer's opacity: fills that pick
+// by index, and paths drawn over them.
+function createOwnColourOutlineLayers(
+  geometry: CellBoundaryLayerGeometry,
+  opacity: number | undefined,
+  ids: { readonly polygons: string; readonly paths: string },
+): LayersList {
   if (geometry.pathLayerData.length === 0) {
     return []
   }
 
-  const nucleusBoundaryOpacity = normalizeLayerOpacity(opacity ?? DEFAULT_LAYER_OPACITY)
-  const data = nucleusBoundaryLayerData(geometry, nucleusBoundaryOpacity)
+  const layerOpacity = normalizeLayerOpacity(opacity ?? DEFAULT_LAYER_OPACITY)
+  const data = nucleusBoundaryLayerData(geometry, layerOpacity)
 
   return [
     new CellBoundaryHitAreaLayer({
-      id: NUCLEUS_BOUNDARY_LAYER_ID,
+      id: ids.polygons,
       data: data.fill,
       dataComparator: hasSameCellBoundaryLayerGeometry,
       cells: geometry.boundaries,
@@ -273,11 +301,11 @@ export function createNucleusBoundaryLayers(
       getPolygon: () => [],
       getFillColor: DEFAULT_CELL_BOUNDARY_FILL_COLOR,
       updateTriggers: {
-        getFillColor: [nucleusBoundaryOpacity],
+        getFillColor: [layerOpacity],
       },
     }),
     new PathLayer<unknown>({
-      id: NUCLEUS_BOUNDARY_PATH_LAYER_ID,
+      id: ids.paths,
       data: data.path,
       dataComparator: hasSameCellBoundaryLayerGeometry,
       pickable: false,
@@ -289,7 +317,7 @@ export function createNucleusBoundaryLayers(
       getColor: DEFAULT_CELL_BOUNDARY_LINE_COLOR,
       getWidth: CELL_BOUNDARY_LINE_WIDTH_PIXELS,
       updateTriggers: {
-        getColor: [nucleusBoundaryOpacity],
+        getColor: [layerOpacity],
       },
     }),
   ]
@@ -304,7 +332,8 @@ const nucleusBoundaryLayerDataCache = new WeakMap<
   }
 >()
 
-// Each nucleus in its own colours at the layer's opacity.
+// Each outline (a nucleus, or a preview's cell) in its own colours at the
+// layer's opacity.
 function nucleusBoundaryLayerData(
   geometry: CellBoundaryLayerGeometry,
   opacity: number,

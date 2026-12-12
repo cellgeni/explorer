@@ -1,0 +1,547 @@
+import type { CSSProperties } from 'react'
+import { NumberField, Select } from '../../components/ui'
+import {
+  CELLPOSE_INPUT_COUNT,
+  CELLPOSE_SAM_MODEL,
+  REGION_ASK_PIXELS,
+  REGION_MAX_PIXELS,
+  type InputMerge,
+} from '../../segmentation/cellposeSettings'
+import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
+
+// Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
+// the settings for segmenting the whole image elsewhere.
+
+const MERGE_OPTIONS: readonly { readonly value: InputMerge; readonly label: string }[] = [
+  { value: 'max', label: 'Maximum' },
+  { value: 'sum', label: 'Sum' },
+]
+
+const MODEL_SIZE = `${Math.round(CELLPOSE_SAM_MODEL.bytes / 1e6).toLocaleString()} MB`
+
+function side(pixels: number): string {
+  return Math.sqrt(pixels).toLocaleString()
+}
+
+export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionModel }) {
+  const { status, result } = model
+  const running = status.kind === 'running'
+  const asking = status.kind === 'confirm-download' || status.kind === 'confirm-size'
+  const noChannels = model.inputs.every((input) => input.channels.length === 0)
+  const runDisabled =
+    running ||
+    asking ||
+    model.unsupported !== null ||
+    model.regionSize === null ||
+    model.sizeDecision === 'refuse' ||
+    noChannels
+
+  return (
+    <div
+      className="segmentation-cells segment-region"
+      role="group"
+      aria-label="Segment Region"
+    >
+      <p className="segmentation-cells-title">Segment Region</p>
+      <small className="segmentation-hint">
+        Runs {CELLPOSE_SAM_MODEL.name} on a region in this browser, to find the settings
+        for segmenting the whole image with Cellpose elsewhere.
+      </small>
+      {model.unsupported === null ? null : (
+        <p className="annotation-import-error" role="alert">
+          {model.unsupported}
+        </p>
+      )}
+      {model.inputs.map((_input, index) => (
+        <SegmentInput key={index} model={model} index={index} disabled={running} />
+      ))}
+      {model.inputs.length < CELLPOSE_INPUT_COUNT ? (
+        <div className="roi-action-row">
+          <button
+            type="button"
+            className="secondary-action"
+            title={`Add an input; ${CELLPOSE_SAM_MODEL.name} takes up to ${CELLPOSE_INPUT_COUNT.toString()}`}
+            disabled={running}
+            onClick={model.onAddInput}
+          >
+            Add Input
+          </button>
+        </div>
+      ) : null}
+      <Select<string>
+        label="Region"
+        title="The view or a drawn shape; only cells whose centre lies inside a shape are kept"
+        value={model.region}
+        disabled={running}
+        options={model.regionOptions}
+        onChange={model.onRegionChange}
+      />
+      {model.levelOptions.length > 1 ? (
+        <Select<string>
+          label="Resolution"
+          title="The pyramid level the region is read and segmented at"
+          value={model.level.toString()}
+          disabled={running}
+          options={model.levelOptions.map((option) => ({
+            value: option.value.toString(),
+            label: option.label,
+          }))}
+          onChange={(value) => {
+            model.onLevelChange(Number(value))
+          }}
+        />
+      ) : null}
+      <p className="segmentation-status">
+        {model.regionSize === null
+          ? 'The region does not cover the image.'
+          : `${model.regionSize.width.toLocaleString()} × ${model.regionSize.height.toLocaleString()} px`}
+      </p>
+      {model.sizeDecision === 'refuse' ? (
+        <p className="annotation-import-error" role="alert">
+          The region is over {side(REGION_MAX_PIXELS)} × {side(REGION_MAX_PIXELS)} px.
+          Draw a smaller shape, zoom in, or choose a coarser level.
+        </p>
+      ) : null}
+      {model.normalisation.length === 0 ? (
+        <small className="segmentation-hint">
+          Each channel is normalised by its 1st and 99th percentiles over the whole image,
+          read when Run starts.
+        </small>
+      ) : (
+        <div
+          className="segment-region-normalisation"
+          role="group"
+          aria-label="Normalisation"
+        >
+          <p className="segmentation-cells-title">Normalisation</p>
+          {model.normalisation.map((channel) => (
+            <div className="segment-region-row" key={channel.key}>
+              <NumberField
+                label={`${channel.label} low`}
+                title={`The value of ${channel.label} that becomes 0`}
+                value={channel.low}
+                step="any"
+                disabled={running}
+                onChange={(value) => {
+                  model.onNormalisationChange(channel.key, 'low', value)
+                }}
+              />
+              <NumberField
+                label={`${channel.label} high`}
+                title={`The value of ${channel.label} that becomes 1`}
+                value={channel.high}
+                step="any"
+                disabled={running}
+                onChange={(value) => {
+                  model.onNormalisationChange(channel.key, 'high', value)
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      <NumberField
+        label="Diameter"
+        title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
+        value={model.diameter ?? Number.NaN}
+        emptyValue={Number.NaN}
+        placeholder="None"
+        min={1}
+        step="any"
+        unit="px"
+        disabled={running}
+        onChange={(value) => {
+          model.onDiameterChange(Number.isFinite(value) ? value : null)
+        }}
+      />
+      <div className="segment-region-row" role="group" aria-label="Thresholds">
+        <NumberField
+          label="Flow threshold"
+          title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
+          value={model.masks.flowThreshold}
+          min={0}
+          step={0.05}
+          onChange={(flowThreshold) => {
+            model.onMasksChange({ flowThreshold })
+          }}
+        />
+        <NumberField
+          label="Cell probability threshold"
+          title="Pixels above this cell probability can be part of a cell"
+          value={model.masks.cellprobThreshold}
+          min={-6}
+          max={6}
+          step={0.5}
+          onChange={(cellprobThreshold) => {
+            model.onMasksChange({ cellprobThreshold })
+          }}
+        />
+        <NumberField
+          label="Minimum size"
+          title="Cells with fewer pixels are dropped"
+          value={model.masks.minSize}
+          min={0}
+          step={1}
+          unit="px"
+          onChange={(minSize) => {
+            model.onMasksChange({ minSize: Math.round(minSize) })
+          }}
+        />
+        <NumberField
+          label="Iterations"
+          title="Steps along the flows; empty for Cellpose's default"
+          value={model.masks.niter ?? Number.NaN}
+          emptyValue={Number.NaN}
+          placeholder="Default"
+          min={1}
+          step={1}
+          onChange={(value) => {
+            model.onMasksChange({
+              niter: Number.isFinite(value) ? Math.round(value) : null,
+            })
+          }}
+        />
+      </div>
+      <div className="roi-action-row">
+        <button
+          type="button"
+          className="secondary-action"
+          title={`Run ${CELLPOSE_SAM_MODEL.name} on the region`}
+          disabled={runDisabled}
+          onClick={model.onRun}
+        >
+          Run
+        </button>
+      </div>
+      <SegmentRunStatusBlock model={model} />
+      {result === null ? null : <SegmentPreview model={model} />}
+      <p className="segmentation-status">
+        {model.modelKept === true
+          ? `${CELLPOSE_SAM_MODEL.name} (${MODEL_SIZE}) is kept in this browser.`
+          : `${CELLPOSE_SAM_MODEL.name} downloads ${MODEL_SIZE} the first time it runs.`}
+      </p>
+      {model.modelKept === true ? (
+        <div className="roi-action-row">
+          <button
+            type="button"
+            className="secondary-action"
+            title={`Delete ${CELLPOSE_SAM_MODEL.name} from this browser; it downloads again when next run`}
+            disabled={running}
+            onClick={model.onRemoveModel}
+          >
+            Remove Model
+          </button>
+        </div>
+      ) : null}
+      {model.notice === null ? null : (
+        <p className="segmentation-status" role="status">
+          {model.notice}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SegmentInput({
+  model,
+  index,
+  disabled,
+}: {
+  readonly model: SegmentRegionModel
+  readonly index: number
+  readonly disabled: boolean
+}) {
+  const input = model.inputs[index]
+
+  if (input === undefined) return null
+
+  const name = `input ${(index + 1).toString()}`
+  const label = (key: string) =>
+    model.channelOptions.find((option) => option.key === key)?.label ?? key
+  const addable = model.channelOptions.filter(
+    (option) => !input.channels.includes(option.key),
+  )
+
+  return (
+    <div
+      className="segment-region-input"
+      role="group"
+      aria-label={`Input ${(index + 1).toString()}`}
+    >
+      <p className="segmentation-cells-title">Input {(index + 1).toString()}</p>
+      <ul className="custom-layer-list" aria-label={`Channels of ${name}`}>
+        {input.channels.map((key) => (
+          <li key={key}>
+            <div className="custom-layer-summary">
+              <span>{label(key)}</span>
+              <button
+                type="button"
+                className="custom-layer-remove"
+                aria-label={`Remove ${label(key)} from ${name}`}
+                title={`Remove ${label(key)} from ${name}`}
+                disabled={disabled}
+                onClick={() => {
+                  model.onRemoveInputChannel(index, key)
+                }}
+              >
+                x
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {addable.length === 0 ? null : (
+        <Select<string>
+          label={`Add to ${name}`}
+          title={`Add a channel to ${name}; its channels are merged after each is normalised`}
+          value=""
+          disabled={disabled}
+          options={[
+            { value: '', label: 'Add a channel…' },
+            ...addable.map((option) => ({ value: option.key, label: option.label })),
+          ]}
+          onChange={(key) => {
+            if (key !== '') model.onAddInputChannel(index, key)
+          }}
+        />
+      )}
+      {input.channels.length > 1 ? (
+        <Select<InputMerge>
+          label={`Merge ${name}`}
+          title={`How the channels of ${name} are merged after each is normalised`}
+          value={input.merge}
+          disabled={disabled}
+          options={MERGE_OPTIONS}
+          onChange={(merge) => {
+            model.onInputMergeChange(index, merge)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }) {
+  const { status } = model
+
+  switch (status.kind) {
+    case 'idle':
+      return null
+    case 'confirm-size':
+      return (
+        <div className="segmentation-cells-confirm" role="alert">
+          <p>
+            The region is {status.width.toLocaleString()} ×{' '}
+            {status.height.toLocaleString()} px, over {side(REGION_ASK_PIXELS)} ×{' '}
+            {side(REGION_ASK_PIXELS)}, and may take minutes. Run?
+          </p>
+          <ConfirmButtons
+            model={model}
+            confirm="Run"
+            confirmTitle="Run on the whole region"
+          />
+        </div>
+      )
+    case 'confirm-download':
+      return (
+        <div className="segmentation-cells-confirm" role="alert">
+          <p>
+            {CELLPOSE_SAM_MODEL.name} downloads {MODEL_SIZE} once, from Hugging Face, and
+            is kept in this browser. Download?
+          </p>
+          <ConfirmButtons
+            model={model}
+            confirm="Download"
+            confirmTitle={`Download ${CELLPOSE_SAM_MODEL.name} and run it on the region`}
+          />
+        </div>
+      )
+    case 'running':
+      return (
+        <div className="segmentation-cells-progress">
+          <p className="segmentation-status" role="status">
+            {status.detail}
+            {status.progress === undefined
+              ? '...'
+              : ` · ${Math.round(status.progress * 100).toString()}%`}
+          </p>
+          <button
+            type="button"
+            className="secondary-action"
+            title="Stop the run"
+            onClick={model.onCancel}
+          >
+            Cancel
+          </button>
+        </div>
+      )
+    case 'error':
+      return (
+        <p className="annotation-import-error" role="alert">
+          {status.message}
+        </p>
+      )
+  }
+}
+
+function ConfirmButtons({
+  model,
+  confirm,
+  confirmTitle,
+}: {
+  readonly model: SegmentRegionModel
+  readonly confirm: string
+  readonly confirmTitle: string
+}) {
+  return (
+    <div className="roi-action-row">
+      <button
+        type="button"
+        className="secondary-action"
+        title={confirmTitle}
+        onClick={model.onConfirm}
+      >
+        {confirm}
+      </button>
+      <button
+        type="button"
+        className="secondary-action"
+        title="Do not run"
+        onClick={model.onCancel}
+      >
+        Cancel
+      </button>
+    </div>
+  )
+}
+
+function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
+  const { result } = model
+
+  if (result === null) return null
+
+  return (
+    <div className="segment-region-preview" role="group" aria-label="Preview">
+      <ul className="custom-layer-list" aria-label="Segmentation preview">
+        <li>
+          <div className="custom-layer-summary">
+            <label className="segment-region-preview-toggle">
+              <input
+                type="checkbox"
+                title="Show or hide the preview's outlines"
+                checked={model.previewShown}
+                onChange={(event) => {
+                  model.onPreviewShownChange(event.currentTarget.checked)
+                }}
+              />
+              <span>{CELLPOSE_SAM_MODEL.name} preview</span>
+            </label>
+            <small>{result.cellCount.toLocaleString()}</small>
+            <button
+              type="button"
+              className="custom-layer-remove"
+              aria-label="Remove the preview"
+              title="Remove the preview"
+              onClick={model.onClearPreview}
+            >
+              x
+            </button>
+          </div>
+        </li>
+      </ul>
+      <label
+        className="annotation-color-picker"
+        style={{ '--annotation-color': model.previewColor } as CSSProperties}
+      >
+        <input
+          className="annotation-color-input"
+          type="color"
+          aria-label="Preview colour"
+          title="Preview colour"
+          value={model.previewColor}
+          onChange={(event) => {
+            model.onPreviewColorChange(event.currentTarget.value)
+          }}
+        />
+        <span className="annotation-color-swatch" aria-hidden="true" />
+      </label>
+      <p className="segmentation-status" role="status">
+        {result.updating ? 'Computing masks...' : result.summary}
+      </p>
+      {result.stale ? (
+        <p className="annotation-import-notice">
+          The inputs, region, level, normalisation or diameter changed since this run. Run
+          again to see them; the thresholds apply now.
+        </p>
+      ) : null}
+      {model.confirmingReplace ? (
+        <div className="segmentation-cells-confirm" role="alert">
+          <p>Replace the imported segmentation with the preview?</p>
+          <div className="roi-action-row">
+            <button
+              type="button"
+              className="secondary-action"
+              title="Make the preview the image's segmentation"
+              onClick={model.onConfirmReplace}
+            >
+              Replace
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Keep the imported segmentation"
+              onClick={model.onCancelReplace}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="roi-action-row">
+        <button
+          type="button"
+          className="secondary-action"
+          title="Make the preview the image's segmentation, so Measure Cells can measure it"
+          onClick={model.onUseAsSegmentation}
+        >
+          Use as Segmentation
+        </button>
+        <button
+          type="button"
+          className="secondary-action"
+          title="Save the preview's label mask at its resolution as a NumPy .npy file"
+          disabled={result.updating}
+          onClick={model.onDownloadMask}
+        >
+          Download Mask
+        </button>
+      </div>
+      <div className="roi-action-row">
+        <button
+          type="button"
+          className="secondary-action"
+          title="Copy a Python script that segments the whole image with these settings"
+          onClick={model.onCopyScript}
+        >
+          Copy Script
+        </button>
+        <button
+          type="button"
+          className="secondary-action"
+          title="Save a Python script that segments the whole image with these settings"
+          onClick={model.onDownloadScript}
+        >
+          Download Script
+        </button>
+        <button
+          type="button"
+          className="secondary-action"
+          title="Save these settings as JSON"
+          onClick={model.onDownloadSettings}
+        >
+          Download Settings
+        </button>
+      </div>
+    </div>
+  )
+}

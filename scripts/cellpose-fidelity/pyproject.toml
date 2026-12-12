@@ -1,0 +1,21 @@
+[project]
+name = "cellpose-fidelity"
+version = "0.1.0"
+description = "Segment Region's preview against Python Cellpose on the same pixels (plan 45, D14)."
+requires-python = ">=3.12,<3.14"
+# The Cellpose release that Segment Region reproduces and its exported script
+# asks for (CELLPOSE_PYTHON_VERSION in src/segmentation/cellposeSettings.ts).
+dependencies = [
+  "aiohttp==3.14.5",
+  "cellpose==4.2.1.1",
+  "fsspec==2026.9.0",
+  "imageio==2.38.2",
+  "nd2==0.12.1",
+  "numpy==2.3.5",
+  "tifffile==2026.11.26",
+  "zarr==3.4.2",
+]
+
+[tool.uv]
+# Scripts run by hand, not a package.
+package = false

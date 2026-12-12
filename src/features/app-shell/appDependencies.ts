@@ -70,6 +70,11 @@ import type { CellId } from '../../data/cellid'
 import type { FallbackNotifier } from '../../data/fallbackNotice'
 import type { GeneExpressionStageTimingHandler } from '../../data/geneExpressionTiming'
 import type { ChannelAutoContrast } from '../../data/morphologyContrast'
+import {
+  cellposeUnsupportedReason,
+  createCellposeSegmenter,
+  type CellposeSegmenterFactory,
+} from '../../segmentation/cellposeSegmenter'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { AnalysisEmbedding } from '../../data/analysisEmbeddings'
@@ -334,6 +339,10 @@ export interface AppDependencies {
     readonly loadMorphologyImage: MorphologyImageLoader
     readonly loadCustomMorphologyLayer: CustomMorphologyLayerLoader
     readonly computeAutoChannelContrast: AutoChannelContrastLoader
+    // Cellpose-SAM for Segment Region (plan 45), and why this browser cannot
+    // run it.
+    readonly createCellposeSegmenter: CellposeSegmenterFactory
+    readonly cellposeUnsupportedReason: () => string | null
   }
   readonly spatialElements: {
     readonly loadBoundaryElements: BoundaryElementsLoader
@@ -377,6 +386,8 @@ export type AppDependencySlotOverrides = Partial<{
   readonly loadDatasetOverview: DatasetOverviewLoader
   readonly loadMorphologyImage: MorphologyImageLoader
   readonly loadCustomMorphologyLayer: CustomMorphologyLayerLoader
+  readonly createCellposeSegmenter: CellposeSegmenterFactory
+  readonly cellposeUnsupportedReason: () => string | null
   readonly loadBoundaryElements: BoundaryElementsLoader
   readonly loadGenePanel: GenePanelLoader
   readonly loadAnnotations: AnnotationLoader
@@ -424,6 +435,8 @@ export const defaultAppDependencies = {
     loadMorphologyImage,
     loadCustomMorphologyLayer,
     computeAutoChannelContrast: defaultComputeAutoChannelContrast,
+    createCellposeSegmenter,
+    cellposeUnsupportedReason: () => cellposeUnsupportedReason(),
   },
   spatialElements: {
     loadBoundaryElements: loadDatasetBoundaryElements,

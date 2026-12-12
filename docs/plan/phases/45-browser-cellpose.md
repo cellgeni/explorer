@@ -48,18 +48,29 @@ The model and the library, as checked on 2026-12-12:
   No model is copied into the repository or hosted by us.
 - **D3 — `cellpose-js` patched.** DECISION (user, 2026-12-12):
   `cellpose-js` is pinned exactly and patched with patch-package, as
-  hyparquet, zarrita and geotiff are. The patch adds:
+  hyparquet, zarrita and geotiff are. As built in M1 (Claude, 2026-12-12),
+  the patch adds:
   - `normalize: false`, for an input the app has normalised (D7);
-  - Cellpose's `flow_threshold` check (`remove_bad_flow_masks`, with the
-    flows of the masks from `masks_to_flows`) and `min_size` with hole
-    filling (`fill_holes_and_remove_small_masks`);
-  - two calls in place of one: run the network and keep its output in the
-    worker, then compute masks from the kept output with new settings (D11);
-  - a SHA-256 check of the downloaded weights;
-  - the input moved to its worker by transfer, not copied.
+  - `predictFlows`, which returns the averaged network output at the
+    input's resolution (Cellpose's `resample`) instead of masks, tiled as
+    Cellpose's `run_net` tiles: the image padded by `get_pad_yx` first, so
+    tiles fall where Cellpose's do, and the padding cut off after (D11);
+  - a SHA-256 check of the downloaded weights, the cache keyed by the hash
+    (no `HEAD` probe), the weights kept as a `Blob` (Chromium refuses an
+    IndexedDB value over about 127 MiB), a callback for a failed cache
+    write in place of `console.warn`, and `isModelCached`;
+  - `prepareModel`, applied to the weights after each fetch or cache read,
+    before the session is made (D16);
+  - the input moved to its worker by transfer, not copied, and
+    `cellpose-js/postprocess` exported for the app's worker.
 
-  Why a patch: quicker than a port. It is a patch on compiled JavaScript,
-  so an upgrade of `cellpose-js` means redoing it.
+  Cellpose's `flow_threshold` check (`remove_bad_flow_masks`, with the
+  flows of the masks from `masks_to_flows`) and `min_size` with hole
+  filling (`fill_holes_and_remove_small_masks`) are ported to the app's
+  TypeScript (`src/segmentation/cellposeMasks.ts`) rather than patched in:
+  they are new code, which a patch on compiled JavaScript would make hard
+  to test. Why a patch for the rest: quicker than a port. It is a patch on
+  compiled JavaScript, so an upgrade of `cellpose-js` means redoing it.
 
 - **D4 — The user picks the channels.** DECISION (user, 2026-12-12):
   Cellpose-SAM's up to three inputs are filled from the image's channels,
@@ -114,9 +125,10 @@ The model and the library, as checked on 2026-12-12:
   Clear Saved Data deletes them too. A failed download, a wrong SHA-256 or
   a refusal is shown in the group.
 - **D11 — Thresholds recompute only the masks.** DECISION (Claude,
-  2026-12-12): the network's output for the last run is kept in
-  `cellpose-js`'s worker (D3), so changing `flow_threshold`,
-  `cellprob_threshold`, `min_size` or `niter` recomputes only the masks. A
+  2026-12-12): the network's output for the last run is kept in the app's
+  segmentation worker (as built in M1, rather than in `cellpose-js`'s), so
+  changing `flow_threshold`, `cellprob_threshold`, `min_size` or `niter`
+  recomputes only the masks. A
   change of channels, normalisation, level, region or diameter reruns the
   network. `Diameter` is blank by default, as Cellpose 4's (no resize); with
   one set, the dynamics run at the image's resolution (`resample`, which is
@@ -141,6 +153,12 @@ The model and the library, as checked on 2026-12-12:
   formats the read is a marked line to fill in. Why a script rather than
   the CLI: Cellpose 4's CLI selects no channels (`--chan` is deprecated),
   combines none, and takes no fixed normalisation values.
+  Added in M1 (Claude, 2026-12-12): the script asks for
+  `pretrained_model="cpsam"`. Cellpose 4.2's default is `cpsam_v2`, a
+  successor uploaded to `mouseland/cellpose-sam` on 2026-05-17; the ONNX
+  export was made with Cellpose 4.1.1 from `cpsam`, and `cpsam_v2`'s output
+  differs from it. `Download Mask` saves the preview's label mask at its
+  level as `.npy`, for the fidelity script and for a study's own checks.
 - **D14 — Cellpose-SAM is offered once it matches Python.** DECISION
   (Claude, 2026-12-12): M1 is not done until its masks on the reference
   crops match Python Cellpose 4's, run with the same inputs and settings:
@@ -154,58 +172,94 @@ The model and the library, as checked on 2026-12-12:
   images byte for byte, and ONNX exports of StarDist's four pretrained
   models are on Hugging Face (`neurodeskorg/webapps`, revision
   `2cc5042a0fad34811857bbdf89b1172bda338af4`, `stardist/models/`).
+- **D16 — The export's neck scaled on load.** DECISION (Claude,
+  2026-12-12): the FP16 export's first neck convolution
+  (`encoder.neck.0.weight`, 256 × 1024 × 1 × 1, no bias) gives values near
+  400 on real images, and the LayerNorm after it squares them past
+  float16's largest value, 65,504. WebGPU computes in float16 throughout,
+  so those tokens normalise to noise: on the astroglial PNG, the browser's
+  cell probability correlated 0.52 with Python Cellpose's on the same
+  tiles, and its masks matched with F1 0.78. ONNX Runtime on a CPU and
+  PyTorch in bfloat16 do not overflow there; PyTorch in float16 does
+  (0.84). The LayerNorm undoes a scale of its input, so the convolution's
+  weights are divided by 8 in memory once checked, before the session is
+  made; the cache and the file stay as published. After it the correlation
+  is 0.9999. Why not another export: the weights come only from their
+  authors' repository (D2), which publishes FP16 alone.
 
 ## M1. Preview With Cellpose-SAM
 
-- [ ] A. The patch (`patches/cellpose-js+0.6.0.patch`) with D3's five
-      changes; its tests against `.npy` fixtures that a script makes with
-      pinned Python Cellpose (flows and cell probability in, masks out: data,
-      no model).
-- [ ] B. Region reader (`src/segmentation/regionPixels.ts`): the tiles of a
+Built 2026-12-12 in PR #675 (Claude).
+
+- [x] A. The patch (`patches/cellpose-js+0.6.0.patch`, D3) and the mask
+      steps in `src/segmentation/cellposeMasks.ts`, tested against flows and
+      masks that a script makes with pinned Python Cellpose
+      (`src/test/fixtures/cellpose/make_fixtures.py`: data, no model). The
+      fixture found a bug of the port: a cell whose mean lay outside it was
+      given the wrong centre, and failed the flow check.
+- [x] B. Region reader (`src/segmentation/regionPixels.ts`): the tiles of a
       level under a bounding box, for the picked channels, through
       `fetchTileBytes` and `decodePixels` (TIFF, ND2, CZI, LIF, PNG and
       JPEG) or `loadTilePixels` (OME-Zarr), the image's placement through
-      `src/data/coords.ts`. Check BigDataViewer's loaders.
-- [ ] C. Inputs (`src/segmentation/segmentationInputs.ts`): whole-image
-      percentiles per channel from the auto-contrast sampler, the fixed
-      normalisation, merging by maximum or sum (D5), RGB images (D4).
-- [ ] D. Segmentation worker (`src/workers/segmentation.worker.ts`, its
-      core, messages and pool): the inputs assembled, normalised and merged
-      from decoded tiles and transferred out; the mask traced to polygons
-      and filtered by a non-rectangular region's shape (D8, D12).
-- [ ] E. Cellpose runner (`src/segmentation/cellposeRunner.ts`): ONNX
-      Runtime's files from the build (`configureOrt`), `cellpose-js` kept out
-      of Vite's dependency pre-bundling if its worker URL needs it, the
-      WebGPU and `Float16Array` check, the download question, progress, SHA
-      check and `Cancel` (D10), the network and mask calls (D11), `Remove`
-      and Clear Saved Data.
-- [ ] F. Preview layer: a second outline layer on the canvas beside the
-      imported segmentation, its colour, opacity and hover (D12);
-      `Use as Segmentation`.
-- [ ] G. The Segmentation section's `Segment Region` group
-      (`src/features/segmentation/`): inputs (D4–D6), level and region size,
-      normalisation values, `Diameter`, `Run`, the question and refusal of
-      D8, progress, the thresholds, the timing line ("312 cells in 6.4 s,
-      16 tiles"), and the export buttons.
-- [ ] H. Export (`src/segmentation/cellposeScript.ts`): the script and the
-      settings JSON (D13).
-- [ ] I. Fidelity script (`scripts/cellpose-fidelity/`, a uv project with
-      pinned Cellpose): runs Python Cellpose-SAM on the reference crops with
-      the settings JSON and compares masks (D14). Run by hand, not in CI.
-- [ ] J. Tests: the region reader against a fixture's pixels, the inputs,
-      the worker core, the tracing and shape filter, the script for each
-      input form, the runner against a stub of `cellpose-js`, and the group
-      in an App test and a smoke test with a stub segmenter injected. CI has
-      no GPU and the repository holds no models, so Cellpose-SAM itself runs
-      only in the fidelity script.
-- [ ] K. Docs and records: the Segmentation section in
+      `src/data/coords.ts`.
+- [x] C. Inputs (`src/segmentation/segmentationInputs.ts`): whole-image
+      percentiles per channel from up to 64 tiles of the coarsest level, the
+      fixed normalisation, merging by maximum or sum (D5), RGB images (D4).
+- [x] D. Segmentation worker (`src/workers/segmentation.worker.ts`, its
+      core and messages): the inputs normalised and merged; the network's
+      output kept; masks computed, traced and filtered by a non-rectangular
+      region's shape (D8, D11, D12); the label mask for `Download Mask`.
+- [x] E. Cellpose runner (`src/segmentation/cellposeSegmenter.ts`): ONNX
+      Runtime's files from the build, the WebGPU and `Float16Array` check,
+      the download question, progress, SHA check and `Cancel` (D10), the
+      neck scale (D16), `Remove Model` and Clear Saved Data.
+- [x] F. Preview layer: a second outline layer beside the imported
+      segmentation, its colour and hover (D12); `Use as Segmentation`.
+- [x] G. The Segmentation section's `Segment Region` group
+      (`src/features/sections/SegmentRegionBlock.tsx`,
+      `src/features/segmentation/useSegmentRegion.ts`): inputs (D4–D6),
+      level and region size, normalisation values, `Diameter`, `Run`, the
+      question and refusal of D8, progress, the thresholds, the summary
+      ("324 cells · 1,536 × 512 px at level 0 · Cellpose-SAM 14.5 s, 24
+      tiles"), and the export buttons.
+- [x] H. Export (`src/segmentation/cellposeScript.ts`): the script and the
+      settings JSON (D13), and `Download Mask`.
+- [x] I. Fidelity script (`scripts/cellpose-fidelity/compare.py`, a uv
+      project with pinned Cellpose): reads the region as the browser did,
+      runs Python Cellpose-SAM with the settings JSON and matches the masks
+      (D14). Run by hand, not in CI; results under Validation.
+- [x] J. Tests: the region reader against a fake loader's pixels, the
+      inputs, the worker core against Python's masks, the tracing and shape
+      filter, the script, the ONNX initializer scale, the `.npy` writer, and
+      the group's hook with a stub segmenter: run, recompute, export and
+      `Use as Segmentation`. The smoke test checks the group is offered on
+      an image; the production build it runs takes no stub, and CI has no
+      GPU, so Cellpose-SAM itself runs only in the fidelity script.
+- [x] K. Docs and records: the Segmentation section in
       [Layer panel](../../ui-reference/layer-panel.md#segmentation),
       [Image-only and GeoJSON](../../image-only-and-geojson.md), the user
       guide, [Workers](../../architecture/workers.md),
       [Platform Availability](../../ui-reference/platform-availability.md),
-      `src/segmentation/` in Architecture's Source Layout, and ONNX Runtime
-      Web with the weights rule (D9, D10) as decision 4.13 in
-      [decisions](../decisions.md).
+      `src/segmentation/` in Architecture's Source Layout, and decision 4.13
+      in [decisions](../decisions.md).
+
+### Validation
+
+Measured 2026-12-12 on an M-series Mac in the Browser pane (Chromium,
+WebGPU), against Python Cellpose 4.2.1.1 with `cpsam` on MPS, by
+`scripts/cellpose-fidelity/compare.py`. Cells match when their IoU is at
+least 0.5; the median IoU is of the matched cells. Python's own two
+precisions are given for scale.
+
+| Crop                                                       | Browser                       | Python (bfloat16) | Matched, F1, median IoU | Against float32              | Python bfloat16 against float32 |
+| ---------------------------------------------------------- | ----------------------------- | ----------------- | ----------------------- | ---------------------------- | ------------------------------- |
+| Astroglial PNG, 1,536 × 512, grey                          | 324 cells, 14.5 s, 24 tiles   | 323               | 313, 0.968, 0.988       | 320 of 325, 0.986, 0.994     | 0.969, 0.991                    |
+| Diatoms ND2, 1,096 × 1,188, two channels                   | 118 cells, 23.6 s, 36 tiles   | 117               | 117, 0.996, 0.996       | 117 of 117, 0.996, 0.997     | 1.000, 0.997                    |
+| Tonsil OME-TIFF, 1,008 × 1,092, DAPI and CD20 + CD3 summed | 6,858 cells, 18.6 s, 30 tiles | 6,858             | 6,838, 0.997, 1.000     | 6,842 of 6,860, 0.998, 1.000 | 0.998, 1.000                    |
+
+Before D16 the astroglial crop gave 255 cells against Python's 323 (F1
+0.78, median IoU 0.86); with D16 but without Cellpose's padding (D3), 341
+(F1 0.88).
 
 ## M2. Settings In Links And Manifests
 
@@ -215,6 +269,14 @@ The model and the library, as checked on 2026-12-12:
 - [ ] M. A manifest's and a collection's `defaults` can name the inputs by
       channel name or ID, as `channels` and `channelSets` do (D6), with the
       schemas and [Dataset manifest](../../dataset-manifest.md).
+
+## Known Gaps
+
+- [ ] Segment Region has been checked against Python on a PNG, an ND2 and
+      an OME-TIFF only: an RGB (H&E) image, OME-Zarr, CZI, LIF and
+      BigDataViewer are to run, with the H&E reference first.
+- [ ] Memory and time on an 8 GB laptop, and timings on the Xenium demo's
+      morphology image, are not measured yet (Risks).
 
 ## Reference Datasets
 

@@ -70,7 +70,9 @@ export const VISIUM_HD_TEST_URL = 'https://example.test/visium-hd'
 export type AppTestDependencyProps = AppDependencySlotOverrides
 
 export function appTestDependencies({
+  cellposeUnsupportedReason,
   computeAutoChannelContrast,
+  createCellposeSegmenter,
   detectSpatialDataset,
   getSpatialDataset,
   loadAnalysisEmbeddings,
@@ -135,6 +137,12 @@ export function appTestDependencies({
   }
   if (computeAutoChannelContrast !== undefined) {
     morphology.computeAutoChannelContrast = computeAutoChannelContrast
+  }
+  if (createCellposeSegmenter !== undefined) {
+    morphology.createCellposeSegmenter = createCellposeSegmenter
+  }
+  if (cellposeUnsupportedReason !== undefined) {
+    morphology.cellposeUnsupportedReason = cellposeUnsupportedReason
   }
 
   if (loadBoundaryElements !== undefined) {

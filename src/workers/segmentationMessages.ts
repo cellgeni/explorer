@@ -1,0 +1,86 @@
+import type {
+  CellposeInputSpec,
+  CellposeMaskSettings,
+  ChannelNormalisation,
+} from '../segmentation/cellposeSettings'
+
+// The segmentation worker (plan 45, D9, D11): builds Cellpose's inputs from a
+// region's channels, keeps the network's flows for the last run, and
+// computes and traces masks from them for each change of settings.
+
+// A preview's cells, traced in the region's level pixels (vertex
+// coordinates from the region's corner).
+export interface PreviewOutlines {
+  readonly count: number
+  // Label of each cell in the mask, from 1.
+  readonly labels: Uint32Array
+  // Ring of cell i: rings[ringOffsets[i] .. ringOffsets[i + 1]], [x, y, …].
+  readonly ringOffsets: Uint32Array
+  readonly rings: Float64Array
+  // Mean of each cell's pixel centres, x then y.
+  readonly centroids: Float64Array
+  readonly pixelCounts: Uint32Array
+  // Cells the mask had before those outside the shape were left out.
+  readonly maskCount: number
+  readonly timings: {
+    readonly dynamicsMs: number
+    readonly flowCheckMs: number
+    readonly fillMs: number
+    readonly traceMs: number
+  }
+}
+
+export type SegmentationWorkerRequest =
+  | {
+      readonly type: 'normalise'
+      readonly id: number
+      readonly samples: Readonly<Record<string, Float32Array>>
+      readonly low: number
+      readonly high: number
+    }
+  | {
+      readonly type: 'inputs'
+      readonly id: number
+      readonly channels: Readonly<Record<string, Float32Array>>
+      readonly inputs: readonly CellposeInputSpec[]
+      readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
+      readonly pixelCount: number
+    }
+  | {
+      readonly type: 'keep-flows'
+      readonly id: number
+      // dy, dx and cell probability planes, each width * height.
+      readonly flows: Float32Array
+      readonly width: number
+      readonly height: number
+      // Cellpose's default iterations for the run's diameter.
+      readonly niter: number
+    }
+  | {
+      readonly type: 'masks'
+      readonly id: number
+      readonly settings: CellposeMaskSettings
+      // A shape's rings in the region's level pixels: only cells whose
+      // centroid lies inside one are kept.
+      readonly shapes: readonly Float64Array[] | null
+    }
+  // The label mask behind the last masks' outlines.
+  | { readonly type: 'label-mask'; readonly id: number }
+
+export type SegmentationWorkerResponse =
+  | {
+      readonly type: 'normalised'
+      readonly id: number
+      readonly normalisation: Readonly<Record<string, ChannelNormalisation | null>>
+    }
+  | { readonly type: 'inputs'; readonly id: number; readonly input: Float32Array }
+  | { readonly type: 'kept'; readonly id: number }
+  | { readonly type: 'masks'; readonly id: number; readonly outlines: PreviewOutlines }
+  | {
+      readonly type: 'label-mask'
+      readonly id: number
+      readonly mask: Uint32Array
+      readonly width: number
+      readonly height: number
+    }
+  | { readonly type: 'error'; readonly id: number; readonly message: string }

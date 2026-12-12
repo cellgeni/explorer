@@ -25,6 +25,8 @@ export interface SavedDataTargets {
   readonly clearVolumePlanes?: () => Promise<void>
   // Deletes the transcript scans kept for selections (transcriptScanCache.ts).
   readonly clearTranscriptScans?: () => Promise<void>
+  // Deletes the Cellpose-SAM model kept for Segment Region (plan 45, D10).
+  readonly clearSegmentationModels?: () => Promise<void>
 }
 
 export function savedDataTargets(): SavedDataTargets {
@@ -35,6 +37,11 @@ export function savedDataTargets(): SavedDataTargets {
     clearCellMeasurements: () => clearCellMeasurementCache(),
     clearVolumePlanes: () => clearVolumePlaneCache(),
     clearTranscriptScans: () => clearTranscriptScanCache(),
+    // cellpose-js is loaded only to delete its cache entry.
+    clearSegmentationModels: () =>
+      import('../../segmentation/cellposeSegmenter').then(({ createCellposeSegmenter }) =>
+        createCellposeSegmenter().removeModel(),
+      ),
   }
 }
 
@@ -42,7 +49,7 @@ export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
 
 // What is deleted, for the confirmation and its tooltip.
 export const SAVED_DATA_SUMMARY =
-  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, kept 3D planes, kept transcript scans, signed addresses this tab remembers, private bucket credentials, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
+  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, kept 3D planes, kept transcript scans, the kept Cellpose-SAM model, signed addresses this tab remembers, private bucket credentials, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
 
 // The switches that stop the app keeping history or acting on single keys
 // are kept: clearing must not quietly store history again, or give a speech
@@ -93,6 +100,14 @@ export async function clearSavedData(
   } catch (error) {
     failed.push(
       `the kept transcript scans (${error instanceof Error ? error.message : String(error)})`,
+    )
+  }
+
+  try {
+    await targets.clearSegmentationModels?.()
+  } catch (error) {
+    failed.push(
+      `the kept Cellpose-SAM model (${error instanceof Error ? error.message : String(error)})`,
     )
   }
 

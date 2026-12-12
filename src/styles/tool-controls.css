@@ -537,6 +537,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Segment Region (plan 45): Cellpose-SAM on a region of the image. */
+.segment-region,
+.segment-region-input,
+.segment-region-normalisation,
+.segment-region-preview {
+  display: grid;
+  gap: 6px;
+}
+
+.segment-region-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+
+.segment-region-preview-toggle {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  align-items: center;
+}
+
+.segment-region-preview-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .custom-layer-remove {
   width: 20px;
   height: 20px;

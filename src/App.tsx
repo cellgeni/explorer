@@ -62,6 +62,7 @@ import { useTranscriptsSectionModel } from './features/sections/transcriptsSecti
 import { useViewSettingsModel } from './features/sections/viewSettingsModel'
 import { useLayerPanelModel, type LayerReveal } from './features/shell/layerPanelModel'
 import { useImportedSegmentation } from './features/segmentation/useImportedSegmentation'
+import { useSegmentRegion } from './features/segmentation/useSegmentRegion'
 import {
   IDLE_IMAGE_CELLS_STATE,
   imageCellsLoadingDetail,
@@ -648,7 +649,9 @@ export function App({ dependencies }: AppProps = {}) {
       warmDatasetForRoi,
     },
     morphology: {
+      cellposeUnsupportedReason,
       computeAutoChannelContrast,
+      createCellposeSegmenter,
       loadCustomMorphologyLayer,
       loadMorphologyImage,
     },
@@ -6721,8 +6724,29 @@ export function App({ dependencies }: AppProps = {}) {
     linkLevel: linkCellsLevelForView,
     onLinkLevelUsed: handleLinkCellsLevelUsed,
   })
+  const segmentRegionChannelIds = useMemo(
+    () =>
+      new Set(
+        morphologyChannelSettings
+          .filter((setting) => setting.enabled)
+          .map((setting) => setting.id),
+      ),
+    [morphologyChannelSettings],
+  )
+  const segmentRegion = useSegmentRegion({
+    image: platformAdapter.capabilities.segmentationImport ? morphologyImage : null,
+    enabledChannelIds: segmentRegionChannelIds,
+    shapes: geometricAnnotations,
+    viewport: currentViewportDetail?.bbox ?? null,
+    hasImportedSegmentation: importedSegmentation.state.status !== 'idle',
+    onUseAsSegmentation: importedSegmentation.load,
+    createSegmenter: createCellposeSegmenter,
+    unsupportedReason: cellposeUnsupportedReason,
+    appendDebugEvent,
+  })
   const segmentationSection = useSegmentationSectionModel({
     cells: imageCellsModel,
+    segmentRegion: segmentRegion.model,
     appendDebugEvent,
     boundaryCellLimit,
     boundaryState,
@@ -7595,6 +7619,7 @@ export function App({ dependencies }: AppProps = {}) {
               geneExpressionOverlayEnabled={geneExpressionOverlayEnabled}
               boundaries={visibleBoundaryLayerData}
               nucleusBoundaries={visibleNucleusBoundaryLayerData}
+              segmentationPreview={segmentRegion.previewBoundaries}
               labelRaster={viewerLabelRaster}
               simplifyOutlines={simplifyOutlines}
               cellBoundaryHoverEnabled={platformAdapter.cellBoundaryHoverEnabled(

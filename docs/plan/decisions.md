@@ -482,6 +482,27 @@ reading with them in the tab that opened them.
   deep. Chromium's own HTTP cache keeps responses by full URL as for any
   page. Credentials sent in headers are not supported.
 
+## 4.13 Models In The Browser (Phase 45, 2026-12-12)
+
+Segment Region runs Cellpose-SAM in the browser through `cellpose-js` on
+ONNX Runtime Web's WebGPU backend.
+
+- **Weights come from their authors, never from us.** DECISION (user,
+  2026-12-12): a model's weights are fetched from their authors' repository
+  at a pinned revision, checked against a SHA-256, and kept in the browser
+  after a question that gives their size. No model is copied into the
+  repository or hosted by us; tests use stubs, and fixtures hold data
+  made by the model's library, not the model.
+- **Runtimes ship with the build.** ONNX Runtime's `.wasm` and `.mjs` files
+  are bundled and served same-origin, never from a CDN, and the runtime is
+  imported only when a model first runs, so the app's bundle does not grow.
+- **The browser's results are checked against the reference
+  implementation.** A model is offered once its masks on reference crops
+  match the Python library's with the same inputs and settings, recorded
+  in its phase file. A difference found that way is fixed at its cause:
+  Phase 45 found the FP16 export overflowing float16 on WebGPU (plan 45,
+  D16) and cellpose-js tiling without Cellpose's padding (plan 45, D3).
+
 ## Not Pursued
 
 Recorded as such: transcript LOD options A, D, and E; centroid

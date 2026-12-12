@@ -90,6 +90,18 @@ Part of [Architecture](../architecture.md).
   - Purpose: Large outline sets simplified for the zoom: each set's rings,
     copied in once, simplified and cut into triangles per half zoom level (one
     per page)
+- `segmentation.worker.ts`
+  - Created by: `createSegmentationWorkerClient`
+  - Purpose: Segment Region (plan 45): normalises and merges a region's
+    channels into Cellpose-SAM's inputs, keeps the network's output for the
+    last run, and computes, traces and filters its masks for each change of
+    thresholds (one while the group has a run)
+- `cellpose-js`'s inference worker
+  - Created by: `createCellposeSegmenter`, through `cellpose-js`
+  - Purpose: Cellpose-SAM on ONNX Runtime Web's WebGPU backend: tiles,
+    runs and averages the network and returns its output (one while a
+    segmenter is open). The region's tiles are read and decoded by the tile
+    decode pool and `ZarrDecodePool`, as the viewer's are
 - `python.worker.ts`
   - Created by: `PythonSession`
   - Purpose: The Python console: Pyodide and NumPy from the build's `pyodide/`
