@@ -235,6 +235,11 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: Image `Channel sets`: named groups of channels turned on and off
     together, overlapping sets, `Only`, in panels, the link and manifests
   - Status: Built 2026-12-08
+- [Phase 45](docs/plan/phases/45-browser-cellpose.md)
+  - Scope: Cellpose-SAM in the browser on a region of an image, to find
+    settings: `cellpose-js` (patched) on WebGPU, channels the user picks, a
+    preview beside an imported segmentation, exported as a Python script
+  - Status: Planned 2026-12-12
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every
