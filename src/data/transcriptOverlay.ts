@@ -155,6 +155,10 @@ export interface TranscriptRegionResult {
   // Why the transcripts have no cells, where their source holds none (a
   // Xenium run with transcripts.zarr.zip but no transcripts.parquet).
   readonly cellsUnavailable?: string
+  // Over the limit: the points are an even sample of the selection's
+  // (Xenium's Parquet), not the first read, and how many it holds.
+  readonly sampled?: true
+  readonly regionCount?: number
 }
 
 export interface TranscriptAggregateResult {
