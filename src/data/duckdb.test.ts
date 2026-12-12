@@ -24,6 +24,8 @@ const duckDbWasm = vi.hoisted(() => ({
   terminate: vi.fn<() => Promise<void>>(),
   // The AsyncDuckDB step that throws, if any.
   failing: null as 'construct' | 'instantiate' | 'getVersion' | null,
+  // Runs in each instantiate(), when set.
+  onInstantiate: null as (() => Promise<void>) | null,
 }))
 
 vi.mock('@duckdb/duckdb-wasm', () => ({
@@ -38,6 +40,7 @@ vi.mock('@duckdb/duckdb-wasm', () => ({
       if (duckDbWasm.failing === 'construct') throw new Error('construct failed')
     }
     async instantiate() {
+      await duckDbWasm.onInstantiate?.()
       if (duckDbWasm.failing === 'instantiate') throw new Error('instantiate failed')
     }
     connect() {
@@ -215,6 +218,53 @@ describe('DuckDB-WASM bootstrap', () => {
       ])
     } finally {
       warn.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('starts one client at a time, after the one before it, failed or not', async () => {
+    duckDbWasm.connect.mockResolvedValue(
+      Object.assign(new RecordingConnection(), { close: async () => {} }),
+    )
+    duckDbWasm.terminate.mockResolvedValue(undefined)
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate() {}
+      },
+    )
+    const events: string[] = []
+    const releases: (() => void)[] = []
+    let calls = 0
+    duckDbWasm.onInstantiate = async () => {
+      const call = (calls += 1)
+      events.push(`start ${call.toString()}`)
+      await new Promise<void>((resolve) => releases.push(resolve))
+      events.push(`end ${call.toString()}`)
+      if (call === 1) throw new Error('fetch aborted')
+    }
+
+    try {
+      const first = createDuckDbClient()
+      const second = createDuckDbClient()
+      await vi.waitFor(() => {
+        expect(releases).toHaveLength(1)
+      })
+      // The second waits while the first fetches.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(events).toEqual(['start 1'])
+
+      releases[0]?.()
+      await expect(first).rejects.toThrow('fetch aborted')
+      await vi.waitFor(() => {
+        expect(releases).toHaveLength(2)
+      })
+      releases[1]?.()
+      await (await second).close()
+
+      expect(events).toEqual(['start 1', 'end 1', 'start 2', 'end 2'])
+    } finally {
+      duckDbWasm.onInstantiate = null
       vi.unstubAllGlobals()
     }
   })

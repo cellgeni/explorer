@@ -61,9 +61,15 @@ function runWrapper(options: { redirectTo?: string } = {}) {
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
   ).outputText
   const sent: Sent[] = []
+  // What the worker posts to the page.
+  const posted: unknown[] = []
   const scope = Object.assign(new EventTarget(), {
     name: JSON.stringify({ duckdb: 'https://app.test/duckdb-browser-eh.worker.js' }),
     XMLHttpRequest: nativeXhr(sent, options) as unknown as typeof XMLHttpRequest,
+    postMessage: (message: unknown, transfer: Transferable[]) => {
+      expect(transfer).toEqual([])
+      posted.push(message)
+    },
   })
   const importScripts = vi.fn()
 
@@ -78,10 +84,58 @@ function runWrapper(options: { redirectTo?: string } = {}) {
     scope.dispatchEvent(Object.assign(new Event('message'), { data }))
   }
 
-  return { scope, sent, importScripts, duckDbSaw, post }
+  // A promise DuckDB's code left without a catch.
+  const reject = (reason: unknown) => {
+    const event = Object.assign(new Event('unhandledrejection', { cancelable: true }), {
+      reason,
+    })
+    scope.dispatchEvent(event)
+    return event
+  }
+
+  return { scope, sent, importScripts, duckDbSaw, post, posted, reject }
 }
 
 describe('the DuckDB worker wrapper', () => {
+  it('answers a start whose WebAssembly fetch failed with the failure', () => {
+    const { scope, post, posted, reject } = runWrapper()
+    post({ messageId: 7, type: 'INSTANTIATE', data: [] })
+    // Progress is not an answer.
+    scope.postMessage({ requestId: 7, type: 'INSTANTIATE_PROGRESS', data: {} }, [])
+
+    const event = reject(
+      new TypeError(
+        'WebAssembly compilation aborted: Network error: Failed to read from a ReadableStream.',
+      ),
+    )
+
+    expect(posted.at(-1)).toMatchObject({
+      requestId: 7,
+      type: 'ERROR',
+      data: {
+        name: 'TypeError',
+        message:
+          'WebAssembly compilation aborted: Network error: Failed to read from a ReadableStream.',
+      },
+    })
+    expect(event.defaultPrevented).toBe(true)
+
+    // Answered once.
+    reject(new Error('later'))
+    expect(posted).toHaveLength(2)
+  })
+
+  it('leaves rejections alone once DuckDB has answered its start', () => {
+    const { scope, post, posted, reject } = runWrapper()
+    post({ messageId: 3, type: 'INSTANTIATE', data: [] })
+    scope.postMessage({ messageId: 0, requestId: 3, type: 'OK', data: null }, [])
+
+    const event = reject(new Error('unrelated'))
+
+    expect(posted).toEqual([{ messageId: 0, requestId: 3, type: 'OK', data: null }])
+    expect(event.defaultPrevented).toBe(false)
+  })
+
   it('loads DuckDB’s worker script from the address in its name', () => {
     const { importScripts } = runWrapper()
     expect(importScripts).toHaveBeenCalledWith(

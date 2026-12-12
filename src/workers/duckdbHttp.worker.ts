@@ -22,16 +22,85 @@
 // address with where the file starts in it and its size: each range is sent
 // moved by that start, a whole read as the file's range, and DuckDB is told
 // the file's size and ranges, never the zip's.
+//
+// DuckDB's worker compiles its WebAssembly with instantiateStreaming and no
+// catch, so a fetch of it that fails left the page's instantiate() waiting
+// for ever (Chromium aborts one of two workers fetching the file at once with
+// ERR_CACHE_WRITE_FAILURE). The wrapper answers that INSTANTIATE request with
+// the failure, as DuckDB answers a request that fails.
 
 const DUCKDB_URLS_MESSAGE = 'explorerDuckDbUrls'
 
 interface DuckDbWorkerScope {
   name: string
   XMLHttpRequest: typeof XMLHttpRequest
+  postMessage(message: unknown, transfer: Transferable[]): void
   addEventListener(
     type: 'message',
     listener: (event: MessageEvent<unknown>) => void,
   ): void
+  addEventListener(
+    type: 'unhandledrejection',
+    listener: (event: PromiseRejectionEvent) => void,
+  ): void
+}
+
+// DuckDB's messages: a request has a messageId and type, an answer the
+// requestId of the request it answers.
+function messageField(data: unknown, field: string): unknown {
+  return typeof data === 'object' && data !== null
+    ? (data as Record<string, unknown>)[field]
+    : undefined
+}
+
+function failStalledStartup(scope: DuckDbWorkerScope): void {
+  // The INSTANTIATE request DuckDB has not answered.
+  let starting: number | null = null
+  const post = scope.postMessage.bind(scope)
+
+  scope.addEventListener('message', (event) => {
+    const messageId = messageField(event.data, 'messageId')
+
+    if (
+      messageField(event.data, 'type') === 'INSTANTIATE' &&
+      typeof messageId === 'number'
+    ) {
+      starting = messageId
+    }
+  })
+  scope.postMessage = (message, transfer) => {
+    if (
+      starting !== null &&
+      messageField(message, 'requestId') === starting &&
+      messageField(message, 'type') !== 'INSTANTIATE_PROGRESS'
+    ) {
+      starting = null
+    }
+    post(message, transfer)
+  }
+  scope.addEventListener('unhandledrejection', (event) => {
+    if (starting === null) return
+
+    const reason: unknown = event.reason
+    const name = messageField(reason, 'name')
+    const message = messageField(reason, 'message')
+    const requestId = starting
+    starting = null
+    event.preventDefault()
+    post(
+      {
+        messageId: -1,
+        requestId,
+        type: 'ERROR',
+        data: {
+          name: typeof name === 'string' ? name : 'Error',
+          message: typeof message === 'string' ? message : String(reason),
+          stack: messageField(reason, 'stack'),
+        },
+      },
+      [],
+    )
+  })
 }
 
 interface Route {
@@ -305,4 +374,5 @@ const duckDbWorkerUrl = (JSON.parse(duckDbScope.name) as { readonly duckdb: stri
   .duckdb
 
 installPresignedReads(duckDbScope)
+failStalledStartup(duckDbScope)
 importScripts(duckDbWorkerUrl)

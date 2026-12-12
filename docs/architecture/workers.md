@@ -9,7 +9,13 @@ Part of [Architecture](../architecture.md).
     label TIFF tiles
 - DuckDB-WASM worker
   - Created by: `src/data/duckdb.ts`
-  - Purpose: One per DuckDB client
+  - Purpose: One per DuckDB client. `duckdbHttp.worker.ts` installs the
+    presigned-read adapter, then loads DuckDB's own worker script. Clients
+    start one at a time (`startOneAtATime`): two workers fetching DuckDB's
+    WebAssembly at once can have Chromium abort one fetch
+    (`ERR_CACHE_WRITE_FAILURE`). DuckDB's worker compiles it with no catch,
+    so the wrapper answers a start whose fetch failed with the failure,
+    and `createDuckDbClient` rejects with it instead of waiting for ever
 - `zarrDecode.worker.ts`
   - Created by: `ZarrDecodePool` (see below)
   - Purpose: Decode OME-Zarr chunks into tiles' samples or Cell Query's per-cell
