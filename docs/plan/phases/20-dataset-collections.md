@@ -129,8 +129,9 @@ in a cache entry of its own that the main view does not share.
       Embedding window's Dock button makes it a column beside the view,
       which narrows to make room
       ([Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)).
-- [ ] Side-by-side panels' selections are not saved or exported, and a
-      section a transform moves draws only its cells (see
+- [ ] Side-by-side panels' selections are not saved, renamed or listed in
+      Annotations, and a section a transform moves draws no image in a panel
+      (see
       [Phase 30](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
       Visium HD and image-only datasets have no preview, so a panel of one
       shows its image alone.
@@ -142,6 +143,13 @@ in a cache entry of its own that the main view does not share.
 
 ## Closed Open Items
 
+- [x] Panels' selections exported, and a moved section's outlines, nuclei
+      and transcripts drawn in its panel (2026-12-11, #663 and #664). See
+      Phase 30's
+      [Panel Tools](30-compare-panels.md#follow-up-2026-11-30-panel-tools)
+      and
+      [Nuclei, Transcripts, Planes, Measure](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)
+      follow-ups.
 - [x] Collections and their panels (2026-11-27 to 2026-11-30). Panels drew
       every cell 10 µm across until 2026-11-27; they size each by its area,
       by its platform's full-view scale since 2026-11-28. Since 2026-11-30

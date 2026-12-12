@@ -1341,8 +1341,8 @@ the entry.
 
 ## Known Limitations
 
-- A panel's selection cannot be saved, renamed or exported, and a panel has
-  no embedding of its own (the open dataset's can be docked beside the
+- A panel's selection can be exported but not saved, renamed or listed in
+  Annotations, and a panel has no embedding of its own (the open dataset's can be docked beside the
   view). A section a transform moves draws no image in a panel. Sections that are
   not registered are lined up by hand, by moving and zooming only.
 - A panel's transcripts are those of Xenium, Atera, a MERSCOPE run with
