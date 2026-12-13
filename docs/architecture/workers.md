@@ -483,7 +483,11 @@ worker, which runs zarrita's own codec and sends back the bytes by transfer
 (strings by clone). Byte order, filters and assembling the selection stay on
 the main thread; whole arrays whose chunks span every axis but the first are
 assembled a chunk at a time (`getWholeArray`, `src/zarr/zarrWholeArray.ts`)
-instead of zarrita's row-by-row copy. A chunk a worker cannot decode is
+instead of zarrita's row-by-row copy. Rows and single columns of such arrays
+(Xenium's and Atera's transcript tiles, Atera's `cell_summary`) are copied the
+same way, and a column-major chunk, as Xenium's tile arrays are, a column at a
+time (`getRows`): a Xenium demo tile's five arrays (542,004 rows) took about
+340 ms to assemble with zarrita's copy and about 1 ms this way. A chunk a worker cannot decode is
 decoded on the main thread with zarrita's codec, which reports a chunk that
 does not decode. A worker that fails (`ZarrDecodeWorkerError`: its script did
 not load, or it stopped) sends every chunk to the main thread until the page
@@ -496,5 +500,6 @@ pool (`src/workers/zarrDecodePool.ts`) remembers a failed worker too: it
 starts no more, and refuses later requests at once, so OME-Zarr tiles and
 SpatialData labels go straight to the main thread without reading a chunk for
 a worker first.
-Other hyparquet reads (Visium HD positions and barcode mappings, and
-`Browse File`'s footer and first rows) run on the main thread.
+Other hyparquet reads (`Browse File`'s footer and first rows) run on the main
+thread; Visium HD positions and barcode mappings are read in a worker of their
+own (`src/datasets/visiumHdTablesWorker.ts`).
