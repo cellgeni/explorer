@@ -171,4 +171,21 @@ describe('SegmentRegionBlock', () => {
       notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
   })
+
+  it('says why Run is off when no input has a channel', () => {
+    const { rerender } = render(<SegmentRegionBlock model={segmentRegion()} />)
+
+    expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription(
+      'Run Cellpose-SAM on the region',
+    )
+    rerender(
+      <SegmentRegionBlock
+        model={segmentRegion({ inputs: [{ channels: [], merge: 'max' }] })}
+      />,
+    )
+    const run = screen.getByRole('button', { name: 'Run' })
+
+    expect(run).toBeDisabled()
+    expect(run).toHaveAccessibleDescription('Add a channel to an input to run.')
+  })
 })

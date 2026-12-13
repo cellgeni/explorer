@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useId, type CSSProperties } from 'react'
 import { NumberField, Select } from '../../components/ui'
 import {
   CELLPOSE_INPUT_COUNT,
@@ -34,6 +34,7 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
   const running = status.kind === 'running'
   const asking = status.kind === 'confirm-download' || status.kind === 'confirm-size'
   const noChannels = model.inputs.every((input) => input.channels.length === 0)
+  const runReasonId = useId()
   const runDisabled =
     running ||
     asking ||
@@ -219,11 +220,18 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           className="secondary-action"
           title={`Run ${CELLPOSE_SAM_MODEL.name} on the region`}
           disabled={runDisabled}
+          aria-describedby={noChannels ? runReasonId : undefined}
           onClick={model.onRun}
         >
           Run
         </button>
       </div>
+      {/* Why Run is off, where nothing else says (a11y-ui review ISS-193). */}
+      {noChannels ? (
+        <small className="segmentation-hint" id={runReasonId}>
+          Add a channel to an input to run.
+        </small>
+      ) : null}
       <SegmentRunStatusBlock model={model} />
       {/* Always there, so each step is announced; only at whole steps and
           every 10%, as the line above changes with each megabyte and tile
