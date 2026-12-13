@@ -303,6 +303,57 @@ describe('UI primitives', () => {
     expect(input).toHaveAccessibleDescription('Range 1 to 1,000 Not a number; kept 1,000')
   })
 
+  // a11y-ui review ISS-196: the browser reports "1e" as an empty value, which
+  // cleared a field that may be empty, with nothing said.
+  it('keeps a number field that may be empty when its text cannot be read', () => {
+    function Harness({ onChange }: { readonly onChange: (value: number) => void }) {
+      const [value, setValue] = useState(Number.NaN)
+      return (
+        <NumberField
+          title="Cell diameter"
+          label="Diameter"
+          value={value}
+          emptyValue={Number.NaN}
+          min={1}
+          unit="px"
+          onChange={(next) => {
+            setValue(next)
+            onChange(next)
+          }}
+        />
+      )
+    }
+    const onChange = vi.fn()
+    render(<Harness onChange={onChange} />)
+    const input = screen.getByRole('spinbutton', { name: 'Diameter' })
+    const typeUnreadable = () => {
+      Object.defineProperty(input, 'validity', {
+        configurable: true,
+        get: () => ({ badInput: true }),
+      })
+      fireEvent.change(input, { target: { value: '' } })
+      Object.defineProperty(input, 'validity', {
+        configurable: true,
+        get: () => ({ badInput: false }),
+      })
+    }
+
+    fireEvent.change(input, { target: { value: '20' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenLastCalledWith(20)
+
+    typeUnreadable()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(input).toHaveValue(20)
+    expect(input).toHaveAccessibleDescription('At least 1 px Not a number; kept 20 px')
+
+    // Cleared on purpose, the field takes its empty value.
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenLastCalledWith(Number.NaN)
+  })
+
   it('says when a number field clamps, with its range in the description', () => {
     function Harness() {
       const [value, setValue] = useState(10)
