@@ -1053,7 +1053,10 @@ Diagnostics in the info drawer shows the active profile with debug info on.
 - **Structured errors.** `createStructuredLoadError`
   (`src/features/errors/loadErrorModel.ts`) classifies failures (range
   blocked, CORS, HTTP status, unsupported layout, …) for the info drawer's
-  load issues, ⓘ's issue badge and viewport messages.
+  load issues, ⓘ's issue badge and viewport messages. Its message is the
+  error's own, without credentials in an address, DuckDB's generic "Invalid
+  Error:" or the query lines DuckDB appends ("LINE 13: FROM read_parquet(
+  ? ) AS b"; `withoutQueryText`).
 - **App updated.** A deploy replaces the hashed assets, so a tab opened before
   it asks for chunks that are gone. The browsers' messages for a dynamic
   import that fails (Chromium "Failed to fetch dynamically imported module",

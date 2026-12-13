@@ -485,6 +485,11 @@ cover 60% of it (median 342 against 612 pixels), so they pair less often.
       the download (D9); a failed fetch says what to check; a number field
       keeps its value for text it cannot read. Diameter and normalisation,
       Thresholds and Export fold into parts, so Run follows the region.
+      The retest (2026-12-13) verified 12; three things were then fixed
+      in a follow-up PR: the `x` of an input's only channel, which
+      removes the input, still dropped focus (ISS-185); the colour swatches
+      had two labels (ISS-198); and DuckDB's query text showed in load
+      errors (ISS-199).
 
 ## Reference Datasets
 

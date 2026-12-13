@@ -37,11 +37,19 @@ function side(pixels: number): string {
 // Where focus goes when a control of the group takes itself away or turns
 // itself off (a11y-ui review ISS-185): what the run asks or shows, else
 // Run; the preview once a run ends; Use as Segmentation after its question;
-// the newest input once Add Input has gone.
-type FocusTarget = 'run' | 'result' | 'use' | 'input'
+// the newest input once Add Input has gone; the next input, else the one
+// before or Add Input, once an input's only channel is removed and the input
+// with it.
+type FocusTarget = 'run' | 'result' | 'use' | 'input' | 'input-gone'
 type KeepFocus = (target: FocusTarget) => void
 
-const FOCUS_TARGETS: readonly FocusTarget[] = ['run', 'result', 'use', 'input']
+const FOCUS_TARGETS: readonly FocusTarget[] = [
+  'run',
+  'result',
+  'use',
+  'input',
+  'input-gone',
+]
 
 export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionModel }) {
   const { status, result } = model
@@ -60,14 +68,28 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
   const [thresholdsOpen, setThresholdsOpen] = useState<boolean | null>(null)
   const groupRef = useRef<HTMLDivElement>(null)
   const runRef = useRef<HTMLButtonElement>(null)
+  // The index the removed input had (ISS-185).
+  const goneInputRef = useRef(0)
   const handOn = useKeepFocus((index) => {
     const group = groupRef.current
     if (group === null) return null
     const target = FOCUS_TARGETS[index] ?? 'run'
     const find = (selector: string) => group.querySelector<HTMLElement>(selector)
-    const newest = [...group.querySelectorAll<HTMLElement>('.segment-region-input')].at(
-      -1,
-    )
+    const inputs = [...group.querySelectorAll<HTMLElement>('.segment-region-input')]
+    const newest = inputs.at(-1)
+
+    if (target === 'input-gone') {
+      const at = goneInputRef.current
+      const removeButtons = (input: HTMLElement | undefined) =>
+        input?.querySelectorAll<HTMLElement>('.custom-layer-remove')
+
+      return (
+        nthOrLast(removeButtons(inputs[at]), 0) ??
+        nthOrLast(removeButtons(inputs[at - 1]), Infinity) ??
+        find('.segment-region-add-input') ??
+        runRef.current
+      )
+    }
 
     return (
       find('.segment-region-question button') ??
@@ -110,13 +132,22 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
         </p>
       )}
       {model.inputs.map((_input, index) => (
-        <SegmentInput key={index} model={model} index={index} disabled={running} />
+        <SegmentInput
+          key={index}
+          model={model}
+          index={index}
+          disabled={running}
+          onInputGone={() => {
+            goneInputRef.current = index
+            keepFocus('input-gone')
+          }}
+        />
       ))}
       {model.inputs.length < CELLPOSE_INPUT_COUNT ? (
         <div className="roi-action-row">
           <button
             type="button"
-            className="secondary-action"
+            className="secondary-action segment-region-add-input"
             title={`Add an input; ${CELLPOSE_SAM_MODEL.name} takes up to ${CELLPOSE_INPUT_COUNT.toString()}`}
             disabled={running}
             onClick={() => {
@@ -400,21 +431,24 @@ function SegmentInput({
   model,
   index,
   disabled,
+  onInputGone,
 }: {
   readonly model: SegmentRegionModel
   readonly index: number
   readonly disabled: boolean
+  // Called as the input's only channel is removed: the input goes with it,
+  // so the group hands focus on.
+  readonly onInputGone: () => void
 }) {
   const input = model.inputs[index]
   const groupRef = useRef<HTMLDivElement>(null)
-  // A removed channel hands focus to the next `x`, then to Add; the last
-  // channel added, as Add goes, to its `x` (a11y-ui review ISS-185).
-  const keepFocus = useKeepFocus(
-    (at) =>
-      nthOrLast(
-        groupRef.current?.querySelectorAll<HTMLElement>('.custom-layer-remove'),
-        at,
-      ) ?? groupRef.current?.querySelector<HTMLElement>('select'),
+  // A removed channel hands focus to the next `x`; the last channel added,
+  // as Add goes, to its `x` (a11y-ui review ISS-185).
+  const keepFocus = useKeepFocus((at) =>
+    nthOrLast(
+      groupRef.current?.querySelectorAll<HTMLElement>('.custom-layer-remove'),
+      at,
+    ),
   )
 
   if (input === undefined) return null
@@ -446,7 +480,8 @@ function SegmentInput({
                 title={`Remove ${label(key)} from ${name}`}
                 disabled={disabled}
                 onClick={() => {
-                  keepFocus(input.channels.indexOf(key))
+                  if (input.channels.length === 1) onInputGone()
+                  else keepFocus(input.channels.indexOf(key))
                   model.onRemoveInputChannel(index, key)
                 }}
               >
@@ -651,12 +686,12 @@ function SegmentPreview({
         </li>
       </ul>
       {/* Named on screen, as the fields around it are (a11y-ui review
-          ISS-191). */}
+          ISS-191), by its only label: the swatch is not one (ISS-198). */}
       <div className="ui-field">
         <label htmlFor={colorId} className="ui-field-label">
           Preview colour
         </label>
-        <label
+        <span
           className="annotation-color-picker"
           style={{ '--annotation-color': model.previewColor } as CSSProperties}
         >
@@ -671,7 +706,7 @@ function SegmentPreview({
             }}
           />
           <span className="annotation-color-swatch" aria-hidden="true" />
-        </label>
+        </span>
       </div>
       <p className="segmentation-status" role="status">
         {result.updating ? 'Computing masks...' : result.summary}

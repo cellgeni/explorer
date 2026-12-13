@@ -34,6 +34,7 @@ import {
   isStructuredLoadError,
   readErrorMessage,
   withChosenReader,
+  withoutQueryText,
 } from './loadErrorModel'
 
 describe('loadErrorModel', () => {
@@ -339,6 +340,22 @@ describe('loadErrorModel', () => {
         'DuckDB downloads its extensions from extensions.duckdb.org. Check that this network can reach it, then try again.',
       detail: 'DuckDbExtensionLoadError',
     })
+  })
+
+  // The run's outlines read through DuckDB showed its query on screen
+  // (a11y-ui review ISS-199).
+  it("leaves DuckDB's query and generic error name out of the message", () => {
+    const error = new Error(
+      "Invalid Error: NetworkError: Failed to execute 'send' on 'XMLHttpRequest': Failed to load 'https://host.test/run/cell_boundaries.parquet'.\n\nLINE 13: FROM read_parquet( ? ) AS b\n                ^",
+    )
+    const structured = createStructuredLoadError('Cell boundaries', error)
+
+    expect(structured.message).toBe(
+      "NetworkError: Failed to execute 'send' on 'XMLHttpRequest': Failed to load 'https://host.test/run/cell_boundaries.parquet'.",
+    )
+    expect(structured.code).toBe('network')
+    expect(withoutQueryText('LINE 1: SELECT 1')).toBe('')
+    expect(withoutQueryText('A line of text: kept')).toBe('A line of text: kept')
   })
 
   it('reports unlisted and likely missing files as missing, not as Range problems', () => {

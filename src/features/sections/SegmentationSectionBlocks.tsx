@@ -466,12 +466,12 @@ function SegmentationLayer({
       )}
       <div className="segmentation-outline-row">
         {/* Named on screen, as the opacity beside it is (a11y-ui review
-            ISS-191). */}
+            ISS-191), by its only label: the swatch is not one (ISS-198). */}
         <div className="ui-field">
           <label htmlFor={colorInputId} className="ui-field-label">
             Outline colour
           </label>
-          <label
+          <span
             className="annotation-color-picker"
             style={{ '--annotation-color': segmentation.outlineColor } as CSSProperties}
           >
@@ -490,7 +490,7 @@ function SegmentationLayer({
               }}
             />
             <span className="annotation-color-swatch" aria-hidden="true" />
-          </label>
+          </span>
         </div>
         <div className="layer-opacity-control">
           <div className="layer-opacity-header">

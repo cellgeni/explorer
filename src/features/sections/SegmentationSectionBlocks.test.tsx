@@ -124,6 +124,10 @@ describe('SegmentationPanel', () => {
     // ISS-191).
     expect(screen.getByText('Outline colour', { selector: 'label' })).toBeVisible()
     expect(screen.getByLabelText('Outline colour')).not.toHaveAttribute('aria-label')
+    // Its one label (a11y-ui review ISS-198).
+    expect(
+      (screen.getByLabelText('Outline colour') as HTMLInputElement).labels,
+    ).toHaveLength(1)
   })
 
   describe('cells (plan 34)', () => {

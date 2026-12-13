@@ -120,11 +120,7 @@ describe('SegmentRegionBlock', () => {
     expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription(
       'Run Cellpose-SAM on the region',
     )
-    rerender(
-      <SegmentRegionBlock
-        model={segmentRegion({ inputs: [{ channels: [], merge: 'max' }] })}
-      />,
-    )
+    rerender(<SegmentRegionBlock model={segmentRegion({ inputs: [] })} />)
     const run = screen.getByRole('button', { name: 'Run' })
 
     expect(run).toBeDisabled()
@@ -137,6 +133,8 @@ describe('SegmentRegionBlock', () => {
 
     expect(color).toHaveAttribute('type', 'color')
     expect(color).not.toHaveAttribute('aria-label')
+    // Its one label (a11y-ui review ISS-198).
+    expect((color as HTMLInputElement).labels).toHaveLength(1)
     expect(screen.getByText('Preview colour', { selector: 'label' })).toBeVisible()
   })
 
@@ -219,7 +217,8 @@ describe('SegmentRegionBlock', () => {
       expect(run()).toHaveFocus()
     })
 
-    it("within an input, from an `x` to the next and to Add, and from Add to the channel's `x`", () => {
+    // Inputs as the hook gives them: one with no channel is removed.
+    it("within an input, from an `x` to the next, and from Add to the channel's `x`", () => {
       const { rerender } = render(
         <SegmentRegionBlock
           model={segmentRegion({
@@ -241,20 +240,44 @@ describe('SegmentRegionBlock', () => {
         screen.getByRole('button', { name: 'Remove CD45 from input 1' }),
       ).toHaveFocus()
 
-      press('Remove CD45 from input 1')
-      show([])
       const add = screen.getByRole('combobox', { name: 'Add to input 1' })
-      expect(add).toHaveFocus()
-
+      add.focus()
       fireEvent.change(add, { target: { value: 'dapi' } })
-      show(['dapi'])
-      fireEvent.change(screen.getByRole('combobox', { name: 'Add to input 1' }), {
-        target: { value: 'cd45' },
-      })
-      show(['dapi', 'cd45'])
+      show(['cd45', 'dapi'])
+      expect(
+        screen.getByRole('button', { name: 'Remove DAPI from input 1' }),
+      ).toHaveFocus()
+    })
+
+    // The input went with its only channel, and its own hand-off with it
+    // (a11y-ui review RT-401).
+    it("from an input's only channel to the next input, the one before, or Add Input", () => {
+      const input = (key: string) => ({ channels: [key], merge: 'max' as const })
+      const { rerender } = render(
+        <SegmentRegionBlock
+          model={segmentRegion({ inputs: [input('dapi'), input('cd45')] })}
+        />,
+      )
+      const show = (inputs: SegmentRegionModel['inputs']) => {
+        rerender(<SegmentRegionBlock model={segmentRegion({ inputs })} />)
+      }
+
+      press('Remove CD45 from input 2')
+      show([input('dapi')])
+      expect(
+        screen.getByRole('button', { name: 'Remove DAPI from input 1' }),
+      ).toHaveFocus()
+
+      show([input('dapi'), input('cd45')])
+      press('Remove DAPI from input 1')
+      show([input('cd45')])
       expect(
         screen.getByRole('button', { name: 'Remove CD45 from input 1' }),
       ).toHaveFocus()
+
+      press('Remove CD45 from input 1')
+      show([])
+      expect(screen.getByRole('button', { name: 'Add Input' })).toHaveFocus()
     })
 
     it('from Add Input, once it has gone, to the new input', () => {
