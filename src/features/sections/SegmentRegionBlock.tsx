@@ -1,5 +1,5 @@
-import { useId, useRef, type CSSProperties } from 'react'
-import { CloseIcon, NumberField, Select } from '../../components/ui'
+import { useId, useRef, useState, type CSSProperties } from 'react'
+import { CloseIcon, Disclosure, NumberField, Select } from '../../components/ui'
 import { nthOrLast, useKeepFocus } from '../../components/ui/useKeepFocus'
 import {
   CELLPOSE_INPUT_COUNT,
@@ -13,7 +13,11 @@ import {
   overLimitMessage,
   type RunOutlineKind,
 } from '../segmentation/segmentComparisonModel'
-import { runAnnouncement } from '../segmentation/segmentRegionModel'
+import {
+  runAnnouncement,
+  scaleSummary,
+  thresholdsSummary,
+} from '../segmentation/segmentRegionModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
@@ -52,6 +56,8 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
     model.regionSize === null ||
     model.sizeDecision === 'refuse' ||
     noChannels
+  // Null until the user opens or closes Thresholds.
+  const [thresholdsOpen, setThresholdsOpen] = useState<boolean | null>(null)
   const groupRef = useRef<HTMLDivElement>(null)
   const runRef = useRef<HTMLButtonElement>(null)
   const handOn = useKeepFocus((index) => {
@@ -156,106 +162,71 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           Draw a smaller shape, zoom in, or choose a coarser level.
         </p>
       ) : null}
-      {model.normalisation.length === 0 ? (
-        <small className="segmentation-hint">
-          Each channel is normalised by its 1st and 99th percentiles over the whole image,
-          read when Run starts.
-        </small>
-      ) : (
-        <div
-          className="segment-region-normalisation"
-          role="group"
-          aria-label="Normalisation"
-        >
-          <p className="segmentation-cells-title">Normalisation</p>
-          {model.normalisation.map((channel) => (
-            <div className="segment-region-row" key={channel.key}>
-              <NumberField
-                label={`${channel.label} low`}
-                title={`The value of ${channel.label} that becomes 0`}
-                value={channel.low}
-                step="any"
-                disabled={running}
-                onChange={(value) => {
-                  model.onNormalisationChange(channel.key, 'low', value)
-                }}
-              />
-              <NumberField
-                label={`${channel.label} high`}
-                title={`The value of ${channel.label} that becomes 1`}
-                value={channel.high}
-                step="any"
-                disabled={running}
-                onChange={(value) => {
-                  model.onNormalisationChange(channel.key, 'high', value)
-                }}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      <NumberField
-        label="Diameter"
-        title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
-        value={model.diameter ?? Number.NaN}
-        emptyValue={Number.NaN}
-        placeholder="None"
-        min={1}
-        step="any"
-        unit="px"
-        disabled={running}
-        onChange={(value) => {
-          model.onDiameterChange(Number.isFinite(value) ? value : null)
-        }}
-      />
-      <div className="segment-region-row" role="group" aria-label="Thresholds">
+      {/* Closed until wanted, so Run stays near the inputs (a11y-ui review
+          ISS-195). */}
+      <Disclosure
+        title="The cell diameter and each channel's normalisation"
+        summary={
+          <DisclosureSummary
+            name="Diameter and normalisation"
+            note={scaleSummary(model.diameter, model.normalisation.length)}
+          />
+        }
+        className="segment-region-part"
+      >
+        {model.normalisation.length === 0 ? (
+          <small className="segmentation-hint">
+            Each channel is normalised by its 1st and 99th percentiles over the whole
+            image, read when Run starts.
+          </small>
+        ) : (
+          <div
+            className="segment-region-normalisation"
+            role="group"
+            aria-label="Normalisation"
+          >
+            <p className="segmentation-cells-title">Normalisation</p>
+            {model.normalisation.map((channel) => (
+              <div className="segment-region-row" key={channel.key}>
+                <NumberField
+                  label={`${channel.label} low`}
+                  title={`The value of ${channel.label} that becomes 0`}
+                  value={channel.low}
+                  step="any"
+                  disabled={running}
+                  onChange={(value) => {
+                    model.onNormalisationChange(channel.key, 'low', value)
+                  }}
+                />
+                <NumberField
+                  label={`${channel.label} high`}
+                  title={`The value of ${channel.label} that becomes 1`}
+                  value={channel.high}
+                  step="any"
+                  disabled={running}
+                  onChange={(value) => {
+                    model.onNormalisationChange(channel.key, 'high', value)
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
         <NumberField
-          label="Flow threshold"
-          title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
-          value={model.masks.flowThreshold}
-          min={0}
-          step={0.05}
-          onChange={(flowThreshold) => {
-            model.onMasksChange({ flowThreshold })
-          }}
-        />
-        <NumberField
-          label="Cell probability threshold"
-          title="Pixels above this cell probability can be part of a cell"
-          value={model.masks.cellprobThreshold}
-          min={-6}
-          max={6}
-          step={0.5}
-          onChange={(cellprobThreshold) => {
-            model.onMasksChange({ cellprobThreshold })
-          }}
-        />
-        <NumberField
-          label="Minimum size"
-          title="Cells with fewer pixels are dropped"
-          value={model.masks.minSize}
-          min={0}
-          step={1}
-          unit="px"
-          onChange={(minSize) => {
-            model.onMasksChange({ minSize: Math.round(minSize) })
-          }}
-        />
-        <NumberField
-          label="Iterations"
-          title="Steps along the flows; empty for Cellpose's default"
-          value={model.masks.niter ?? Number.NaN}
+          label="Diameter"
+          title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
+          value={model.diameter ?? Number.NaN}
           emptyValue={Number.NaN}
-          placeholder="Default"
+          placeholder="None"
           min={1}
-          step={1}
+          step="any"
+          unit="px"
+          disabled={running}
           onChange={(value) => {
-            model.onMasksChange({
-              niter: Number.isFinite(value) ? Math.round(value) : null,
-            })
+            model.onDiameterChange(Number.isFinite(value) ? value : null)
           }}
         />
-      </div>
+      </Disclosure>
       <div className="roi-action-row">
         <button
           ref={runRef}
@@ -286,6 +257,99 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
         {runAnnouncement(model.status)}
       </p>
       {result === null ? null : <SegmentPreview model={model} keepFocus={keepFocus} />}
+      {/* Open once there is a preview to tune, unless closed (ISS-195). */}
+      <Disclosure
+        title="The thresholds the masks are computed with; they apply to the preview at once"
+        summary={
+          <DisclosureSummary name="Thresholds" note={thresholdsSummary(model.masks)} />
+        }
+        open={thresholdsOpen ?? result !== null}
+        onOpenChange={setThresholdsOpen}
+        className="segment-region-part"
+      >
+        <div className="segment-region-row">
+          <NumberField
+            label="Flow threshold"
+            title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
+            value={model.masks.flowThreshold}
+            min={0}
+            step={0.05}
+            onChange={(flowThreshold) => {
+              model.onMasksChange({ flowThreshold })
+            }}
+          />
+          <NumberField
+            label="Cell probability threshold"
+            title="Pixels above this cell probability can be part of a cell"
+            value={model.masks.cellprobThreshold}
+            min={-6}
+            max={6}
+            step={0.5}
+            onChange={(cellprobThreshold) => {
+              model.onMasksChange({ cellprobThreshold })
+            }}
+          />
+          <NumberField
+            label="Minimum size"
+            title="Cells with fewer pixels are dropped"
+            value={model.masks.minSize}
+            min={0}
+            step={1}
+            unit="px"
+            onChange={(minSize) => {
+              model.onMasksChange({ minSize: Math.round(minSize) })
+            }}
+          />
+          <NumberField
+            label="Iterations"
+            title="Steps along the flows; empty for Cellpose's default"
+            value={model.masks.niter ?? Number.NaN}
+            emptyValue={Number.NaN}
+            placeholder="Default"
+            min={1}
+            step={1}
+            onChange={(value) => {
+              model.onMasksChange({
+                niter: Number.isFinite(value) ? Math.round(value) : null,
+              })
+            }}
+          />
+        </div>
+      </Disclosure>
+      {result === null ? null : (
+        <Disclosure
+          title="A Python script that segments the whole image with these settings, or the settings as JSON"
+          summary="Export"
+          className="segment-region-part"
+        >
+          <div className="roi-action-row">
+            <button
+              type="button"
+              className="secondary-action"
+              title="Copy a Python script that segments the whole image with these settings"
+              onClick={model.onCopyScript}
+            >
+              Copy Script
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Save a Python script that segments the whole image with these settings"
+              onClick={model.onDownloadScript}
+            >
+              Download Script
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Save these settings as JSON"
+              onClick={model.onDownloadSettings}
+            >
+              Download Settings
+            </button>
+          </div>
+        </Disclosure>
+      )}
       <p className="segmentation-status">
         {model.modelKept === true
           ? `${CELLPOSE_SAM_MODEL.name} (${MODEL_SIZE}) is kept in this browser.`
@@ -313,6 +377,22 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
         </p>
       )}
     </div>
+  )
+}
+
+// A part's name, and what it holds while closed.
+function DisclosureSummary({
+  name,
+  note,
+}: {
+  readonly name: string
+  readonly note: string
+}) {
+  return (
+    <>
+      <span>{name}</span>
+      <small className="segment-region-part-note">{note}</small>
+    </>
   )
 }
 
@@ -655,32 +735,6 @@ function SegmentPreview({
           onClick={model.onDownloadMask}
         >
           Download Mask
-        </button>
-      </div>
-      <div className="roi-action-row">
-        <button
-          type="button"
-          className="secondary-action"
-          title="Copy a Python script that segments the whole image with these settings"
-          onClick={model.onCopyScript}
-        >
-          Copy Script
-        </button>
-        <button
-          type="button"
-          className="secondary-action"
-          title="Save a Python script that segments the whole image with these settings"
-          onClick={model.onDownloadScript}
-        >
-          Download Script
-        </button>
-        <button
-          type="button"
-          className="secondary-action"
-          title="Save these settings as JSON"
-          onClick={model.onDownloadSettings}
-        >
-          Download Settings
         </button>
       </div>
     </div>

@@ -13,9 +13,11 @@ import {
   previewSummary,
   regionSizeDecision,
   sameNetworkSettings,
+  scaleSummary,
   scriptImageReader,
   segmentChannelOptions,
   segmentRunErrorMessage,
+  thresholdsSummary,
   type SegmentRun,
 } from './segmentRegionModel'
 
@@ -296,5 +298,32 @@ describe('segmentRunErrorMessage', () => {
         true,
       ),
     ).toBe('The weights do not match their SHA-256.')
+  })
+})
+
+// What the closed parts hold, beside their names (a11y-ui review ISS-195).
+describe('scaleSummary and thresholdsSummary', () => {
+  it('say Defaults, or name the values set', () => {
+    expect(scaleSummary(null, 0)).toBe('Defaults')
+    expect(scaleSummary(24, 0)).toBe('Diameter 24 px')
+    expect(scaleSummary(null, 1)).toBe('Normalisation of 1 channel')
+    expect(scaleSummary(17.5, 2)).toBe('Diameter 17.5 px · normalisation of 2 channels')
+
+    expect(thresholdsSummary(DEFAULT_CELLPOSE_MASK_SETTINGS)).toBe('Defaults')
+    expect(
+      thresholdsSummary({
+        ...DEFAULT_CELLPOSE_MASK_SETTINGS,
+        flowThreshold: 0.6,
+        minSize: 30,
+      }),
+    ).toBe('Flow 0.6 · minimum size 30 px')
+    expect(
+      thresholdsSummary({
+        flowThreshold: 0.4,
+        cellprobThreshold: -1,
+        minSize: 15,
+        niter: 300,
+      }),
+    ).toBe('Cell probability -1 · 300 iterations')
   })
 })

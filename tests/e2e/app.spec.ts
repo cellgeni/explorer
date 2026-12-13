@@ -7212,6 +7212,9 @@ test('fills Segment Region from a link without fetching the model @smoke', async
   // Kept as written until a setting changes.
   await expect.poll(() => linkValue(page, 'segment')).toBe(segment)
 
+  // The diameter is folded away until opened (a11y-ui review ISS-195).
+  await expect(group.getByLabel('Diameter')).toBeHidden()
+  await group.getByText('Diameter and normalisation').click()
   await group.getByLabel('Diameter').fill('25')
   await group.getByLabel('Diameter').press('Enter')
   await expect

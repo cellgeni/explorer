@@ -279,4 +279,35 @@ describe('SegmentRegionBlock', () => {
       expect(screen.getByRole('combobox', { name: 'Add to input 3' })).toHaveFocus()
     })
   })
+
+  // The group ran to some 40 controls before Run (a11y-ui review ISS-195).
+  it('folds the diameter, normalisation, thresholds and export away', () => {
+    const { rerender } = render(<SegmentRegionBlock model={segmentRegion()} />)
+    const part = (name: string) =>
+      screen.getByText(name, { selector: 'summary span' }).closest('details')
+
+    expect(part('Diameter and normalisation')).not.toHaveAttribute('open')
+    expect(part('Diameter and normalisation')).toHaveTextContent('Defaults')
+    expect(screen.getByLabelText('Diameter')).not.toBeVisible()
+    expect(part('Thresholds')).not.toHaveAttribute('open')
+    expect(screen.queryByText('Export')).not.toBeInTheDocument()
+
+    // Once there is a preview, Thresholds opens to tune it; Export waits.
+    rerender(
+      <SegmentRegionBlock
+        model={segmentRegion({
+          result: RESULT,
+          diameter: 24,
+          masks: { flowThreshold: 0.6, cellprobThreshold: 0, minSize: 15, niter: null },
+        })}
+      />,
+    )
+
+    expect(part('Diameter and normalisation')).toHaveTextContent('Diameter 24 px')
+    expect(part('Thresholds')).toHaveAttribute('open')
+    expect(part('Thresholds')).toHaveTextContent('Flow 0.6')
+    expect(screen.getByLabelText('Flow threshold')).toBeVisible()
+    expect(screen.getByText('Export').closest('details')).not.toHaveAttribute('open')
+    expect(screen.getByRole('button', { name: 'Copy Script' })).not.toBeVisible()
+  })
 })

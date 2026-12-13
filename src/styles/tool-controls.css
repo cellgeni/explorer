@@ -550,6 +550,19 @@
   gap: 6px;
 }
 
+/* Diameter and normalisation, Thresholds and Export fold away, each naming
+   what it holds while closed (a11y-ui review ISS-195). */
+.segment-region-part > summary {
+  flex-wrap: wrap;
+  font-size: var(--font-control);
+}
+
+.segment-region-part-note {
+  color: var(--text-3);
+  font-size: var(--font-caption);
+  font-weight: 600;
+}
+
 .segment-region-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
