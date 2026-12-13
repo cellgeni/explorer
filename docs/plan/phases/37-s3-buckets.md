@@ -254,10 +254,11 @@ on another origin with a 110 MB, 24-row-group Parquet file:
       than skips. **DECISION** (2026-12-11, Claude): a job of its own that
       reports without blocking, as the cross-browser job did, until it has
       passed on the runner; then it can join the smoke job. **Superseded.**
-      **DECISION** (2026-12-13, the user): it stays a job of its own that
-      reports without blocking, and does not join the smoke job, though it
-      passes since 2026-12-13: MinIO is deprecated (it no longer publishes
-      binaries or images) and may not be supported later.
+      **DECISION** (2026-12-13, the user): CI no longer runs the
+      `@private-s3` tests, though the job passes since 2026-12-13: it was
+      removed to save compute, as MinIO is deprecated (it no longer
+      publishes binaries or images) and may not be supported later. They run
+      locally against MinIO ([Development](../../development.md)).
 - [x] The `E2E private S3` job failed in about a quarter of its runs from its
       start on 2026-12-11 (8 of about 30 on 2026-12-12 and 13, `main`
       included): "reads a private bucket with credentials kept in the tab"

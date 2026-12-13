@@ -205,7 +205,7 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Scope: S3 addresses (`s3://bucket/key`) on Amazon and S3-compatible
     endpoints; private buckets with the reader's own credentials
   - Status: M1 (public S3 links) and M2 (private access) built 2026-12-03;
-    M2 checked against a private MinIO bucket, in CI since 2026-12-11;
+    M2 checked against a private MinIO bucket (in CI from 2026-12-11 to 13);
     `versionId`, listing at the bucket root and manifest `s3` settings
     2026-12-11
 - [Phase 38](docs/plan/phases/38-bdv.md)

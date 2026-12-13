@@ -30,7 +30,7 @@ let store: PrivateS3Store
 test.beforeAll(async () => {
   const found = await privateS3Store()
 
-  // CI starts a store for these tests, so there a missing one is a failure.
+  // Where a store was started for these tests, a missing one is a failure.
   if (typeof found === 'string' && process.env.E2E_S3_REQUIRED === '1') {
     throw new Error(`No private S3 store: ${found}`)
   }
