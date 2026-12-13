@@ -2,10 +2,9 @@
 
 A viewer for spatial-omics output that runs entirely in the browser and reads
 data as it comes off the instrument, from S3-compatible storage or a local
-server, with no data server. React and TypeScript on Vite; deck.gl draws;
-DuckDB-WASM, hyparquet, zarrita, h5wasm and geotiff.js read the files, mostly
-in Web Workers. [README.md](README.md) is the overview and [PLAN.md](PLAN.md)
-the plan, with each phase's status and the reference datasets.
+server, with no data server. [README.md](README.md) is the overview and
+[PLAN.md](PLAN.md) the plan, with each phase's status and the reference
+datasets.
 
 ## Where Things Are Written
 
@@ -41,19 +40,12 @@ the plan, with each phase's status and the reference datasets.
 
 ## Commands
 
-- `npm ci` installs, and its `postinstall` applies `patches/` with
-  patch-package.
-- `npm run dev` serves the app at `http://localhost:5173`.
-- `npm test` (Vitest), `npm run typecheck`, `npm run lint`,
-  `npm run format` (Prettier) and `npm run check:docs` (links, anchors,
-  paths, code names and table cells in the Markdown).
 - `npm run build`, then `npm run test:e2e -- --grep @smoke --project chromium`
   runs the smoke tests CI runs, offline on fixtures, against
   `npm run preview` on port 4173. Without `--grep` it adds the `@live` tests,
   which load hosted datasets and every example.
 - `npm run examples` rewrites `examples/index.json` and the table in
   `examples/README.md` after a change to `examples/`.
-- `npm run open-items` lists the plan's open work.
 - `uv run --project src/python pytest src/python/tests` tests the Python
   console's package.
 - [Development](docs/development.md) has the rest: installing the E2E
@@ -124,7 +116,7 @@ Besides the code, its tests and its phase file:
 
 ## Conventions For Every Task
 
-- **TypeScript in strict mode, with no `any` in the data layer.** Model
+- **Distinct types for distinct units.** Model
   `bigint` vs `number`, cell-ID string vs integer pair, and µm vs px as
   distinct types, so the compiler catches conversions.
 - **Coordinate maths in one module.** Screen↔data, µm↔px and image placement
