@@ -110,8 +110,8 @@ jobs:
 
   # The @private-s3 tests (plan 37) against MinIO on this runner. MinIO no
   # longer publishes binaries or images, so it is built from its release
-  # commit, and the binary cached by that commit. Not required until it has
-  # passed on this runner.
+  # commit, and the binary cached by that commit. It stays not required:
+  # MinIO is deprecated and may not be supported later (plan 37).
   e2e-private-s3:
     name: E2E private S3 (Chromium, MinIO; not required)
     runs-on: ubuntu-26.04
