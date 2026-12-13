@@ -3,7 +3,8 @@
 - [ ] Tune interaction performance, memory pressure, fetch/decode concurrency,
       and rendering cost without changing product behaviour. Planned
       2026-11-25: [Plan](optimization-pass/plan.md). All 22 tasks were built by
-      2026-11-27; the memory ceiling O20 proposed waits for a decision.
+      2026-11-27; the memory ceiling O20 proposed was not pursued
+      (2026-12-13).
 
 Work recorded so far: vendor chunk groups (React, deck.gl, DuckDB-WASM, spatial
 I/O, codecs) cut the entry chunk from about 1.26 MB to about 427 kB; heavy
@@ -54,12 +55,13 @@ One page per change, in the order they were recorded.
 
 ## Known Gaps
 
-- [ ] No app-wide memory ceiling. The tile LRU (with eviction telemetry), the
+- [x] No app-wide memory ceiling. The tile LRU (with eviction telemetry), the
       OME-Zarr chunk cache and the IndexedDB cache each evict on their own,
       with budgets that scale with device memory. One tile budget across
       channels, in bytes, is proposed in
-      [Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md)
-      and waits for a decision.
+      [Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md).
+      **Not pursued.** **DECISION** (2026-12-13, the user): each cache keeps
+      its own budget; the one tile budget is not built.
 - [ ] Main-thread exceptions to the worker convention: the fetching in
       zarrita reads, and the AnnData table code, for both H5AD backends,
       except a CSR `.h5ad`'s gene scan, which runs in the H5 worker. The

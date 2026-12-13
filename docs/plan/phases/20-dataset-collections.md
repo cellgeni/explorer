@@ -130,8 +130,7 @@ in a cache entry of its own that the main view does not share.
       which narrows to make room
       ([Phase 30](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure)).
 - [ ] Side-by-side panels' selections are not saved, renamed or listed in
-      Annotations, and a section a transform moves draws no image in a panel
-      (see
+      Annotations (see
       [Phase 30](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
       Visium HD and image-only datasets have no preview, so a panel of one
       shows its image alone.
@@ -143,6 +142,9 @@ in a cache entry of its own that the main view does not share.
 
 ## Closed Open Items
 
+- [x] A section a transform moves draws no image in a panel. **Not pursued.**
+      **DECISION** (2026-12-13, the user): see Phase 30's
+      [Nuclei, Transcripts, Planes, Measure](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure).
 - [x] Panels' selections exported, and a moved section's outlines, nuclei
       and transcripts drawn in its panel (2026-12-11, #663 and #664). See
       Phase 30's

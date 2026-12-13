@@ -139,8 +139,9 @@ see Known Gaps.
 
 ## Known Gaps
 
-- [ ] An Aperio FL scan's `.afi` file is not read, so its channels open one
-      file at a time.
+- [x] An Aperio FL scan's `.afi` file is not read, so its channels open one
+      file at a time. **Not pursued.** **DECISION** (2026-12-13, the user): no
+      Aperio FL scan has been found to build against.
 - [x] Zenodo's CORS-enabled `/api/records/…/content` URLs (2026-11-29).
       Detection and the TIFF loader accept `/content` after a `.tif`,
       `.qptiff`, `.svs` or `.ndpi` name, as they did for ND2 since #503; the

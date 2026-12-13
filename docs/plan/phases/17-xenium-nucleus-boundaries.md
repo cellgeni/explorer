@@ -119,7 +119,7 @@ hyparquet:
 
 ## Known Gaps
 
-- [ ] With both outline types on and cold, the nuclei are drawn about 7 s
+- [x] With both outline types on and cold, the nuclei are drawn about 7 s
       after the cells on the demo (6 s when found), because one DuckDB
       instance runs both
       queries in turn. A second instance for nuclei would run them side by
@@ -138,7 +138,8 @@ hyparquet:
       cells in view, by `file_row_number` (nuclei are kept in `cells.parquet`
       order, 3,960 rows before to 18,383 after each cell's row times 24.79),
       was tried that day and not adopted: it read the same 10 row groups and
-      the same 26.0 MB.
+      the same 26.0 MB. **Not pursued.** **DECISION** (2026-12-13, the user):
+      after those two tries, the nuclei keep arriving after the cells.
 - [x] On Visium HD, bins were drawn above cell and nucleus outlines and took
       the pointer, so outlines could not be hovered or clicked where bins
       were drawn. Since 2026-12-11 the bins go over the cells' fills and

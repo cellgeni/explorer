@@ -107,8 +107,10 @@ beside` and the attached image of an AnnData dataset. A `.png`, `.jpg`,
 
 ## Known Gaps
 
-- [ ] The file is read whole before anything is drawn: PNG and JPEG have
-      no tiles to read apart.
+- [x] The file is read whole before anything is drawn: PNG and JPEG have
+      no tiles to read apart. **Not pursued.** **DECISION** (2026-12-13, the
+      user): the formats allow no other read;
+      [PNG and JPEG](../../modalities/image/png-jpeg.md) says so.
 - [ ] A progressive JPEG over 256 MiB decoded is refused: its first scan
       holds the DC terms, which a reduced read could take, but the app's
       decoder reads sequential JPEGs only. A PNG that large is refused, as

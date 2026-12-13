@@ -239,8 +239,10 @@ on another origin with a 110 MB, 24-row-group Parquet file:
 
 ## Known Gaps
 
-- [ ] M2's 150 ms RTT comparison with a public run, and a check on a private
-      Sanger bucket.
+- [x] M2's 150 ms RTT comparison with a public run, and a check on a private
+      Sanger bucket. **Not pursued.** **DECISION** (2026-12-13, the user):
+      neither is planned; private buckets are tested against MinIO
+      (`@private-s3`).
 
 ## Closed Open Items
 

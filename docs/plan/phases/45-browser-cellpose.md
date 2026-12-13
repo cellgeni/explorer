@@ -450,7 +450,9 @@ cover 60% of it (median 342 against 612 pixels), so they pair less often.
       and it keeps 5% more small cells (F1 0.966; Validation). Level 0 of
       the same slide matches (0.998). Trace it in the network, as D16 traced
       the neck: another float16 overflow is a candidate.
-- [ ] Memory and time on an 8 GB laptop are not measured yet (Risks).
+- [x] Memory and time on an 8 GB laptop are not measured yet (Risks).
+      **Not pursued.** **DECISION** (2026-12-13, the user): no 8 GB laptop is
+      at hand to measure on.
 - [ ] The exported script reads a multi-file OME-TIFF's other files (a
       Xenium or Atera image's stains) only from a local copy (D22), and
       cannot read an image inside a run zipped whole (Atera's `outs.zip`).

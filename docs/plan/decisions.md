@@ -513,6 +513,11 @@ pseudo-boundaries; JPEG XR; jsfive until needed; cell-major matrix sidecars;
 papaparse; a QPTIFF's stripped smallest level, whose interleaved strips cost
 more requests than they save in bytes, and registering a QPTIFF over Xenium,
 with, for now, Xenium Explorer's alignment CSV, which needs a matched H&E
-([Phase 13](phases/13-qptiff.md#known-gaps)). Client-side simplified
-boundaries were on this list until 2026-11-29, when outlines began to be
-simplified for the zoom ([decision 4.9](#49-cell-boundaries)).
+([Phase 13](phases/13-qptiff.md#known-gaps)); and, on 2026-12-13 (the user),
+spatially sorted companion files for SpatialData points and shapes and
+MERSCOPE transcripts and boundaries
+([Phase 10](phases/10-spatialdata.md#known-gaps)), and an app-wide memory
+ceiling ([optimization pass](phases/optimization-pass.md#known-gaps)).
+Client-side simplified boundaries were on this list until 2026-11-29, when
+outlines began to be simplified for the zoom
+([decision 4.9](#49-cell-boundaries)).

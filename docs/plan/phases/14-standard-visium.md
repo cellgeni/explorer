@@ -74,8 +74,10 @@ a manifest) and the CELLxGENE Census `.h5ad` of the same sample. See
 
 ## Known Gaps
 
-- [ ] `spaceranger aggr` output (per-library `spatial/<library>/`) is not
-      detected.
+- [x] `spaceranger aggr` output (per-library `spatial/<library>/`) is not
+      detected. **Not pursued.** **DECISION** (2026-12-13, the user): no aggr
+      output has been found to build against; one sample's `count` folder
+      opens.
 - [ ] A Visium `.h5ad` cannot name a full-resolution image, and a
       full-resolution array in `uns/spatial/<library>/images` (CELLxGENE
       writes one) is not read.
@@ -86,7 +88,9 @@ a manifest) and the CELLxGENE Census `.h5ad` of the same sample. See
       2026-12-11): listed by HEAD as Visium HD's clusterings are, at most ten
       requests, rather than read at load, which would add nine files to
       every load.
-- [ ] `spatial_enrichment.csv` is not read.
+- [x] `spatial_enrichment.csv` is not read. **Not pursued.** **DECISION**
+      (2026-12-13, the user): nobody has asked for Space Ranger's per-gene
+      spatial enrichment.
 
 ## Follow-Up (2026-11-10)
 

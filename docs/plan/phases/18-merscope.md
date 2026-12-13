@@ -344,20 +344,30 @@ bar, as 222 exact points inside the cells Baysor colours by COL1A1.
 
 ## Later
 
-- [ ] Transcripts over the whole-read limits (300 MiB, 5,000,000): a script
+- [x] Transcripts over the whole-read limits (300 MiB, 5,000,000): a script
       that writes a spatially sorted Parquet the viewer reads by viewport.
-- [ ] Transcript z: `global_z` is a plane index; the plane spacing is not in
-      the region's files, so transcripts have no z.
-- [ ] Boundaries: a script that keeps one z plane and writes spatially sorted row
-      groups, so the viewer can read by viewport.
-- [ ] Raw mosaics for deposits without a `.vzg`: a conversion script to a
+      **Not pursued.** **DECISION** (2026-12-13, the user): no spatially
+      sorted companion files ([Phase 10](10-spatialdata.md#known-gaps)).
+- [x] Transcript z: `global_z` is a plane index; the plane spacing is not in
+      the region's files, so transcripts have no z. **Not pursued.**
+      **DECISION** (2026-12-13, the user): MERSCOPE transcripts stay in 2D,
+      with no manifest setting for the spacing.
+- [x] Boundaries: a script that keeps one z plane and writes spatially sorted row
+      groups, so the viewer can read by viewport. **Not pursued.**
+      **DECISION** (2026-12-13, the user): as for transcripts above.
+- [x] Raw mosaics for deposits without a `.vzg`: a conversion script to a
       pyramidal OME-TIFF or OME-Zarr, used through a manifest `image`; or the
       stripped-TIFF reader for detail views, now that the loader takes an origin.
+      **Not pursued.** **DECISION** (2026-12-13, the user): only a deposit
+      with a `.vzg` shows its images.
 - [ ] Images: keep inflated pyramids in the Cache API so a reload does not
       download them again; several stains at once as channels, opened lazily.
-- [ ] vpt variants found from the folder listing (`cellpose_*`, `baysor_*`)
+- [x] vpt variants found from the folder listing (`cellpose_*`, `baysor_*`)
       without a manifest; older per-FOV HDF5 boundaries
-      (`cell_boundaries/feature_data_<fov>.hdf5`).
+      (`cell_boundaries/feature_data_<fov>.hdf5`). **Not pursued.**
+      **DECISION** (2026-12-13, the user): finding variants by their folder
+      names would be a guess, and a manifest names them; no per-FOV HDF5
+      deposit has been found.
 
 ## Closed Open Items
 

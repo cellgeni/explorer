@@ -194,8 +194,10 @@ Known gaps:
       store with a points element in its view have them too, read whole with
       the first points asked for; without tile counts the stack's
       cells-in-view rule decides when they are read.
-- [ ] The 250,000-cell rule was measured on one laptop GPU only; a slower
-      GPU may need it lower.
+- [x] The 250,000-cell rule was measured on one laptop GPU only; a slower
+      GPU may need it lower. **Not pursued.** **DECISION** (2026-12-13, the
+      user): no slower GPU is at hand to measure on; the rule stays at 250,000
+      cells.
 
 ## Follow-Up (2026-11-20): Cells Placed In 3D In One Dataset
 
@@ -261,7 +263,10 @@ Known gaps:
       column such as `z_um` (which gives a section its depth when the table
       is split into sections, see the next follow-up), nor `uns` per-section
       depths, nor other platforms' z (Xenium cells have none; transcripts
-      do).
+      do). **DECISION** (2026-12-13, the user): a cell's depth comes from the
+      third obsm `spatial` column when there is one, unless a manifest,
+      collection or link setting names an obs column, which then wins. The obs
+      column is not found by its name.
 - [x] The cells of one file cannot be opened a section at a time, nor shown
       side by side: the file is not split into a collection. Closed by the
       next follow-up (#202, 2026-11-20).
