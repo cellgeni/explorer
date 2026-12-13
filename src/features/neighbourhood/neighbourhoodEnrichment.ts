@@ -1,4 +1,7 @@
-import type { NeighbourGraph } from './neighbourSearch'
+import type { ExactEnrichment } from './neighbourhoodExact'
+import type { NeighbourGraph, NeighbourMeasure } from './neighbourSearch'
+
+export type { NeighbourMeasure } from './neighbourSearch'
 
 // Neighbourhood enrichment (plan 33-D5), as squidpy's `nhood_enrichment`
 // defines it: for each pair of classes, the neighbour pairs from cells of
@@ -8,6 +11,11 @@ import type { NeighbourGraph } from './neighbourSearch'
 // the shuffles' mean, over their standard deviation (ddof 0). A cell in
 // no class takes no part; a cell in several counts in each, and keeps its
 // classes together when shuffled.
+//
+// The shuffles run in blocks (33-D11), each seeded from the run's seed and
+// its own index and started from the cells' own order, so a block gives the
+// same counts whichever worker runs it. Blocks' statistics are merged in
+// block order, so any number of workers gives the same matrix.
 
 export interface EnrichmentLabels {
   readonly classCount: number
@@ -17,16 +25,21 @@ export interface EnrichmentLabels {
   readonly extra: ReadonlyMap<number, readonly number[]>
 }
 
+// What the z-scores are measured against: the shuffles' mean and spread,
+// or the exact expectation and variance under shuffling (33-D12).
+export type EnrichmentBasis = 'shuffles' | 'exact'
+
 export interface EnrichmentResult {
   readonly classCount: number
   // K × K, row-major: [a * K + b] counts pairs from class a cells to class
   // b cells.
   readonly observed: Float64Array
-  // The shuffles' mean and standard deviation.
+  // The expected count and its standard deviation, from the basis.
   readonly expected: Float64Array
   readonly deviation: Float64Array
-  // NaN where the shuffles never varied.
+  // NaN where the count cannot vary.
   readonly zScore: Float64Array
+  readonly basis: EnrichmentBasis
   // Cells per class.
   readonly classSizes: Uint32Array
   // Cells in some class, and in more than one.
@@ -34,6 +47,7 @@ export interface EnrichmentResult {
   readonly repeatedCells: number
   readonly permutations: number
   readonly radius: number
+  readonly measure: NeighbourMeasure
   // Neighbour pairs among every cell with a position.
   readonly pairs: number
 }
@@ -43,13 +57,121 @@ export interface EnrichmentOptions {
   readonly seed?: number
 }
 
-// Shuffles run in steps so a worker can report progress and take a cancel
-// between them.
-export class EnrichmentRun {
+// Shuffles per block: about 0.6 s on the Xenium demo, so a worker of a pool
+// asks for its next block often enough to share the last ones out.
+export const SHUFFLES_PER_BLOCK = 10
+
+export interface ShuffleBlock {
+  readonly index: number
   readonly permutations: number
+}
+
+// The blocks that make up `permutations` shuffles, in order.
+export function shuffleBlocks(permutations: number): ShuffleBlock[] {
+  const total = Math.max(0, Math.floor(permutations))
+  const blocks: ShuffleBlock[] = []
+  for (let start = 0; start < total; start += SHUFFLES_PER_BLOCK) {
+    blocks.push({
+      index: blocks.length,
+      permutations: Math.min(SHUFFLES_PER_BLOCK, total - start),
+    })
+  }
+  return blocks
+}
+
+// A block's seed, from the run's seed and the block's index.
+export function blockSeed(seed: number, index: number): number {
+  return (Math.imul(seed >>> 0, 0x9e3779b1) + Math.imul(index + 1, 0x85ebca6b)) >>> 0
+}
+
+// The shuffles' running statistics, per pair of classes: how many, their
+// mean, and the sum of squared differences from it (Welford's M2).
+export interface ShuffleStats {
+  readonly permutations: number
+  readonly mean: Float64Array
+  readonly squares: Float64Array
+}
+
+// One set of statistics from two (Chan, Golub and LeVeque's pairwise
+// update), `later` after `earlier`.
+export function mergeShuffleStats(
+  earlier: ShuffleStats | null,
+  later: ShuffleStats,
+): ShuffleStats {
+  if (earlier === null || earlier.permutations === 0) return later
+  if (later.permutations === 0) return earlier
+  const n = earlier.permutations + later.permutations
+  const mean = new Float64Array(later.mean.length)
+  const squares = new Float64Array(later.mean.length)
+  for (let cell = 0; cell < mean.length; cell += 1) {
+    const a = earlier.mean[cell] ?? 0
+    const delta = (later.mean[cell] ?? 0) - a
+    mean[cell] = a + (delta * later.permutations) / n
+    squares[cell] =
+      (earlier.squares[cell] ?? 0) +
+      (later.squares[cell] ?? 0) +
+      (delta * delta * earlier.permutations * later.permutations) / n
+  }
+  return { permutations: n, mean, squares }
+}
+
+// The counts that every result shares, whatever its basis.
+export interface EnrichmentCounts {
+  readonly classCount: number
+  readonly observed: Float64Array
+  readonly classSizes: Uint32Array
+  readonly labelledCells: number
+  readonly repeatedCells: number
+}
+
+// A result from the observed counts and a basis: the shuffles' statistics,
+// or the exact expectation where there are no shuffles.
+export function enrichmentResult(
+  counts: EnrichmentCounts,
+  graph: Pick<NeighbourGraph, 'radius' | 'measure' | 'pairs'>,
+  basis:
+    | { readonly kind: 'shuffles'; readonly stats: ShuffleStats | null }
+    | { readonly kind: 'exact'; readonly exact: ExactEnrichment },
+): EnrichmentResult {
+  const cells = counts.classCount * counts.classCount
+  const expected = new Float64Array(cells).fill(Number.NaN)
+  const deviation = new Float64Array(cells).fill(Number.NaN)
+  let permutations = 0
+  if (basis.kind === 'exact') {
+    expected.set(basis.exact.expected)
+    deviation.set(basis.exact.deviation)
+  } else if (basis.stats !== null && basis.stats.permutations > 0) {
+    permutations = basis.stats.permutations
+    for (let cell = 0; cell < cells; cell += 1) {
+      expected[cell] = basis.stats.mean[cell] ?? Number.NaN
+      deviation[cell] = Math.sqrt((basis.stats.squares[cell] ?? 0) / permutations)
+    }
+  }
+  const zScore = new Float64Array(cells)
+  for (let cell = 0; cell < cells; cell += 1) {
+    const sd = deviation[cell] ?? Number.NaN
+    zScore[cell] =
+      sd > 0 ? ((counts.observed[cell] ?? 0) - (expected[cell] ?? 0)) / sd : Number.NaN
+  }
+  return {
+    ...counts,
+    expected,
+    deviation,
+    zScore,
+    basis: basis.kind,
+    permutations,
+    radius: graph.radius,
+    measure: graph.measure,
+    pairs: graph.pairs,
+  }
+}
+
+// Counts the pairs by class for the cells' own classes, then for blocks of
+// shuffles of them. A worker of a pool holds one, and runs the blocks it
+// is given in steps.
+export class EnrichmentShuffler {
   readonly #graph: NeighbourGraph
   readonly #classCount: number
-  readonly #observed: Float64Array
   readonly #classSizes: Uint32Array
   readonly #labelledCells: number
   readonly #repeatedCells: number
@@ -65,22 +187,19 @@ export class EnrichmentRun {
   readonly #rowSlot: Int32Array
   readonly #order: Uint32Array
   readonly #counts: Float64Array
-  readonly #mean: Float64Array
-  readonly #squares: Float64Array
-  readonly #random: () => number
+  #observed: Float64Array | null = null
+  // The block under way.
+  #random: () => number = mulberry32(1)
+  #blockPermutations = 0
   #done = 0
+  #mean: Float64Array
+  #squares: Float64Array
 
-  constructor(
-    graph: NeighbourGraph,
-    labels: EnrichmentLabels,
-    options: EnrichmentOptions,
-  ) {
+  constructor(graph: NeighbourGraph, labels: EnrichmentLabels) {
     const rowCount = graph.offsets.length - 1
     const classCount = labels.classCount
-    this.permutations = Math.max(0, Math.floor(options.permutations))
     this.#graph = graph
     this.#classCount = classCount
-    this.#random = mulberry32(options.seed ?? 1)
 
     const labelled: number[] = []
     for (let row = 0; row < rowCount; row += 1) {
@@ -114,28 +233,50 @@ export class EnrichmentRun {
     this.#rowFirst = new Int32Array(rowCount).fill(-1)
     this.#rowSlot = new Int32Array(rowCount).fill(-1)
     this.#order = new Uint32Array(labelled.length)
-    for (let slot = 0; slot < labelled.length; slot += 1) this.#order[slot] = slot
     this.#counts = new Float64Array(classCount * classCount)
     this.#mean = new Float64Array(classCount * classCount)
     this.#squares = new Float64Array(classCount * classCount)
-
-    this.#assign()
-    this.#count()
-    this.#observed = this.#counts.slice()
   }
 
-  get done(): number {
+  // The observed counts and the class sizes, counted on first use.
+  counts(): EnrichmentCounts {
+    if (this.#observed === null) {
+      this.#resetOrder()
+      this.#assign()
+      this.#count()
+      this.#observed = this.#counts.slice()
+    }
+    return {
+      classCount: this.#classCount,
+      observed: this.#observed,
+      classSizes: this.#classSizes,
+      labelledCells: this.#labelledCells,
+      repeatedCells: this.#repeatedCells,
+    }
+  }
+
+  // Starts a block from the cells' own order, with the block's seed.
+  startBlock(block: ShuffleBlock, seed: number): void {
+    this.#resetOrder()
+    this.#random = mulberry32(blockSeed(seed, block.index))
+    this.#blockPermutations = Math.max(0, Math.floor(block.permutations))
+    this.#done = 0
+    this.#mean = new Float64Array(this.#classCount * this.#classCount)
+    this.#squares = new Float64Array(this.#classCount * this.#classCount)
+  }
+
+  get blockDone(): number {
     return this.#done
   }
 
-  get finished(): boolean {
-    return this.#done >= this.permutations
+  get blockFinished(): boolean {
+    return this.#done >= this.#blockPermutations
   }
 
-  // Shuffles until `budgetMs` has passed (at least one), or all are done.
-  step(budgetMs: number, now: () => number = () => performance.now()): void {
-    const startedAt = now()
-    while (!this.finished) {
+  // Shuffles until `deadline` (at least one), or until the block is done;
+  // true when the deadline has passed.
+  stepUntil(deadline: number, now: () => number = () => performance.now()): boolean {
+    while (!this.blockFinished) {
       this.#shuffle()
       this.#assign()
       this.#count()
@@ -150,35 +291,21 @@ export class EnrichmentRun {
         this.#mean[cell] = next
         this.#squares[cell] = (this.#squares[cell] ?? 0) + delta * (value - next)
       }
-      if (now() - startedAt >= budgetMs) return
+      if (now() >= deadline) return true
+    }
+    return false
+  }
+
+  blockStats(): ShuffleStats {
+    return {
+      permutations: this.#done,
+      mean: this.#mean.slice(),
+      squares: this.#squares.slice(),
     }
   }
 
-  result(): EnrichmentResult {
-    const cells = this.#classCount * this.#classCount
-    const deviation = new Float64Array(cells)
-    const zScore = new Float64Array(cells)
-    for (let cell = 0; cell < cells; cell += 1) {
-      const sd =
-        this.#done === 0 ? Number.NaN : Math.sqrt((this.#squares[cell] ?? 0) / this.#done)
-      deviation[cell] = sd
-      zScore[cell] =
-        sd > 0 ? ((this.#observed[cell] ?? 0) - (this.#mean[cell] ?? 0)) / sd : Number.NaN
-    }
-    return {
-      classCount: this.#classCount,
-      observed: this.#observed,
-      expected:
-        this.#done === 0 ? new Float64Array(cells).fill(Number.NaN) : this.#mean.slice(),
-      deviation,
-      zScore,
-      classSizes: this.#classSizes,
-      labelledCells: this.#labelledCells,
-      repeatedCells: this.#repeatedCells,
-      permutations: this.#done,
-      radius: this.#graph.radius,
-      pairs: this.#graph.pairs,
-    }
+  #resetOrder(): void {
+    for (let slot = 0; slot < this.#order.length; slot += 1) this.#order[slot] = slot
   }
 
   // Fisher–Yates over the slots.
@@ -274,6 +401,67 @@ export class EnrichmentRun {
         counts[cell] = (counts[cell] ?? 0) + 1
       }
     }
+  }
+}
+
+// Every block on this thread, in order, in steps: a worker without a pool
+// runs one, as do tests.
+export class EnrichmentRun {
+  readonly permutations: number
+  readonly #graph: NeighbourGraph
+  readonly #seed: number
+  readonly #shuffler: EnrichmentShuffler
+  readonly #blocks: readonly ShuffleBlock[]
+  #block = 0
+  #stats: ShuffleStats | null = null
+
+  constructor(
+    graph: NeighbourGraph,
+    labels: EnrichmentLabels,
+    options: EnrichmentOptions,
+  ) {
+    this.#graph = graph
+    this.#seed = options.seed ?? 1
+    this.#shuffler = new EnrichmentShuffler(graph, labels)
+    this.#shuffler.counts()
+    this.#blocks = shuffleBlocks(options.permutations)
+    this.permutations = this.#blocks.reduce((sum, block) => sum + block.permutations, 0)
+    const first = this.#blocks[0]
+    if (first !== undefined) this.#shuffler.startBlock(first, this.#seed)
+  }
+
+  get done(): number {
+    return (this.#stats?.permutations ?? 0) + this.#shuffler.blockDone
+  }
+
+  get finished(): boolean {
+    return this.#block >= this.#blocks.length
+  }
+
+  // Shuffles until `budgetMs` has passed (at least one), or all are done.
+  step(budgetMs: number, now: () => number = () => performance.now()): void {
+    const deadline = now() + budgetMs
+    while (!this.finished) {
+      const timeUp = this.#shuffler.stepUntil(deadline, now)
+      if (this.#shuffler.blockFinished) {
+        this.#stats = mergeShuffleStats(this.#stats, this.#shuffler.blockStats())
+        this.#block += 1
+        const next = this.#blocks[this.#block]
+        if (next !== undefined) this.#shuffler.startBlock(next, this.#seed)
+      }
+      if (timeUp) return
+    }
+  }
+
+  counts(): EnrichmentCounts {
+    return this.#shuffler.counts()
+  }
+
+  result(): EnrichmentResult {
+    return enrichmentResult(this.#shuffler.counts(), this.#graph, {
+      kind: 'shuffles',
+      stats: this.#stats,
+    })
   }
 }
 

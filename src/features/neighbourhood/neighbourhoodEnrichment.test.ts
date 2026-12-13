@@ -2,9 +2,14 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   EnrichmentRun,
+  EnrichmentShuffler,
+  enrichmentResult,
+  mergeShuffleStats,
   mulberry32,
   neighbourhoodEnrichment,
+  shuffleBlocks,
   type EnrichmentLabels,
+  type ShuffleStats,
 } from './neighbourhoodEnrichment'
 import { neighbourGraph, type NeighbourGraph } from './neighbourSearch'
 
@@ -198,5 +203,78 @@ describe('neighbourhood enrichment (plan 33-D5)', () => {
     // Three shuffles a step: 4 ms each, stopping at 10 ms or more.
     expect(steps.slice(0, 3)).toEqual([3, 6, 9])
     expect(Array.from(run.result().zScore)).toEqual(Array.from(once.zScore))
+  })
+
+  it('gives the same matrix whichever worker runs each block (33-D11)', () => {
+    const random = mulberry32(9)
+    const points = Array.from(
+      { length: 400 },
+      () => [random() * 25, random() * 25] as const,
+    )
+    // Some cells in two classes, so the shuffles keep them together.
+    const labels = labelsOf(
+      points.map((_, row) => (row % 9 === 0 ? [row % 3, (row + 1) % 3] : [row % 3])),
+      3,
+    )
+    const graph = graphOf(points, 2)
+    const one = neighbourhoodEnrichment(graph, labels, { permutations: 35, seed: 4 })
+
+    // Two workers' shufflers taking the blocks in turn, finishing out of
+    // order; the blocks are merged in order.
+    const blocks = shuffleBlocks(35)
+    expect(blocks.map((block) => block.permutations)).toEqual([10, 10, 10, 5])
+    const workers = [
+      new EnrichmentShuffler(graph, labels),
+      new EnrichmentShuffler(graph, labels),
+    ]
+    const stats = new Map<number, ShuffleStats>()
+    for (const block of [...blocks].reverse()) {
+      const worker = workers[block.index % 2]
+      if (worker === undefined) throw new Error('Two workers')
+      worker.startBlock(block, 4)
+      worker.stepUntil(Number.POSITIVE_INFINITY)
+      stats.set(block.index, worker.blockStats())
+    }
+    let merged: ShuffleStats | null = null
+    for (const block of blocks) {
+      const blockStats = stats.get(block.index)
+      if (blockStats === undefined) throw new Error('Every block ran')
+      merged = mergeShuffleStats(merged, blockStats)
+    }
+    const pooled = enrichmentResult(workers[0]?.counts() ?? one, graph, {
+      kind: 'shuffles',
+      stats: merged,
+    })
+
+    expect(pooled.permutations).toBe(35)
+    expect(Array.from(pooled.zScore)).toEqual(Array.from(one.zScore))
+    expect(Array.from(pooled.expected)).toEqual(Array.from(one.expected))
+  })
+
+  it('merges two runs of statistics as one', () => {
+    const values = [3, 9, 4, 4, 10, 1, 7]
+    const welford = (list: readonly number[]): ShuffleStats => {
+      let mean = 0
+      let squares = 0
+      list.forEach((value, index) => {
+        const delta = value - mean
+        mean += delta / (index + 1)
+        squares += delta * (value - mean)
+      })
+      return {
+        permutations: list.length,
+        mean: Float64Array.of(mean),
+        squares: Float64Array.of(squares),
+      }
+    }
+    const merged = mergeShuffleStats(
+      welford(values.slice(0, 3)),
+      welford(values.slice(3)),
+    )
+    const whole = welford(values)
+    expect(merged.permutations).toBe(7)
+    expect(merged.mean[0]).toBeCloseTo(whole.mean[0] ?? 0, 12)
+    expect(merged.squares[0]).toBeCloseTo(whole.squares[0] ?? 0, 10)
+    expect(mergeShuffleStats(null, whole)).toBe(whole)
   })
 })

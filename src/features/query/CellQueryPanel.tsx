@@ -12,6 +12,7 @@ import {
 } from '../../components/ui'
 import { channelHistogramSummary } from '../../data/channelHistogramSummary'
 import type { ChannelHistogram } from '../../data/morphologyContrast'
+import type { NeighbourMeasure } from '../neighbourhood/neighbourSearch'
 import type {
   CellQueryCategoryOperator,
   CellQueryCondition,
@@ -262,7 +263,14 @@ function ConditionEditor({
             <span className="cell-query-condition-column" title={label}>
               {label}
             </span>
-            <InfoTip title="Distance to a class">{distanceInfo(noun)}</InfoTip>
+            <InfoTip title="Distance to a class">
+              {distanceInfo(
+                noun,
+                column?.source.kind === 'neighbourhood'
+                  ? column.source.measure
+                  : 'centres',
+              )}
+            </InfoTip>
           </div>
         ) : (
           <span className="cell-query-condition-column" title={label}>
@@ -369,13 +377,22 @@ function ConditionEditor({
 
 // What a distance condition measures, from cell-query-panel.md (a11y-ui
 // review ISS-149).
-function distanceInfo(noun: string): string {
+function distanceInfo(noun: string, measure: NeighbourMeasure): string {
   const one = noun.replace(/s$/, '')
-  return `Each ${one}'s distance from its centre to the centre of the nearest other ${one} in the ticked classes. A ${one} in those classes measures to the next one, never to itself.`
+  const what =
+    measure === 'edges'
+      ? `from the edge of a disc of its area to the edge of the nearest other ${one}'s disc in the ticked classes, 0 where they overlap`
+      : `from its centre to the centre of the nearest other ${one} in the ticked classes`
+  return `Each ${one}'s distance ${what}. A ${one} in those classes measures to the next one, never to itself.`
 }
 
-// A distance condition's classes, and colouring the cells by the distance
-// (plan 33-D3, D4).
+const MEASURE_OPTIONS = [
+  { value: 'centres', label: 'Centres' },
+  { value: 'edges', label: 'Edges' },
+] as const
+
+// A distance condition's classes, where it is measured from, and colouring
+// the cells by the distance (plan 33-D3, D4, D13).
 function NeighbourhoodSettings({
   neighbourhood,
   label,
@@ -401,6 +418,15 @@ function NeighbourhoodSettings({
         chosen={neighbourhood.classIds}
         onChange={neighbourhood.onClassesChange}
       />
+      {neighbourhood.edgesAvailable ? (
+        <Select<NeighbourMeasure>
+          title={`Measure from each ${noun.replace(/s$/, '')}'s centre, or from the edge of a disc of its area`}
+          label="Measure from"
+          value={neighbourhood.measure}
+          options={MEASURE_OPTIONS}
+          onChange={neighbourhood.onMeasureChange}
+        />
+      ) : null}
       <Button
         title={`Add each ${noun.replace(/s$/, '')}'s distance as a metadata track and colour the ${noun} by it`}
         disabled={neighbourhood.onColourCells === null}

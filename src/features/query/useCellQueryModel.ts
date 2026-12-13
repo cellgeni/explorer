@@ -8,9 +8,9 @@ import {
 } from 'react'
 import { slug } from '../../utils/slug'
 import { lazyIdLookup } from '../../data/lazyIdLookup'
-import type {
-  ContinuousCellMetadataTrack,
-  ContinuousCellMetadataValue,
+import {
+  rowsCellMetadataTrack,
+  type ContinuousCellMetadataTrack,
 } from '../../data/customAnnotations'
 import { annotationSetGrouping } from '../annotations/annotationModel'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
@@ -98,7 +98,12 @@ import {
   type CellQueryValues,
 } from './cellQuerySession'
 import type { Annotation } from '../../data/annotation'
-import type { CellId } from '../../data/cellid'
+import {
+  cellRadius,
+  type CellPositions,
+  type NeighbourMeasure,
+} from '../neighbourhood/neighbourSearch'
+import { MICROMETERS } from '../../data/units'
 
 // The Cell Query window (plan 23-B to 23-E): conditions on the dataset's
 // columns, the cells that match them in a table, and saving them as a class.
@@ -141,6 +146,11 @@ export interface CellQueryConditionNeighbourhood {
   // (33-D4); null until they are worked out.
   readonly onColourCells: (() => void) | null
   readonly colouring: boolean
+  // From centres, or the edges of discs of the cells' areas (33-D13); edges
+  // only where the cells have areas in µm².
+  readonly measure: NeighbourMeasure
+  readonly edgesAvailable: boolean
+  readonly onMeasureChange: (measure: NeighbourMeasure) => void
 }
 
 export interface CellQueryTableColumn {
@@ -557,6 +567,13 @@ export function useCellQueryModel({
       ),
     [annotations, columnLoads, datasetUrl, savedSelectionList],
   )
+  // Edges are offered where cells have areas in µm² and lie in µm (33-D13).
+  const edgesAvailable = useMemo(
+    () =>
+      neighbourhoodUnit === MICROMETERS &&
+      cells.some((cell) => Number.isFinite(cellRadius(cell.cellArea))),
+    [cells, neighbourhoodUnit],
+  )
   const resolveColumn = useCallback(
     (columnId: string): CellQueryColumn | null => {
       const gene = parseGeneColumnId(columnId)
@@ -588,6 +605,7 @@ export function useCellQueryModel({
                 (classId) => classLabels.get(classId) ?? classId,
                 neighbourhoodUnit,
                 range,
+                near.measure === 'edges' && edgesAvailable ? 'edges' : 'centres',
               )
         // The condition's own ID, kept when its set is read another way.
         return column === null ? null : { ...column, id: columnId }
@@ -602,6 +620,7 @@ export function useCellQueryModel({
       annotationGroups,
       classLabels,
       columnRanges,
+      edgesAvailable,
       expressionMatrix,
       geneNameSet,
       neighbourhoodUnit,
@@ -1260,26 +1279,15 @@ export function useCellQueryModel({
           setColouringColumnId(null)
           const columnValues = values[columnId]
           if (entryRef.current !== entry || columnValues?.kind !== 'number') return
-          const trackValues: ContinuousCellMetadataValue[] = []
-          let min = Infinity
-          let max = -Infinity
-          cells.forEach((cell, row) => {
-            const value = columnValues.values[row] ?? Number.NaN
-            if (!Number.isFinite(value)) return
-            trackValues.push({ cellId: cell.id as CellId, value })
-            if (value < min) min = value
-            if (value > max) max = value
-          })
-          onSaveTrack({
+          // By row of the cells, with no object per cell (33-D4).
+          const track = rowsCellMetadataTrack({
             id: `neighbourhood:${slug(column.label)}`,
             label: `${column.label}${unit}`,
-            values: trackValues,
-            cellCount: trackValues.length,
-            min: trackValues.length === 0 ? 0 : min,
-            max: trackValues.length === 0 ? 0 : max,
+            rows: { cells, values: columnValues.values },
           })
+          onSaveTrack(track)
           appendDebugEvent(
-            `Cell query: coloured ${trackValues.length.toLocaleString()} ${elementNoun} by ${column.label}`,
+            `Cell query: coloured ${track.cellCount.toLocaleString()} ${elementNoun} by ${column.label}`,
           )
         },
         (error: unknown) => {
@@ -1301,7 +1309,7 @@ export function useCellQueryModel({
     column: CellQueryColumn | null,
   ): CellQueryConditionNeighbourhood | null => {
     if (column?.source.kind !== 'neighbourhood') return null
-    const { setId, classIds } = column.source
+    const { setId, classIds, measure } = column.source
     const setLabel = resolveColumn(setColumnId(setId))?.label ?? setId
     const computed =
       columnRanges.rowsKey === rowsKey && columnRanges.ranges.has(condition.columnId)
@@ -1311,7 +1319,15 @@ export function useCellQueryModel({
       onClassesChange: (next) => {
         onConditionChange(index, {
           ...condition,
-          columnId: neighbourhoodColumnId(setId, next),
+          columnId: neighbourhoodColumnId(setId, next, measure),
+        })
+      },
+      measure,
+      edgesAvailable,
+      onMeasureChange: (next) => {
+        onConditionChange(index, {
+          ...condition,
+          columnId: neighbourhoodColumnId(setId, classIds, next),
         })
       },
       onColourCells:
@@ -1672,14 +1688,21 @@ function sessionEntry(
 }
 
 // The cells' centres as drawn, by row.
-function cellPositions(cells: readonly OverviewCellDatum[]) {
+// Each cell's centre, and a disc of its area for distances between edges
+// (33-D13).
+function cellPositions(cells: readonly OverviewCellDatum[]): CellPositions {
   const xs = new Float64Array(cells.length)
   const ys = new Float64Array(cells.length)
+  const radii = new Float64Array(cells.length)
+  let withArea = 0
   cells.forEach((cell, row) => {
     xs[row] = cell.position[0]
     ys[row] = cell.position[1]
+    const radius = cellRadius(cell.cellArea)
+    radii[row] = radius
+    if (Number.isFinite(radius)) withArea += 1
   })
-  return { xs, ys }
+  return withArea === 0 ? { xs, ys } : { xs, ys, radii }
 }
 
 // Each class's name by its ID, for the sets a distance can be to: loaded,

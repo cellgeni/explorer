@@ -3,6 +3,7 @@ import { Button, NumberField, Select, Switch } from '../../components/ui'
 import { HeatmapFigure } from './HeatmapFigure'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
 import { ScatterFigure } from './ScatterFigure'
+import type { NeighbourMeasure } from '../neighbourhood/neighbourhoodEnrichment'
 import { NEIGHBOURHOOD_VALUE_LABELS, type NeighbourhoodValue } from './neighbourhoodPlot'
 import { PLOT_EXPORT_BACKGROUNDS, PLOT_PNG_SCALES, type PlotPngScale } from './plotExport'
 import {
@@ -152,9 +153,15 @@ const COLOUR_INFO =
 const GENE_ORDER_INFO =
   "As listed: the gene chips' order. Diagonal: each gene moves to the group where its mean is highest, so marker genes read as a diagonal."
 const SHUFFLES_INFO =
-  'How often the classes are shuffled among the cells to count the neighbour pairs expected by chance. More shuffles give steadier values and take longer.'
+  'How often the classes are shuffled among the cells to count the neighbour pairs expected by chance. More shuffles give steadier values and take longer. None (exact) works the expected pairs and their spread out from the class sizes, at once, where each cell is in one class; those values also show while the shuffles run.'
 const VALUE_INFO =
-  "Z-score: the pairs seen less those expected by chance, over the shuffles' standard deviation. log2(observed / expected): 0 is as many pairs as by chance, 1 twice as many, −1 half. Blue is fewer pairs than by chance, red more."
+  'Z-score: the pairs seen less those expected by chance, over their standard deviation. log2(observed / expected): 0 is as many pairs as by chance, 1 twice as many, −1 half. Blue is fewer pairs than by chance, red more.'
+const MEASURE_INFO =
+  "Centres: cells are neighbours when their centres are within the radius. Edges: each cell is taken as a disc of its area, and cells are neighbours when the discs' edges are within the radius, so large cells that touch are neighbours at any radius."
+const MEASURE_OPTIONS = [
+  { value: 'centres', label: 'Centres' },
+  { value: 'edges', label: 'Edges' },
+] as const
 
 const PLOT_KIND_OPTIONS = PLOT_KINDS.map(({ value, label }) => ({ value, label }))
 
@@ -309,16 +316,18 @@ const VALUE_OPTIONS = (['z-score', 'log2-ratio'] as const).map((value) => ({
   label: NEIGHBOURHOOD_VALUE_LABELS[value],
 }))
 
-// The neighbourhood matrix's radius, shuffles and value (plan 33-D6, D7).
+// The neighbourhood matrix's radius, measure, shuffles and value (plan 33-D6,
+// D7, D12, D13).
 function NeighbourhoodControls({
   controls,
 }: {
   readonly controls: PlotsNeighbourhoodControls
 }) {
+  const edges = controls.measure === 'edges'
   return (
     <>
       <NumberField
-        title="Cells whose centres are this close or closer are neighbours"
+        title={`Cells whose ${edges ? 'edges' : 'centres'} are this close or closer are neighbours`}
         label="Radius"
         className="plots-radius"
         value={controls.radius}
@@ -326,14 +335,24 @@ function NeighbourhoodControls({
         unit={controls.unit}
         onChange={controls.onRadiusChange}
       />
+      {controls.edgesAvailable ? (
+        <Select<NeighbourMeasure>
+          title="Measure the radius between cells' centres, or between the edges of discs of their areas"
+          label="Measure from"
+          info={MEASURE_INFO}
+          value={controls.measure}
+          options={MEASURE_OPTIONS}
+          onChange={controls.onMeasureChange}
+        />
+      ) : null}
       <Select
-        title="How often the classes are shuffled among the cells to find the pairs expected by chance: more is steadier and slower"
+        title="How often the classes are shuffled among the cells to find the pairs expected by chance: more is steadier and slower; None works them out exactly"
         label="Shuffles"
         info={SHUFFLES_INFO}
         value={controls.permutations.toString()}
         options={controls.permutationOptions.map((count) => ({
           value: count.toString(),
-          label: count.toLocaleString(),
+          label: count === 0 ? 'None (exact)' : count.toLocaleString(),
         }))}
         onChange={(value) => {
           controls.onPermutationsChange(Number(value))

@@ -127,8 +127,6 @@ moved here:
       custom-drawn legend checkbox with a 24 px target, rather than windows
       that stop above the legend on phones.
 - [ ] Left by F16, or found in its retest (2026-12-10):
-  - the Neighbourhoods column labels, written vertically, are cut in the
-    middle and then clipped by `max-height: 16ch` (ISS-125);
   - on selection boxes under about 48 x 36 px, the move grip lies partly
     under the corner buttons (ISS-182);
   - in WebKit, typing a column in Cell Query's "Add column" list at the
@@ -184,6 +182,10 @@ moved here:
       (all F12); Cell Query's "Add column" list keeps focus once every column
       is shown, reading `All columns shown` (ISS-183); a pressed toggle
       button (Redraw, Pick Point) is tinted in the accent (F11).
+- [x] Closed 2026-12-13, with Phase 33's Known Gaps: the Neighbourhoods
+      column labels, written vertically, are no longer clipped: their
+      `max-height` is 32 ch, room for the 24 characters a label is cut to
+      in the middle, as the labels down the side have (ISS-125).
 - [x] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
       part in this review (D7, D8). **Not pursued.** **DECISION** (2026-12-13,

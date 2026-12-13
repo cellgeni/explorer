@@ -1,5 +1,7 @@
 import type { Color } from '@deck.gl/core'
 import type { CellId } from '../data/cellid'
+import type { CellMetadataTrackRows } from '../data/customAnnotations'
+import { lazyIdLookup } from '../data/lazyIdLookup'
 import {
   colorsGradient,
   DEFAULT_OVERVIEW_CELL_FILL_RGB,
@@ -34,6 +36,9 @@ export interface CellMetadataColorStyle {
   }[]
   readonly min: number
   readonly max: number
+  // A track held by row of the overview's cells (plan 33-D4): read by row
+  // where the cells coloured are those, so `values` is not listed.
+  readonly rows?: CellMetadataTrackRows
 }
 
 export interface ObservationStyleOptions {
@@ -105,7 +110,7 @@ export function createObservationColorizer(
   cells: readonly OverviewCellDatum[],
   mode: ObservationColorMode,
   options: ObservationStyleOptions = {},
-): ((cell: OverviewCellDatum) => Color) | null {
+): ObservationColorizer | null {
   // Distinct colours are on the cells already.
   if (mode === 'gene-expression' || mode === 'distinct') {
     return null
@@ -116,7 +121,7 @@ export function createObservationColorizer(
   }
 
   if (mode === 'metadata') {
-    return metadataColorizer(options.metadataTrack ?? null)
+    return metadataColorizer(options.metadataTrack ?? null, cells)
   }
 
   let maxValue = 1
@@ -145,7 +150,9 @@ export function createElementObservationColorizer(
       : annotationColorizer(options.annotations ?? [])
   }
 
-  return mode === 'metadata' ? metadataColorizer(options.metadataTrack ?? null) : null
+  return mode === 'metadata'
+    ? metadataColorizer(options.metadataTrack ?? null, null)
+    : null
 }
 
 // Which shown classes list each cell. The cells' colours, the bins' colours
@@ -260,10 +267,43 @@ function metadataValuesOf(
   return valueByCellId
 }
 
+// A cell's colour; `row` is its place in the cells the colorizer was made
+// for, where the caller knows it.
+export type ObservationColorizer = (cell: OverviewCellDatum, row?: number) => Color
+
 function metadataColorizer(
   metadataTrack: CellMetadataColorStyle | null,
-): ((cell: { readonly id: string }) => Color) | null {
-  if (metadataTrack === null || metadataTrack.values.length === 0) {
+  cells: readonly { readonly id: string }[] | null,
+): ((cell: { readonly id: string }, row?: number) => Color) | null {
+  if (metadataTrack === null) {
+    return null
+  }
+
+  const { rows } = metadataTrack
+  if (rows !== undefined) {
+    // As a list with no values: the cells keep their colours.
+    if (!rows.values.some((value) => Number.isFinite(value))) return null
+    // By row where these are the track's cells; by ID, looked up from the
+    // rows once, for anything else (bins, another view's cells).
+    const aligned = cells !== null && cells === rows.cells
+    const rowById = lazyIdLookup(
+      rows.cells,
+      (cell) => cell.id,
+      (_, index) => index,
+    )
+    return (cell, row) => {
+      const at =
+        aligned && row !== undefined && rows.cells[row] === cell
+          ? row
+          : rowById.get(cell.id)
+      const value = at === undefined ? Number.NaN : (rows.values[at] ?? Number.NaN)
+      return Number.isFinite(value)
+        ? metadataColor(value, metadataTrack.min, metadataTrack.max)
+        : UNSTYLED_OBSERVATION_COLOR
+    }
+  }
+
+  if (metadataTrack.values.length === 0) {
     return null
   }
 

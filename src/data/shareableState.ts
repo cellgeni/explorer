@@ -157,6 +157,9 @@ export interface ShareableState {
   // defaults, while it is the plot: `nbhd=` (plan 33,
   // `neighbourhoodSettingsLink`).
   readonly neighbourhood?: string
+  // The Plots panel's Group by, a set's ID, once one is chosen: `groupBy=`
+  // (plan 33). Every plot groups by it.
+  readonly plotGroupBy?: string
   // The Cell Query window's conditions: `query=` (plan 23-D9), in the form
   // `formatCellQueryLink` writes.
   readonly query?: string
@@ -364,6 +367,7 @@ export function parseShareableState(hash: string): ShareableState {
   const tool = readString(params, 'tool')
   const plot = readString(params, 'plot')
   const neighbourhood = readString(params, 'nbhd')
+  const plotGroupBy = readString(params, 'groupBy')
   const query = readString(params, 'query')
   const hiddenLayers = readEscapedCsv(params, 'hidden')
   const hiddenAnnotationIds = readEscapedCsv(params, 'hiddenClasses')
@@ -619,6 +623,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (neighbourhood !== undefined) {
     state.neighbourhood = neighbourhood
+  }
+
+  if (plotGroupBy !== undefined) {
+    state.plotGroupBy = plotGroupBy
   }
 
   if (query !== undefined) {
@@ -1083,6 +1091,7 @@ export function formatShareableState(state: ShareableState): string {
   setOptionalString(params, 'tool', state.tool)
   setOptionalString(params, 'plot', state.plot)
   setOptionalString(params, 'nbhd', state.neighbourhood)
+  setOptionalString(params, 'groupBy', state.plotGroupBy)
   setOptionalString(params, 'query', state.query)
 
   if (state.hiddenLayers !== undefined && state.hiddenLayers.length > 0) {

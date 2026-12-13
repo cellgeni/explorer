@@ -16,6 +16,59 @@ export interface ContinuousCellMetadataTrack {
   readonly cellCount: number
   readonly min: number
   readonly max: number
+  // A track worked out for the overview's cells, such as a distance's
+  // (plan 33-D4): its values by row, which the cells drawn take by row.
+  // `values` then lists them only once something reads it.
+  readonly rows?: CellMetadataTrackRows
+}
+
+export interface CellMetadataTrackRows {
+  // The cells the values follow, in order: the overview's.
+  readonly cells: readonly { readonly id: string }[]
+  // NaN where a cell has no value.
+  readonly values: Float64Array
+}
+
+// A track from values by row, with no object per cell until `values` is
+// read: Colour Cells' 1.4 million distances on the Xenium demo took a
+// 369 ms task as a list of objects and a map of them by cell ID.
+export function rowsCellMetadataTrack(track: {
+  readonly id: string
+  readonly label: string
+  readonly rows: CellMetadataTrackRows
+}): ContinuousCellMetadataTrack {
+  const { rows } = track
+  let min = Infinity
+  let max = -Infinity
+  let cellCount = 0
+  for (const value of rows.values) {
+    if (!Number.isFinite(value)) continue
+    cellCount += 1
+    if (value < min) min = value
+    if (value > max) max = value
+  }
+  let listed: ContinuousCellMetadataValue[] | null = null
+  return {
+    id: track.id,
+    label: track.label,
+    rows,
+    cellCount,
+    min: cellCount === 0 ? 0 : min,
+    max: cellCount === 0 ? 0 : max,
+    get values() {
+      if (listed === null) {
+        const values: ContinuousCellMetadataValue[] = []
+        rows.values.forEach((value, row) => {
+          const cell = rows.cells[row]
+          if (cell !== undefined && Number.isFinite(value)) {
+            values.push({ cellId: cell.id as CellId, value })
+          }
+        })
+        listed = values
+      }
+      return listed
+    },
+  }
 }
 
 export interface CustomAnnotationImport {

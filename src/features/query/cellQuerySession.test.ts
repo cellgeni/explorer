@@ -173,6 +173,7 @@ describe('cell query session (plan 23-D4)', () => {
       type: 'nearest-distance-column',
       columnId: 'near:x:1',
       targetIds: ['a', 'b', 'gone'],
+      measure: 'centres',
     } as const
 
     const summary = await session.setColumn(request)
@@ -191,6 +192,28 @@ describe('cell query session (plan 23-D4)', () => {
     expect(Array.from((await session.run([within], null)).rows)).toEqual([0, 1])
   })
 
+  it('works out distances between edges where the cells have areas (33-D13)', async () => {
+    const session = createCellQuerySession(null)
+    session.setRows(['a', 'b', 'c'])
+    // Discs of radius 1, 2 and none.
+    session.setPositions({
+      xs: new Float64Array([0, 5, 20]),
+      ys: new Float64Array([0, 0, 0]),
+      radii: new Float64Array([1, 2, Number.NaN]),
+    })
+    await session.setColumn({
+      type: 'nearest-distance-column',
+      columnId: 'nearEdges:x:1',
+      targetIds: ['a', 'b', 'c'],
+      measure: 'edges',
+    })
+    const values = await session.values(new Uint32Array([0, 1, 2]), ['nearEdges:x:1'])
+    const column = values['nearEdges:x:1']
+    if (column?.kind !== 'number') throw new Error('Expected numbers')
+    // 5 apart, less 1 and 2; c has no area, so no edge.
+    expect(Array.from(column.values)).toEqual([2, 2, Number.NaN])
+  })
+
   it('refuses a distance before the positions', async () => {
     const session = createCellQuerySession(null)
     session.setRows(['a'])
@@ -199,6 +222,7 @@ describe('cell query session (plan 23-D4)', () => {
         type: 'nearest-distance-column',
         columnId: 'near:x:',
         targetIds: [],
+        measure: 'centres',
       }),
     ).rejects.toThrow(/no positions/)
   })

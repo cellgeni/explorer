@@ -313,7 +313,12 @@
 }
 
 /* The figure cuts a label to 24 characters in the middle (ISS-125); this is
-   room for wide letters, so the end is not cut too. */
+   room for wide letters, so the end is not cut too. The neighbourhood
+   matrix's classes across are cut the same way, and take the same room. */
+.plots-heatmap-classes li {
+  max-height: 32ch;
+}
+
 .plots-heatmap-label {
   max-width: 32ch;
   overflow: hidden;

@@ -54,7 +54,11 @@ export function useCellMetadataTrackValues({
   const requestedKeyRef = useRef<string | null>(null)
   const loadedUrl = loadState.status === 'ready' ? loadState.url : null
   const pendingTrack =
-    observationColorMode === 'metadata' && selectedCellMetadataTrack?.values === null
+    // A track held by row has its values (plan 33-D4); reading `values`
+    // would list them.
+    observationColorMode === 'metadata' &&
+    selectedCellMetadataTrack?.rows === undefined &&
+    selectedCellMetadataTrack?.values === null
       ? selectedCellMetadataTrack
       : null
   const pendingTrackId = pendingTrack?.id ?? null

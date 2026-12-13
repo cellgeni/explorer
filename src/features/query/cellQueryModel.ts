@@ -1,4 +1,5 @@
 import type { ContinuousCellMetadataTrack } from '../../data/customAnnotations'
+import type { NeighbourMeasure } from '../neighbourhood/neighbourSearch'
 import { escapeLinkPart, unescapeLinkPart } from '../../data/shareableState'
 import { slug } from '../../utils/slug'
 import type { PlotSetKind, PlotSetOption } from '../plots/plotsPanelModel'
@@ -31,6 +32,8 @@ export type CellQueryColumnSource =
       readonly setKind: PlotSetKind
       readonly setId: string
       readonly classIds: readonly string[]
+      // From centres, or from the edges of discs of the cells' areas (33-D13).
+      readonly measure: NeighbourMeasure
     }
   // A gene's stored values in the expression matrix (plan 35-D1, D2).
   | { readonly kind: 'gene'; readonly gene: string }
@@ -238,37 +241,55 @@ export function geneColumn(
 }
 
 const NEIGHBOURHOOD_COLUMN_PREFIX = 'near:'
+// Distances between edges (33-D13): `nearEdges:{set}:{class},{class}`.
+const NEIGHBOURHOOD_EDGES_COLUMN_PREFIX = 'nearEdges:'
 
 // A distance column's default bound and the radius Plots starts at
 // (plan 33-D6), in the dataset's length unit.
 export const DEFAULT_NEIGHBOURHOOD_DISTANCE = 20
 
-// `near:{set}:{class},{class}`, each part with `%`, `:` and `,` escaped, so
-// sets and classes may hold them (`analysis:graphclust`).
+// `near:{set}:{class},{class}`, or `nearEdges:` between edges, each part with
+// `%`, `:` and `,` escaped, so sets and classes may hold them
+// (`analysis:graphclust`).
 export function neighbourhoodColumnId(
   setId: string,
   classIds: readonly string[],
+  measure: NeighbourMeasure = 'centres',
 ): string {
-  return `${NEIGHBOURHOOD_COLUMN_PREFIX}${escapeColumnPart(setId)}:${classIds
-    .map(escapeColumnPart)
-    .join(',')}`
+  const prefix =
+    measure === 'edges' ? NEIGHBOURHOOD_EDGES_COLUMN_PREFIX : NEIGHBOURHOOD_COLUMN_PREFIX
+  return `${prefix}${escapeColumnPart(setId)}:${classIds.map(escapeColumnPart).join(',')}`
 }
 
 export function isNeighbourhoodColumnId(columnId: string): boolean {
-  return columnId.startsWith(NEIGHBOURHOOD_COLUMN_PREFIX)
+  return (
+    columnId.startsWith(NEIGHBOURHOOD_COLUMN_PREFIX) ||
+    columnId.startsWith(NEIGHBOURHOOD_EDGES_COLUMN_PREFIX)
+  )
 }
 
 export function parseNeighbourhoodColumnId(columnId: string): {
   readonly setId: string
   readonly classIds: readonly string[]
+  readonly measure: NeighbourMeasure
 } | null {
-  if (!isNeighbourhoodColumnId(columnId)) return null
-  const parts = columnId.slice(NEIGHBOURHOOD_COLUMN_PREFIX.length).split(':')
+  const measure: NeighbourMeasure | null = columnId.startsWith(
+    NEIGHBOURHOOD_EDGES_COLUMN_PREFIX,
+  )
+    ? 'edges'
+    : columnId.startsWith(NEIGHBOURHOOD_COLUMN_PREFIX)
+      ? 'centres'
+      : null
+  if (measure === null) return null
+  const prefix =
+    measure === 'edges' ? NEIGHBOURHOOD_EDGES_COLUMN_PREFIX : NEIGHBOURHOOD_COLUMN_PREFIX
+  const parts = columnId.slice(prefix.length).split(':')
   const [set = '', classes = ''] = parts
   if (parts.length !== 2 || set === '') return null
   return {
     setId: unescapeColumnPart(set),
     classIds: classes === '' ? [] : classes.split(',').map(unescapeColumnPart),
+    measure,
   }
 }
 
@@ -284,14 +305,17 @@ function unescapeColumnPart(value: string): string {
 
 // "Distance to T cells (graphclust)", "Distance to 3 classes of
 // graphclust"; "Distance to a graphclust class" before one is chosen.
+// Between edges, "Edge distance to …" (33-D13).
 export function neighbourhoodColumnLabel(
   setLabel: string,
   classLabels: readonly string[],
+  measure: NeighbourMeasure = 'centres',
 ): string {
-  if (classLabels.length === 0) return `Distance to a ${setLabel} class`
+  const distance = measure === 'edges' ? 'Edge distance' : 'Distance'
+  if (classLabels.length === 0) return `${distance} to a ${setLabel} class`
   if (classLabels.length <= 2)
-    return `Distance to ${classLabels.join(' or ')} (${setLabel})`
-  return `Distance to ${classLabels.length.toLocaleString()} classes of ${setLabel}`
+    return `${distance} to ${classLabels.join(' or ')} (${setLabel})`
+  return `${distance} to ${classLabels.length.toLocaleString()} classes of ${setLabel}`
 }
 
 // The distance column on a set's chosen classes, from the set's column.
@@ -301,12 +325,13 @@ export function neighbourhoodColumn(
   classLabel: (classId: string) => string,
   unit: string,
   range?: CellQueryRange,
+  measure: NeighbourMeasure = 'centres',
 ): CellQueryColumn | null {
   if (setColumn.source.kind !== 'set') return null
   const setId = setColumn.source.setId
   return {
-    id: neighbourhoodColumnId(setId, classIds),
-    label: neighbourhoodColumnLabel(setColumn.label, classIds.map(classLabel)),
+    id: neighbourhoodColumnId(setId, classIds, measure),
+    label: neighbourhoodColumnLabel(setColumn.label, classIds.map(classLabel), measure),
     kind: 'number',
     group: 'Neighbourhood',
     source: {
@@ -314,6 +339,7 @@ export function neighbourhoodColumn(
       setKind: setColumn.source.setKind,
       setId,
       classIds,
+      measure,
     },
     unit,
     ...(range === undefined ? {} : { range }),

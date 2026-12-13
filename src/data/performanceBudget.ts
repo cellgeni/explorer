@@ -19,6 +19,10 @@ export interface PerformanceBudget {
   // the most shuffles offered (plan 33-D7, D8).
   readonly neighbourPairLimit: number
   readonly neighbourPermutationLimit: number
+  // Workers shuffling at most, and the pairs their copies of the graph may
+  // hold between them (plan 33-D11).
+  readonly neighbourShuffleWorkers: number
+  readonly neighbourShufflePairBudget: number
 }
 
 const COMPACT_BUDGET: PerformanceBudget = {
@@ -31,6 +35,8 @@ const COMPACT_BUDGET: PerformanceBudget = {
   telemetryEventLimit: 80,
   neighbourPairLimit: 16_000_000,
   neighbourPermutationLimit: 200,
+  neighbourShuffleWorkers: 1,
+  neighbourShufflePairBudget: 0,
 }
 
 const BALANCED_BUDGET: PerformanceBudget = {
@@ -47,6 +53,9 @@ const BALANCED_BUDGET: PerformanceBudget = {
   telemetryEventLimit: 120,
   neighbourPairLimit: 40_000_000,
   neighbourPermutationLimit: 1_000,
+  // 320 MB of copies: four of the Xenium demo's at 20 µm, two at the limit.
+  neighbourShuffleWorkers: 4,
+  neighbourShufflePairBudget: 80_000_000,
 }
 
 const EXPANDED_BUDGET: PerformanceBudget = {
@@ -59,6 +68,8 @@ const EXPANDED_BUDGET: PerformanceBudget = {
   telemetryEventLimit: 160,
   neighbourPairLimit: 80_000_000,
   neighbourPermutationLimit: 1_000,
+  neighbourShuffleWorkers: 8,
+  neighbourShufflePairBudget: 240_000_000,
 }
 
 export function detectPerformanceBudget(

@@ -824,7 +824,8 @@ cells:
 class` for the set the class is in, click `Add`, and tick the class (or
    several).
    Each cell's distance to the nearest other cell of them is worked out from
-   the cells' centres.
+   the cells' centres, or, with `Measure from` › `Edges` where the cells
+   have areas, from the edges of discs of their areas.
 2. The condition starts at `At most` 20 µm; change the bound, or choose
    `At least` for the cells far from the class. Add a condition on the set
    itself to keep the immune cells alone.
@@ -856,9 +857,12 @@ red where its cells are neighbours (centres within `Radius`, 20 µm at first)
 more often than when the classes are shuffled among the cells, blue where
 less often. `Value` switches between the z-score, as squidpy's
 `nhood_enrichment` gives it, and log2 of the pairs seen over those expected;
-`Shuffles` trades time for steadier numbers. It reads no gene, and on the
-Xenium demo's 1.4 million cells takes about 10 s. See the
-[UI reference](ui-reference/plots-panel.md).
+`Shuffles` trades time for steadier numbers, and `None (exact)` works the
+expected pairs out from the class sizes without shuffling. The exact values
+show first while the shuffles run. `Measure from` › `Edges` counts touching
+large cells as neighbours. It reads no gene, and on the Xenium demo's 1.4
+million cells shows exact values in about 1 s, and 1,000 shuffles in about
+15 s on an 8-core laptop. See the [UI reference](ui-reference/plots-panel.md).
 
 To gate cells on two genes by eye, choose `Plot` › `Gene vs gene` in the
 Plots panel. It plots the first two selected genes against each other

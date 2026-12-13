@@ -17,7 +17,8 @@ has no room there, it opens at its full size as far left as it fits, over the
 Embedding panel and in front of it, rather than narrower. Its grip resizes it
 from 320 × 280 px up to the canvas, and its title bar and
 `Move the plots window` move it, as the Embedding panel's do. `Scale`, `Colour`,
-`Gene order`, `Shuffles` and `Value` each have an InfoTip beside the label
+`Gene order`, `Measure from`, `Shuffles` and `Value` each have an InfoTip beside
+the label
 ("About Scale") that defines the term in a sentence or two, from the lines
 below.
 
@@ -31,7 +32,8 @@ below.
   selection as a group. Under `Collection`, `Datasets`: each dataset of the open
   collection, when it has two or more (below). The default is the loaded dataset
   set, else `Selections`, else graphclust or the dataset's first set, else
-  `Datasets`
+  `Datasets`. A set once chosen is kept in the link as `groupBy=`, for every
+  plot; a link whose set the dataset does not offer gets the default
 - `Scale`: `log1p` or `As stored`. `log1p` is the default when every value read
   is a whole number, as counts are; it is off when the matrix holds negative
   values, which look scaled
@@ -44,15 +46,22 @@ below.
   groups keep their order (below). Not kept in the link, as `Colour` is not
 - `Include zeros`: Violin, on by default: every cell, with the cells at 0. Off:
   only the cells expressing the gene, which the axis caption says
-- `Radius`: Neighbourhoods: cells whose centres are this close or closer are
-  neighbours, 20 µm at first ("units" where the dataset's scale is unknown).
-  Typed text applies on Enter or when the field loses focus; the arrow keys
-  step by 1 and apply at once
+- `Radius`: Neighbourhoods: cells whose centres (or edges, under
+  `Measure from`) are this close or closer are neighbours, 20 µm at first
+  ("units" where the dataset's scale is unknown). Typed text applies on Enter
+  or when the field loses focus; the arrow keys step by 1 and apply at once
+- `Measure from`: Neighbourhoods, where the dataset's lengths are
+  micrometres and its cells have areas, as Xenium's `cell_area`:
+  `Centres`, the default, or `Edges`: each cell taken as a disc of its area,
+  and the radius measured between the discs' edges, so touching large cells
+  are neighbours at any radius (below)
 - `Shuffles`: Neighbourhoods: how often the classes are shuffled among the cells
   to find the pairs expected by chance: 100 at first, then 200, 500 or 1,000 (up
-  to 200 on a compact device)
+  to 200 on a compact device), or `None (exact)`: the expected pairs and their
+  spread worked out from the class sizes, without shuffling (below)
 - `Value`: Neighbourhoods: `Z-score`, or `log2(observed / expected)`. Radius,
-  Shuffles and Value are kept in the link while the matrix is shown (`nbhd=`)
+  Measure from, Shuffles and Value are kept in the link while the matrix is
+  shown (`nbhd=`)
 - `X gene`, `Y gene`: Gene vs gene: the genes along the bottom and up the side,
   from those selected in Cells › Genes; the first two at first. Only these two
   are read
@@ -113,10 +122,12 @@ below.
   which): cells, cells expressing, % expressing, mean, median, quartiles,
   minimum and maximum over every cell, and the median and quartiles of the
   expressing cells. Under Neighbourhoods, one row per pair of classes: the
-  radius, unit and shuffles, each class's cells, the pairs seen and expected,
-  their standard deviation, the z-score and the log2 ratio. Under Gene vs gene,
-  one row per class and for the cells in none: cells, each gene's mean on the
-  scale and, with a gate, the cells inside it and its bounds
+  radius, unit, what it was measured from (`centres` or `edges`) and the
+  shuffles (0 for exact values), each class's cells, the pairs seen and
+  expected, their standard deviation, the z-score and the log2 ratio. Under
+  Gene vs gene, one row per class and for the cells in none: cells, each
+  gene's mean on the scale and, with a gate, the cells inside it and its
+  bounds
 
 The dot plot has groups down and genes across, as in Scanpy. A dot's area is
 the share of the group's cells expressing the gene (the key shows 20 to
@@ -158,7 +169,10 @@ value shown. The ends differ in lightness by 3:1 or more, blue the darker, so
 the sign reads in grey too. A line under the scale says "Blue: fewer pairs than
 by chance. Red: more." Hovering a tile gives the pairs seen and expected, the
 z-score and the log2 ratio. The status line says "Neighbourhoods of 24 classes
-of graphclust", or how far the shuffles are.
+of graphclust", or how far the shuffles are: "Exact values shown; shuffling 300
+of 1,000 on 7 workers". The figure's name ends with what it was measured from
+and the expected pairs' basis: "cells with centres within 20 µm, 100 shuffles",
+or "exact values".
 
 - Two cells are neighbours when their centres are within `Radius` of each
   other, the edge included. For classes A and B, the pairs seen are the
@@ -168,23 +182,43 @@ of graphclust", or how far the shuffles are.
   pairs counted again; expected is the shuffles' mean, and the z-score is the
   pairs seen less expected, over the shuffles' standard deviation. Tiles
   where the shuffles never varied are blank. The shuffles are seeded, so the
-  same classes and radius give the same matrix.
+  same classes and radius give the same matrix, on any number of workers.
+- Exact values: shuffling the classes among the cells is drawing the classes
+  without replacement, so the expected pairs and their variance follow from
+  the class sizes and the pairs' layout (join-count statistics), with no
+  shuffle. They are worked out first, in well under a second, and shown
+  while the shuffles run; the shuffles' values then replace them. With
+  `Shuffles` › `None (exact)` they are the result. They need each cell in
+  one class: where cells are in several, the shuffles alone give the values,
+  and `None (exact)` asks for a number of shuffles instead.
+- Under `Measure from` › `Edges`, each cell is a disc of its `cell_area`, and
+  two cells are neighbours when the gap between their discs is within
+  `Radius`: the distance between centres less both discs' radii, and 0 for
+  discs that overlap. A cell with no area takes no part. Outlines themselves
+  are not read.
 - On the Xenium demo's graphclust classes at 20 µm the pairs equal
-  squidpy's, and the z-scores differ from squidpy's as much as squidpy's
-  differ between two seeds (about 2%).
+  squidpy's, and the shuffles' z-scores differ from squidpy's as much as
+  squidpy's differ between two seeds (about 2%). The exact z-scores differ
+  from squidpy's 1,000 shuffles by 1.5% at the median, with every sign the
+  same.
 - The set's shown classes count, up to 100; hidden classes, classes past
   100 and cells in no class take no part, with a note. A cell in several
   classes counts in each. The selection is left out, as it overlaps the
   classes, and `Group by` › `Datasets` is not offered: the cells of
   different datasets are not in one space. Cells placed by a UMAP or other
   embedding have no neighbourhoods.
-- The pairs are worked out in the panel's own worker and kept for the radius,
-  so changing the set, `Shuffles` or `Value` finds no pairs again. A device
-  holds up to 40 million pairs (16 million on a compact one, 80 million on
-  a large one), 4 bytes each; past that the panel says how many pairs the
-  radius makes and asks for a smaller one. On the Xenium demo, 20 µm makes
-  14.5 million pairs, found in about 1 s, and each shuffle takes about
-  60 ms: 100 shuffles in about 8 s.
+- The pairs are worked out in the panel's own worker and kept for the radius
+  and measure, so changing the set, `Shuffles` or `Value` finds no pairs
+  again. A device holds up to 40 million pairs (16 million on a compact one,
+  80 million on a large one), 4 bytes each; past that the panel says how
+  many pairs the radius makes and asks for a smaller one. The shuffles are
+  shared among up to 4 shuffle workers (1 on a compact device, 8 on a large
+  one, never more than the cores less one), each given the pairs once:
+  shared where the page is cross-origin isolated, copied otherwise, and then
+  only while the copies fit the device's budget. On the Xenium demo, 20 µm
+  makes 14.5 million pairs, found in about 1 s; the exact values show in
+  about 1 s, and 1,000 shuffles take about 15 s on 7 workers, about 60 s on
+  one.
 
 `Gene vs gene` plots one selected gene against another, a point per cell,
 coloured by the `Group by` set's classes

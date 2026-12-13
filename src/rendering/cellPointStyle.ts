@@ -17,13 +17,14 @@ import { normalizeLayerOpacity } from './layerOpacity'
 // styleCellsForObservation followed by styleCellsByGeneExpression.
 
 export interface CellPointStyler {
-  fillColor(cell: OverviewCellDatum): Color
+  // `row`: the cell's place in the cells coloured, where the caller knows it.
+  fillColor(cell: OverviewCellDatum, row?: number): Color
   // The cell as the styled point list used to hold it, for hover details.
   styledCell(cell: OverviewCellDatum): OverviewCellDatum
 }
 
 export function createCellPointStyler(options: {
-  readonly observationColor: ((cell: OverviewCellDatum) => Color) | null
+  readonly observationColor: ((cell: OverviewCellDatum, row?: number) => Color) | null
   readonly expressionIndex: GeneExpressionElementStyleIndex
   readonly styleUnmatchedCells: boolean
 }): CellPointStyler {
@@ -32,7 +33,7 @@ export function createCellPointStyler(options: {
     styleUnmatchedCells || hasGeneExpressionElementStyles(expressionIndex)
 
   return {
-    fillColor(cell) {
+    fillColor(cell, row) {
       if (expressionStyled) {
         const element = geneExpressionElementForCell(expressionIndex, cell)
 
@@ -45,7 +46,7 @@ export function createCellPointStyler(options: {
         }
       }
 
-      return observationColor?.(cell) ?? cell.fillColor
+      return observationColor?.(cell, row) ?? cell.fillColor
     },
     styledCell(cell) {
       const observed =
@@ -166,7 +167,7 @@ export function packCellPointColors(
     const cell = cells[index]
 
     if (cell !== undefined) {
-      writeCellPointColor(colors, index, styler.fillColor(cell))
+      writeCellPointColor(colors, index, styler.fillColor(cell, index))
     }
   }
 

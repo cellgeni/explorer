@@ -168,17 +168,22 @@ anchor, reloads nothing: the address the page wrote is put back.
   for Pan. Replaces `lens=1`, which version 1 links still use
 - `plot`: The Plots panel's plot: `violin`, `heatmap`, `neighbourhood` or
   `scatter` (Gene vs gene); left out for the dot plot
+- `groupBy`: The Plots panel's `Group by`, once a set is chosen, for every
+  plot: the set's ID, such as `analysis:leiden`, `dataset-set:analysis:4` (a
+  set read for the plot alone), `saved-selections` or `collection-datasets`.
+  A set the dataset does not offer gives the default
 - `nbhd`: The neighbourhood matrix's settings changed from their defaults,
-  while it is the plot: `radius:30`, `shuffles:500`, `value:log2-ratio`, joined
-  by `,`. A word that cannot be read leaves its setting at the default. Group
-  by is not kept
+  while it is the plot: `radius:30`, `from:edges`, `shuffles:500` (or
+  `shuffles:0`, None (exact)), `value:log2-ratio`, joined by `,`. A word that
+  cannot be read leaves its setting at the default
 - `query`: Cell Query's conditions, `;`-separated: column, operator and values
   joined by `|`; class IDs joined by `,`, or the bounds. `%`, `;`, `|`, `,` in a
   part are `%25`, `%3B`, `%7C`, `%2C`. Image columns are
   `image:{mean or above}:{level}:[z{plane}:][t{threshold}:][r{radius}:]{channel}`,
   such as `image:above:2:t2188:Channel:0|at-least|40`, and are measured as the
-  link opens. Distance columns are `near:{set}:{class},{class}`, with `%`, `:`
-  and `,` in the set and classes written `%25`, `%3A`, `%2C`. A gene
+  link opens. Distance columns are `near:{set}:{class},{class}`, or
+  `nearEdges:` between edges, with `%`, `:` and `,` in the set and classes
+  written `%25`, `%3A`, `%2C`. A gene
   condition whose `Values` is log1p adds `|log1p`, such as
   `gene:EPCAM|at-least|0.5|log1p`
 - `card`: `cell:<id>`, `bin:<id>` (Visium HD) or `boundary:<id>` (an outline

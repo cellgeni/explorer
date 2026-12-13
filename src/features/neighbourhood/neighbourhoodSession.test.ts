@@ -5,9 +5,15 @@ import type {
   NeighbourhoodWorkerRequest,
   NeighbourhoodWorkerResponse,
 } from '../../workers/neighbourhoodMessages'
+import { shuffleHelperHandler } from '../../workers/neighbourhoodShuffleCore'
+import type {
+  ShuffleHelperRequest,
+  ShuffleWorkerStart,
+} from '../../workers/neighbourhoodShuffleMessages'
 import {
   createNeighbourhoodSession,
   type NeighbourhoodWorkerLike,
+  type ShuffleWorkerLike,
 } from './neighbourhoodSession'
 
 // A worker that runs the real handler, answering on a later task as a
@@ -16,6 +22,7 @@ class FakeNeighbourhoodWorker implements NeighbourhoodWorkerLike {
   onmessage: ((event: MessageEvent<NeighbourhoodWorkerResponse>) => void) | null = null
   onerror: ((event: ErrorEvent) => void) | null = null
   readonly received: NeighbourhoodWorkerRequest['type'][] = []
+  readonly ports: MessagePort[] = []
   terminated = false
   private readonly handle = neighbourhoodHandler(
     (response) => {
@@ -28,15 +35,48 @@ class FakeNeighbourhoodWorker implements NeighbourhoodWorkerLike {
 
   postMessage(message: NeighbourhoodWorkerRequest): void {
     this.received.push(message.type)
+    if (message.type === 'helpers') {
+      // Ports move rather than copy.
+      for (const port of message.ports) this.ports.push(port as MessagePort)
+      this.handle(message)
+      return
+    }
     this.handle(structuredClone(message))
   }
 
   terminate(): void {
     this.terminated = true
+    for (const port of this.ports) port.close()
   }
 
   fail(): void {
     this.onerror?.({ preventDefault: () => undefined } as ErrorEvent)
+  }
+}
+
+// A shuffle worker on this thread, answering on the port it is given.
+class FakeShuffleWorker implements ShuffleWorkerLike {
+  onerror: ((event: ErrorEvent) => void) | null = null
+  terminated = false
+  private port: MessagePort | null = null
+
+  postMessage(message: ShuffleWorkerStart): void {
+    const { port } = message
+    this.port = port
+    const handle = shuffleHelperHandler(
+      (response, transfer) => {
+        port.postMessage(response, transfer ?? [])
+      },
+      { stepMs: 0 },
+    )
+    port.onmessage = (event: MessageEvent<ShuffleHelperRequest>) => {
+      handle(event.data)
+    }
+  }
+
+  terminate(): void {
+    this.terminated = true
+    this.port?.close()
   }
 }
 
@@ -53,10 +93,13 @@ const REQUEST = {
     ['b1', 'b2', 'missing'],
   ],
   radius: 1,
+  measure: 'centres',
   permutations: 20,
   pairLimit: 100,
   seed: 1,
-}
+  shuffleWorkers: 1,
+  shufflePairBudget: 0,
+} as const
 
 describe('neighbourhood session (plan 33-D9)', () => {
   it('finds pairs, shuffles in steps and reports progress', async () => {
@@ -134,6 +177,42 @@ describe('neighbourhood session (plan 33-D9)', () => {
     await expect(local.run(REQUEST, () => undefined)).rejects.toMatchObject({
       name: 'AbortError',
     })
+  })
+
+  it('starts shuffle workers for the cores to spare, and ends them with it (33-D11)', async () => {
+    const alone = createNeighbourhoodSession(null)
+    alone.setCells(IDS, POSITIONS)
+    const request = {
+      ...REQUEST,
+      permutations: 30,
+      shuffleWorkers: 8,
+      shufflePairBudget: 1_000,
+    }
+    const expected = await alone.run(request, () => undefined)
+
+    const worker = new FakeNeighbourhoodWorker()
+    const shufflers: FakeShuffleWorker[] = []
+    const session = createNeighbourhoodSession(() => worker, {
+      factory: () => {
+        const started = new FakeShuffleWorker()
+        shufflers.push(started)
+        return started
+      },
+      cores: 4,
+    })
+    session.setCells(IDS, POSITIONS)
+    const progress: NeighbourhoodProgress[] = []
+    const outcome = await session.run(request, (step) => progress.push(step))
+
+    // Four cores: three shuffle workers, the page keeping one.
+    expect(shufflers).toHaveLength(3)
+    expect(worker.received).toContain('helpers')
+    expect(progress.at(-1)).toMatchObject({ stage: 'shuffles', workers: 3 })
+    expect(outcome).toEqual(expected)
+
+    session.dispose()
+    expect(shufflers.every((started) => started.terminated)).toBe(true)
+    expect(worker.terminated).toBe(true)
   })
 
   it('reports a run before the cells as an error', async () => {

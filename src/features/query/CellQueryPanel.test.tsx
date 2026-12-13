@@ -664,6 +664,30 @@ describe('Cell Query panel (plan 23-B to 23-E)', () => {
     expect(await blobs[0]?.text()).toBe('cell_id,Transcript count\nc2,25\nc3,40\n')
   })
 
+  it('says what a distance is measured from, centres or edges (plan 33-D13)', async () => {
+    render(<Harness overrides={{ neighbourhoodUnit: 'µm' }} />)
+    const option = within(
+      screen.getByRole('combobox', { name: 'Add condition' }),
+    ).getByRole('option', { name: 'Distance to a leiden class (2)' })
+    addCondition((option as HTMLOptionElement).value)
+    const about = await screen.findByRole('button', { name: 'About Distance to a class' })
+    expect(about).toHaveAccessibleDescription(
+      /^Each cell's distance from its centre to the centre of the nearest other cell/,
+    )
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Measure from' }), {
+      target: { value: 'edges' },
+    })
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: 'About Distance to a class' }),
+      ).toHaveAccessibleDescription(
+        /^Each cell's distance from the edge of a disc of its area to the edge of the nearest other cell's disc/,
+      )
+    })
+  })
+
   it('says when a condition names a column the dataset does not list', async () => {
     render(
       <Harness

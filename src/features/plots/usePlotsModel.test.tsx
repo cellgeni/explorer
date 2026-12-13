@@ -243,6 +243,75 @@ describe('usePlotsModel', () => {
     expect(result.current.notes).toEqual([])
   })
 
+  it('shows exact values with no shuffles, and offers edges where cells have areas (33-D12, D13)', async () => {
+    // Cells 1 apart with areas of discs 0.4 across: edges 0.6 apart.
+    const cells = [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ].map(([x = 0, y = 0], row) => ({
+      id: ROW_IDS[row] ?? '',
+      position: [x, y] as [number, number],
+      radiusPixels: 1,
+      fillColor: [0, 0, 0, 255] as [number, number, number, number],
+      cellArea: Math.PI * 0.2 * 0.2,
+    }))
+    const onNeighbourhoodSettingsChange = vi.fn()
+    const props: PlotsModelInput = {
+      ...input(allClasses),
+      plotKind: 'neighbourhood',
+      cells,
+      neighbourhoodUnit: 'µm',
+      neighbourhoodLimits: {
+        pairLimit: 100,
+        maxPermutations: 200,
+        shuffleWorkers: 1,
+        shufflePairBudget: 0,
+      },
+      neighbourhoodSettings: {
+        radius: 0.7,
+        measure: 'edges',
+        permutations: 0,
+        value: 'z-score',
+      },
+      onNeighbourhoodSettingsChange,
+    }
+    const { result } = renderHook((current: PlotsModelInput) => usePlotsModel(current), {
+      initialProps: props,
+    })
+
+    expect(result.current.neighbourhood).toMatchObject({
+      measure: 'edges',
+      edgesAvailable: true,
+      permutations: 0,
+    })
+    await waitFor(() => {
+      expect(result.current.plot?.kind).toBe('neighbourhood')
+    })
+    const plot = result.current.plot
+    if (plot?.kind !== 'neighbourhood') throw new Error('No neighbourhood plot')
+    // Edges 0.6 apart side by side and 1.01 across the diagonal: the four
+    // sides pair at 0.7, the diagonals do not.
+    expect(plot.model.result).toMatchObject({
+      basis: 'exact',
+      measure: 'edges',
+      permutations: 0,
+      pairs: 4,
+    })
+    expect(plot.model.summary).toContain('edges within 0.7 µm, exact values')
+
+    act(() => {
+      result.current.neighbourhood?.onMeasureChange('centres')
+    })
+    expect(onNeighbourhoodSettingsChange).toHaveBeenCalledWith({
+      radius: 0.7,
+      measure: 'centres',
+      permutations: 0,
+      value: 'z-score',
+    })
+  })
+
   it('finds which classes sit together under Plot › Neighbourhoods, reading no gene', async () => {
     const geneValues = vi.fn(source.geneValues)
     const cells = [
@@ -265,7 +334,12 @@ describe('usePlotsModel', () => {
       })) as unknown as PlotsModelInput['getSpatialDataset'],
       cells,
       neighbourhoodUnit: 'µm',
-      neighbourhoodLimits: { pairLimit: 100, maxPermutations: 200 },
+      neighbourhoodLimits: {
+        pairLimit: 100,
+        maxPermutations: 200,
+        shuffleWorkers: 1,
+        shufflePairBudget: 0,
+      },
     }
     const { result, rerender } = renderHook(
       (current: PlotsModelInput) => usePlotsModel(current),
@@ -276,8 +350,12 @@ describe('usePlotsModel', () => {
       unit: 'µm',
       radius: 20,
       permutations: 100,
-      permutationOptions: [100, 200],
+      // None (exact), then the shuffles this device allows (33-D12).
+      permutationOptions: [0, 100, 200],
       value: 'z-score',
+      // These cells have no areas, so distances are from centres alone.
+      measure: 'centres',
+      edgesAvailable: false,
     })
     await waitFor(() => {
       expect(result.current.plot?.kind).toBe('neighbourhood')
@@ -287,7 +365,10 @@ describe('usePlotsModel', () => {
     // Every cell is within 20 of every other: 6 pairs, 2 within each class.
     expect(Array.from(plot.model.result.observed)).toEqual([2, 4, 4, 2])
     expect(plot.model.groups.map((group) => group.label)).toEqual(['A', 'B'])
-    expect(result.current.status).toBe('Neighbourhoods of 2 classes of cluster')
+    // The exact values show first, then the shuffles' (33-D12).
+    await waitFor(() => {
+      expect(result.current.status).toBe('Neighbourhoods of 2 classes of cluster')
+    })
     expect(geneValues).not.toHaveBeenCalled()
 
     // A radius no pair is within: every count is 0.
@@ -304,7 +385,12 @@ describe('usePlotsModel', () => {
     const onNeighbourhoodSettingsChange = vi.fn()
     rerender({
       ...props,
-      neighbourhoodSettings: { radius: 30, permutations: 200, value: 'log2-ratio' },
+      neighbourhoodSettings: {
+        radius: 30,
+        measure: 'centres',
+        permutations: 200,
+        value: 'log2-ratio',
+      },
       onNeighbourhoodSettingsChange,
     })
     expect(result.current.neighbourhood).toMatchObject({
@@ -317,9 +403,19 @@ describe('usePlotsModel', () => {
     })
     expect(onNeighbourhoodSettingsChange).toHaveBeenCalledWith({
       radius: 30,
+      measure: 'centres',
       permutations: 100,
       value: 'log2-ratio',
     })
+
+    // App keeps Group by for the link too.
+    const onGroupByChange = vi.fn()
+    rerender({ ...props, groupBy: 'analysis:cluster', onGroupByChange })
+    expect(result.current.setId).toBe('analysis:cluster')
+    act(() => {
+      result.current.onSetChange('selections')
+    })
+    expect(onGroupByChange).toHaveBeenCalledWith('selections')
 
     // Cells placed by an embedding have no neighbourhoods.
     rerender({ ...props, neighbourhoodUnit: null })
@@ -342,7 +438,12 @@ describe('usePlotsModel', () => {
         plotKind: 'neighbourhood',
         cells,
         neighbourhoodUnit: 'µm',
-        neighbourhoodLimits: { pairLimit: 5, maxPermutations: 1_000 },
+        neighbourhoodLimits: {
+          pairLimit: 5,
+          maxPermutations: 1_000,
+          shuffleWorkers: 1,
+          shufflePairBudget: 0,
+        },
       },
     })
 

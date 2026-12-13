@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
+  cellRadius,
   medianNeighbourDistance,
   nearestTargetDistances,
   neighbourGraph,
@@ -183,6 +184,156 @@ describe('neighbour graph (plan 33-D1)', () => {
     expect(neighbourGraph(positions, 1, 4)).toEqual({ over: true, pairs: 5 })
     const graph = neighbourGraph(positions, 1, 5)
     expect('over' in graph).toBe(false)
+  })
+})
+
+// Discs of 0 to 3 units across, some cells with no area.
+const radiusArbitrary = fc.oneof(
+  { weight: 8, arbitrary: fc.integer({ min: 0, max: 6 }).map((half) => half / 4) },
+  { weight: 1, arbitrary: fc.constant(Number.NaN) },
+)
+
+function withRadii(
+  positions: CellPositions,
+  radii: readonly number[],
+): Required<CellPositions> {
+  return {
+    ...positions,
+    radii: Float64Array.from(positions.xs, (_, row) => radii[row] ?? Number.NaN),
+  }
+}
+
+function hasDisc(positions: Required<CellPositions>, row: number): boolean {
+  return (
+    Number.isFinite(positions.xs[row]) &&
+    Number.isFinite(positions.ys[row]) &&
+    Number.isFinite(positions.radii[row])
+  )
+}
+
+function edgeGap(positions: Required<CellPositions>, i: number, j: number): number {
+  const { xs, ys, radii } = positions
+  return (
+    Math.hypot((xs[j] ?? 0) - (xs[i] ?? 0), (ys[j] ?? 0) - (ys[i] ?? 0)) -
+    (radii[i] ?? 0) -
+    (radii[j] ?? 0)
+  )
+}
+
+describe('distances between edges (plan 33-D13)', () => {
+  it("takes a disc of a cell's area", () => {
+    expect(cellRadius(Math.PI * 4)).toBeCloseTo(2, 12)
+    expect(cellRadius(0)).toBeNaN()
+    expect(cellRadius(undefined)).toBeNaN()
+    expect(cellRadius(Number.NaN)).toBeNaN()
+  })
+
+  it('equal a search of every target, 0 where the discs overlap', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(pointArbitrary, radiusArbitrary, fc.boolean()), {
+          maxLength: 100,
+        }),
+        (cells) => {
+          const positions = withRadii(
+            positionsOf(cells.map(([point]) => point)),
+            cells.map(([, radius]) => radius),
+          )
+          const targets = new Set(
+            cells.flatMap(([, , target], row) => (target ? [row] : [])),
+          )
+          const distances = nearestTargetDistances(
+            positions,
+            (row) => targets.has(row),
+            'edges',
+          )
+          cells.forEach((_, row) => {
+            let best = Number.POSITIVE_INFINITY
+            if (hasDisc(positions, row)) {
+              for (const target of targets) {
+                if (target === row || !hasDisc(positions, target)) continue
+                best = Math.min(best, Math.max(0, edgeGap(positions, row, target)))
+              }
+            }
+            const expected = best === Number.POSITIVE_INFINITY ? Number.NaN : best
+            if (Number.isNaN(expected)) expect(distances[row]).toBeNaN()
+            else expect(distances[row]).toBeCloseTo(expected, 9)
+          })
+        },
+      ),
+      { numRuns: 200 },
+    )
+  })
+
+  it('pair cells whose edges are within the radius', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(pointArbitrary, radiusArbitrary), { maxLength: 100 }),
+        fc.integer({ min: 0, max: 8 }).map((quarter) => quarter / 4),
+        (cells, radius) => {
+          const positions = withRadii(
+            positionsOf(cells.map(([point]) => point)),
+            cells.map(([, cellRadiusValue]) => cellRadiusValue),
+          )
+          const graph = neighbourGraph(positions, radius, Infinity, 'edges')
+          if ('over' in graph) throw new Error('No limit was set')
+          const expected: string[] = []
+          for (let i = 0; i < cells.length; i += 1) {
+            for (let j = i + 1; j < cells.length; j += 1) {
+              if (!hasDisc(positions, i) || !hasDisc(positions, j)) continue
+              if (edgeGap(positions, i, j) <= radius + 1e-12) expected.push(`${i}-${j}`)
+            }
+          }
+          expect(graphPairs(graph)).toEqual(expected.sort())
+          expect(graph.measure).toBe('edges')
+        },
+      ),
+      { numRuns: 200 },
+    )
+  })
+
+  it('finds the pairs of a few large cells among many small ones', () => {
+    // Small cells, and every fiftieth one far larger: past the 99th
+    // percentile, so the large cells search on their own.
+    const random = (() => {
+      let state = 7
+      return () => {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+        return state / 2_147_483_648
+      }
+    })()
+    const count = 2_000
+    const positions: Required<CellPositions> = {
+      xs: Float64Array.from({ length: count }, () => random() * 200),
+      ys: Float64Array.from({ length: count }, () => random() * 200),
+      radii: Float64Array.from({ length: count }, (_, row) =>
+        row % 50 === 0 ? 4 + random() * 8 : 0.5 + random(),
+      ),
+    }
+    for (const radius of [0.5, 3]) {
+      const graph = neighbourGraph(positions, radius, Infinity, 'edges')
+      if ('over' in graph) throw new Error('No limit was set')
+      const expected: string[] = []
+      for (let i = 0; i < count; i += 1) {
+        for (let j = i + 1; j < count; j += 1) {
+          if (edgeGap(positions, i, j) <= radius) expected.push(`${i}-${j}`)
+        }
+      }
+      expect(graphPairs(graph)).toEqual(expected.sort())
+    }
+  })
+
+  it('leaves out every cell without an area', () => {
+    const positions = positionsOf([
+      [0, 0],
+      [2, 0],
+    ])
+    expect(Array.from(nearestTargetDistances(positions, () => true, 'edges'))).toEqual([
+      Number.NaN,
+      Number.NaN,
+    ])
+    const graph = neighbourGraph(positions, 10, Infinity, 'edges')
+    expect('over' in graph ? -1 : graph.pairs).toBe(0)
   })
 })
 
