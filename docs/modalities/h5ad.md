@@ -414,7 +414,7 @@ what one holds (counts, normalised, scaled), as files differ.
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`) runs
+`loadH5adDataset` (`src/features/app-shell/datasetPlatformLoads.ts`) runs
 `loadAnnDataOverview`, which calls these in parallel:
 
 - `overview()`: One point per finite coordinate row; its obs values are read
@@ -799,20 +799,20 @@ costs, and warns where it is out of line with the files measured.
 
 ## Source Files
 
-| File                                            | Role                                                                |
-| ----------------------------------------------- | ------------------------------------------------------------------- |
-| `src/datasets/datasetFactory.ts`                | URL check, `HEAD` probe, lazy construction                          |
-| `src/datasets/h5adDataset.ts`                   | Both backends, HDF5 layout parsing, all dataset methods             |
-| `src/datasets/annDataSections.ts`               | Section and split URLs (`#obs.<column>=<value>`)                    |
-| `src/datasets/annDataSectionCollection.ts`      | `collection=` for a table: one dataset per section                  |
-| `src/features/app-shell/useDatasetLifecycle.ts` | `loadAnnDataOverview` first-paint sequence                          |
-| `src/features/app-shell/platformAdapter.ts`     | `H5AD_PLATFORM_ADAPTER` feature gating, `isAnnDataPlatform` routing |
-| `src/features/cells/useCellDetailWorkflow.ts`   | Selected-cell gene profile                                          |
-| `src/features/roi/useRoiWorkflow.ts`            | ROI cells and gene statistics                                       |
-| `src/features/errors/loadErrorModel.ts`         | User-facing messages for H5AD errors                                |
-| `src/data/datasetDiagnostics.ts`                | Diagnostics: detection, the file or store check, then the schema    |
-| `src/data/annDataDiagnostics.ts`                | Schema rows: what each reports, warns on and counts                 |
-| `src/data/annDataSchemaSources.ts`              | The table's tree by range, from Zarr or Icechunk; request counts    |
+| File                                             | Role                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------- |
+| `src/datasets/datasetFactory.ts`                 | URL check, `HEAD` probe, lazy construction                          |
+| `src/datasets/h5adDataset.ts`                    | Both backends, HDF5 layout parsing, all dataset methods             |
+| `src/datasets/annDataSections.ts`                | Section and split URLs (`#obs.<column>=<value>`)                    |
+| `src/datasets/annDataSectionCollection.ts`       | `collection=` for a table: one dataset per section                  |
+| `src/features/app-shell/datasetPlatformLoads.ts` | `loadAnnDataOverview` first-paint sequence                          |
+| `src/features/app-shell/platformAdapter.ts`      | `H5AD_PLATFORM_ADAPTER` feature gating, `isAnnDataPlatform` routing |
+| `src/features/cells/useCellDetailWorkflow.ts`    | Selected-cell gene profile                                          |
+| `src/features/roi/useRoiWorkflow.ts`             | ROI cells and gene statistics                                       |
+| `src/features/errors/loadErrorModel.ts`          | User-facing messages for H5AD errors                                |
+| `src/data/datasetDiagnostics.ts`                 | Diagnostics: detection, the file or store check, then the schema    |
+| `src/data/annDataDiagnostics.ts`                 | Schema rows: what each reports, warns on and counts                 |
+| `src/data/annDataSchemaSources.ts`               | The table's tree by range, from Zarr or Icechunk; request counts    |
 
 ## Errors
 

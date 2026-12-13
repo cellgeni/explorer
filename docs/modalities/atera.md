@@ -175,7 +175,7 @@ not read.
 
 ## Load Sequence
 
-`useDatasetLifecycle` sets the platform to `atera` (cell boundaries on,
+`loadAteraDataset` (`src/features/app-shell/datasetPlatformLoads.ts`) sets the platform to `atera` (cell boundaries on,
 nucleus boundaries off by default), then:
 
 1. `AteraDataset` lists the entries of `cell_feature_matrix.zarr.zip` and
@@ -490,8 +490,8 @@ which covers the 2D channel files only. On the reference run the switch took
 - `src/datasets/datasetFactory.ts`: `experiment.spatial` probe and construction
 - `src/features/app-shell/platformAdapter.ts`: `atera` adapter, boundary and
   transcript routing
-- `src/features/app-shell/useDatasetLifecycle.ts`: Atera load branch, 2D or 3D
-  image
+- `src/features/app-shell/datasetPlatformLoads.ts`: `loadAteraDataset`, 2D or
+  3D image
 - `src/features/app-shell/useAteraImageWorkflow.ts`: `Morphology` choice: reload
   with `aimg`
 - `src/data/roiTranscripts.ts`: `loadPerGeneRoiTranscripts`: selected-gene ROI

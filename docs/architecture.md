@@ -162,7 +162,7 @@ SpatialDatasetDetection { platform, urls, probes }
   │  cachedSpatialDataset → createSpatialDataset (lazy import per platform)
   ▼
 SpatialDataset implementation    src/datasets/*Dataset.ts
-  │  useDatasetLifecycle: platform-specific first paint
+  │  startDatasetLoad → load<Platform>Dataset: platform-specific first paint
   ▼
 React state (overview cells / grid bins, gene panel, annotation sets, image)
   │  appPlatformAdapterFor → feature gating
@@ -337,7 +337,7 @@ instances built for that URL, so the other reader's instance is not reused.
 
 `createSpatialDataset` lazy-imports one implementation per platform so each
 platform's code is a separate chunk. The load detects the dataset once:
-`useDatasetLifecycle` passes its detection through `cachedSpatialDataset`, and
+`startDatasetLoad` passes its detection through `cachedSpatialDataset`, and
 the factory uses it instead of probing again when it is of the same URL. A
 call without one, or with another URL's, detects afresh, so nothing outlives
 the load.
@@ -425,9 +425,15 @@ readers list, are defined there too.
 ### 3. First Paint
 
 `startDatasetLoad` in `useDatasetLifecycle`
-(`src/features/app-shell/useDatasetLifecycle.ts`) runs detection and then
-branches per platform. It resets all per-dataset state when the load
-commits:
+(`src/features/app-shell/useDatasetLifecycle.ts`) runs detection, works out
+what every platform shares (the state a link or manifest restores, the
+channel defaults, the image plane), and hands the load to its platform's
+step in `src/features/app-shell/datasetPlatformLoads.ts`: `loadH5adDataset`,
+`loadVisiumDataset`, `loadSpatialDataDataset`, `loadAteraDataset`,
+`loadMerscopeDataset`, `loadCosmxDataset`, `loadImageDataset`,
+`loadVisiumHdDataset` or `loadXeniumDataset`. A `PlatformDatasetLoad` carries
+the shared values and the load's own steps, such as `commit` and
+`whenCommitted`. It resets all per-dataset state when the load commits:
 
 - With no dataset ready on screen, the load commits at once, before
   detection.

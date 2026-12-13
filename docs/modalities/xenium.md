@@ -46,7 +46,7 @@ The file names below are the standard ones. Readers ask for each file by role
 (`datasetFileUrlFor(baseUrl, 'cells')`, `src/data/datasetFiles.ts`), which
 returns the manifest's location when there is one.
 
-Unlike the other platforms, the Xenium load path in `useDatasetLifecycle`
+Unlike the other platforms, the Xenium load step (`loadXeniumDataset`)
 calls free functions in `src/data/` (`loadDatasetOverview`, `loadGenePanel`,
 `loadMorphologyImage`, …) rather than going through one `SpatialDataset`
 instance. Those functions share `XeniumDataset` instances from
@@ -190,7 +190,7 @@ few requests when opening the focus images; see
 
 ## Load Sequence
 
-`useDatasetLifecycle` (`src/features/app-shell/useDatasetLifecycle.ts`) sets
+`loadXeniumDataset` (`src/features/app-shell/datasetPlatformLoads.ts`) sets
 the platform to `xenium` (cell boundaries on and nucleus boundaries off by
 default), then:
 
