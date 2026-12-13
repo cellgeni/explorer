@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../../segmentation/cellposeSettings'
 import { runAnnouncement } from '../segmentation/segmentRegionModel'
@@ -62,6 +62,18 @@ function segmentRegion(changes: Partial<SegmentRegionModel> = {}): SegmentRegion
   }
 }
 
+const RESULT = {
+  cellCount: 25,
+  summary: '25 cells · 800 × 600 px at level 0 · Cellpose-SAM 4.2 s, 1 tile',
+  stale: false,
+  updating: false,
+}
+
+// The live region an element is announced through, or null.
+function liveRegion(element: HTMLElement): Element | null {
+  return element.closest('[role="status"], [role="alert"]')
+}
+
 function downloading(progress: number): SegmentRegionModel['status'] {
   return {
     kind: 'running',
@@ -102,5 +114,43 @@ describe('SegmentRegionBlock', () => {
       }),
     ).toBe('Computing masks')
     expect(runAnnouncement({ kind: 'idle' })).toBe('')
+  })
+
+  it('announces the stale notice through a region that was already there', () => {
+    const { rerender } = render(
+      <SegmentRegionBlock model={segmentRegion({ result: RESULT })} />,
+    )
+    const regions = within(screen.getByRole('group', { name: 'Preview' })).getAllByRole(
+      'status',
+    )
+    rerender(
+      <SegmentRegionBlock
+        model={segmentRegion({ result: { ...RESULT, stale: true } })}
+      />,
+    )
+    const notice = screen.getByText(/changed since this run/)
+
+    expect(regions).toContain(liveRegion(notice))
+  })
+
+  it("announces the run's outlines over the limit where it said it was reading them", () => {
+    const compared = (comparison: SegmentRegionModel['comparison']) =>
+      segmentRegion({
+        result: RESULT,
+        compareOptions: [{ value: 'cells', label: 'Cells' }],
+        compare: 'cells',
+        comparison,
+      })
+    const { rerender } = render(
+      <SegmentRegionBlock model={compared({ kind: 'reading' })} />,
+    )
+    const region = liveRegion(screen.getByText(/Reading the run's cells/))
+
+    expect(region).not.toBeNull()
+    rerender(
+      <SegmentRegionBlock model={compared({ kind: 'over-limit', count: 120_000 })} />,
+    )
+
+    expect(liveRegion(screen.getByText(/over the boundary limit/))).toBe(region)
   })
 })

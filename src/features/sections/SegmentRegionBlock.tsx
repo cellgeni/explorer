@@ -480,12 +480,16 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
       <p className="segmentation-status" role="status">
         {result.updating ? 'Computing masks...' : result.summary}
       </p>
-      {result.stale ? (
-        <p className="annotation-import-notice">
-          The inputs, region, level, normalisation or diameter changed since this run. Run
-          again to see them; the thresholds apply now.
-        </p>
-      ) : null}
+      {/* Always there, so the notice is announced when it appears
+          (a11y-ui review ISS-187). */}
+      <div role="status">
+        {result.stale ? (
+          <p className="annotation-import-notice">
+            The inputs, region, level, normalisation or diameter changed since this run.
+            Run again to see them; the thresholds apply now.
+          </p>
+        ) : null}
+      </div>
       <SegmentComparisonBlock model={model} />
       {model.confirmingReplace ? (
         <div className="segmentation-cells-confirm" role="alert">
@@ -597,36 +601,36 @@ function ComparisonLine({
   const { comparison } = model
   const noun = compare === 'cells' ? 'cells' : 'nuclei'
 
-  switch (comparison?.kind) {
-    case undefined:
-      return null
-    case 'reading':
-      return (
-        <p className="segmentation-status" role="status">
+  if (comparison === null) return null
+
+  if (comparison.kind === 'error') {
+    return (
+      <p className="annotation-import-error" role="alert">
+        Could not read the run&apos;s {noun}: {comparison.message}. {comparison.action}
+      </p>
+    )
+  }
+
+  // One live region from reading to the numbers or the over-limit message,
+  // so each is announced as it replaces the last (a11y-ui review ISS-187).
+  return (
+    <div role="status">
+      {comparison.kind === 'reading' ? (
+        <p className="segmentation-status">
           Reading the run&apos;s {noun} in the region...
         </p>
-      )
-    case 'ready':
-      return (
+      ) : comparison.kind === 'ready' ? (
         <p
           className="segmentation-status"
-          role="status"
           title={`Cells pair when their intersection over union (IoU) is at least 0.5. Split: run ${noun} that each hold half or more of two preview cells or more. Merged: preview cells that each hold half or more of two run ${noun} or more.`}
         >
           {agreementSummary(comparison.agreement, compare)}
         </p>
-      )
-    case 'over-limit':
-      return (
+      ) : (
         <p className="annotation-import-notice">
           {overLimitMessage(comparison.count, model.compareLimit, compare)}
         </p>
-      )
-    case 'error':
-      return (
-        <p className="annotation-import-error" role="alert">
-          Could not read the run&apos;s {noun}: {comparison.message}. {comparison.action}
-        </p>
-      )
-  }
+      )}
+    </div>
+  )
 }
