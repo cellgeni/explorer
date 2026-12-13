@@ -147,7 +147,7 @@ Besides the code, its tests and its phase file:
   breaks the specification is fixed at its writer, not worked around here.
 - **Keep a PR to its task.** Propose extras separately.
 
-## Refactor Rules (2026-06-07)
+## Refactor Rules
 
 - Shrink `App.tsx` by extracting coherent feature or domain boundaries, not by
   line count. `App.tsx` stays the orchestration root.
