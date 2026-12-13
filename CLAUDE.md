@@ -63,11 +63,12 @@ the plan, with each phase's status and the reference datasets.
 
 A task is done when CI passes on its PR: Prettier, the docs check, ESLint, the
 typecheck, the unit tests and the build in one job, the Python package's
-tests, and the Chromium smoke tests. The coverage job, the Firefox and WebKit
-`@cross-browser` job and the `@private-s3` job against MinIO also run, and
-report without blocking. The change works against its reference dataset
-([PLAN.md](PLAN.md#reference-datasets)), has tests, and its docs say what it
-now does.
+tests, and the Chromium smoke tests. The coverage job and the Firefox and
+WebKit `@cross-browser` job also run, and report without blocking. CI does not
+run the `@private-s3` tests: for a change to S3 reads, run them locally against
+MinIO ([Development](docs/development.md)). The change works against its
+reference dataset ([PLAN.md](PLAN.md#reference-datasets)), has tests, and its
+docs say what it now does.
 
 ## The Plan And The Docs
 

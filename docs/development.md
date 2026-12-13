@@ -96,10 +96,10 @@ MINIO_ROOT_USER=explorer-root MINIO_ROOT_PASSWORD=explorer-root-secret-1 "$HOME/
 E2E_S3_ROOT_USER=explorer-root E2E_S3_ROOT_PASSWORD=explorer-root-secret-1 npm run test:e2e -- --grep @private-s3 --project chromium
 ```
 
-CI's `E2E private S3` job does the same, with the binary cached by the
-commit, and sets `E2E_S3_REQUIRED=1` so a store that is not there fails the
-tests instead of skipping them. It reports without blocking until it has
-passed on the runner.
+CI does not run them: its `E2E private S3` job was removed on 2026-12-13 to
+save compute, as MinIO is deprecated and may not be supported later. With
+`E2E_S3_REQUIRED=1` a store that is not there fails the tests instead of
+skipping them.
 
 On CI's Linux runner a WebAssembly trap, such as a read out of bounds, kills
 Chromium's renderer instead of throwing, so a failure inside DuckDB, h5wasm

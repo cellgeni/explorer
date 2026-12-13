@@ -143,9 +143,10 @@ network. `npm run test:coverage` adds V8 coverage over `src/` with
 minimum thresholds; CI runs it too and uploads the report, in a job that is
 allowed to fail. The full Playwright suite, which adds the `@live` tests on
 hosted datasets and every example in `examples/`, runs on a weekday schedule
-(`.github/workflows/e2e-live.yml`). The `@private-s3` tests need a store and
-its root credentials, which only seed the bucket and mint read-only temporary
-credentials for the browser: for example MinIO, started with
+(`.github/workflows/e2e-live.yml`). The `@private-s3` tests, which CI does not
+run, need a store and its root credentials, which only seed the bucket and
+mint read-only temporary credentials for the browser: for example MinIO,
+started with
 `MINIO_ROOT_USER=… MINIO_ROOT_PASSWORD=… minio server <dir> --address
 127.0.0.1:9200`, then `E2E_S3_ROOT_USER=… E2E_S3_ROOT_PASSWORD=… npx
 playwright test --grep @private-s3 --project chromium` (`E2E_S3_ENDPOINT`

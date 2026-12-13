@@ -3,7 +3,7 @@ import { join, relative } from 'node:path'
 import { Sha256 } from '@aws-crypto/sha256-js'
 import { SignatureV4 } from '@smithy/signature-v4'
 
-// A private bucket on an S3-compatible store (MinIO, locally or in CI) for
+// A private bucket on an S3-compatible store (MinIO, run locally) for
 // privateBucket.spec.ts: seeded with the store's own root credentials, which
 // the browser never sees, and read by temporary identities whose session
 // policies give each only what its case needs.
@@ -11,7 +11,7 @@ import { SignatureV4 } from '@smithy/signature-v4'
 // E2E_S3_ENDPOINT (default http://127.0.0.1:9200), E2E_S3_ROOT_USER and
 // E2E_S3_ROOT_PASSWORD name the store. Without the credentials, or with the
 // store unreachable, the tests are skipped and say why, unless
-// E2E_S3_REQUIRED=1 (CI) makes that a failure.
+// E2E_S3_REQUIRED=1 makes that a failure.
 
 export interface PrivateS3Store {
   readonly endpoint: string
