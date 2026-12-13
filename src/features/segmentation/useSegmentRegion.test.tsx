@@ -187,6 +187,31 @@ describe('useSegmentRegion', () => {
     expect(segmenter.predictFlows).not.toHaveBeenCalled()
   })
 
+  // a11y-ui review ISS-189: a blocked download said only "Failed to fetch".
+  it('says where the model comes from when its download fails', async () => {
+    const segmenter = stubSegmenter()
+    segmenter.predictFlows.mockRejectedValue(new TypeError('Failed to fetch'))
+    const { hook } = setup({ createSegmenter: () => segmenter })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.modelKept).toBe(false)
+    })
+    act(() => {
+      hook.result.current.model?.onRun()
+    })
+    act(() => {
+      hook.result.current.model?.onConfirm()
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.status).toEqual({
+        kind: 'error',
+        message:
+          'Cellpose-SAM could not be downloaded from Hugging Face (Failed to fetch). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.',
+      })
+    })
+  })
+
   it('recomputes the masks for a new minimum size without the network', async () => {
     const { hook, segmenter } = setup()
 
@@ -443,9 +468,29 @@ describe('useSegmentRegion on a run’s image (plan 45, M3)', () => {
 
     await runPreview(failing)
     await waitFor(() => {
-      expect(failing.result.current.model?.comparison).toEqual({
+      expect(failing.result.current.model?.comparison).toMatchObject({
         kind: 'error',
-        message: 'HTTP 403',
+        message: expect.stringContaining('HTTP 403') as unknown,
+      })
+    })
+  })
+
+  // a11y-ui review ISS-189: the raw error, without what to check.
+  it('says what to check when the run’s outlines cannot be read', async () => {
+    const extension = Object.assign(new Error('parquet extension: Failed to fetch'), {
+      name: 'DuckDbExtensionLoadError',
+    })
+    const { hook } = setup({
+      onUseAsSegmentation: null,
+      runSegmentation: runSegmentation(() => Promise.reject(extension)),
+    })
+
+    await runPreview(hook)
+    await waitFor(() => {
+      expect(hook.result.current.model?.comparison).toMatchObject({
+        kind: 'error',
+        message: 'DuckDB extension did not load: parquet extension: Failed to fetch',
+        action: expect.stringContaining('extensions.duckdb.org') as unknown,
       })
     })
   })

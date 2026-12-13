@@ -618,7 +618,7 @@ function ComparisonLine({
     case 'error':
       return (
         <p className="annotation-import-error" role="alert">
-          Could not read the run&apos;s {noun}: {comparison.message}
+          Could not read the run&apos;s {noun}: {comparison.message}. {comparison.action}
         </p>
       )
   }

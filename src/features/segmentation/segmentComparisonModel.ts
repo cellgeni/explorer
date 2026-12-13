@@ -6,6 +6,7 @@ import {
   type ImagePixelFrame,
 } from '../../data/coords'
 import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
+import { createStructuredLoadError } from '../errors/loadErrorModel'
 import type { PixelRect, RegionLevel } from '../../segmentation/regionGeometry'
 import {
   AGREEMENT_MATCH_IOU,
@@ -45,7 +46,7 @@ export type SegmentComparison =
   | { readonly kind: 'reading' }
   | { readonly kind: 'ready'; readonly agreement: SegmentAgreement }
   | { readonly kind: 'over-limit'; readonly count?: number }
-  | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'error'; readonly message: string; readonly action: string }
 
 // The box of the dataset a region at a level covers: its corners through the
 // image's placement, which may turn it.
@@ -139,6 +140,23 @@ export function agreementSummary(
     `median IoU ${agreement.medianIou.toFixed(2)}`,
     `${agreement.split.toLocaleString()} split, ${agreement.merged.toLocaleString()} merged`,
   ].join(' · ')
+}
+
+// Why the run's outlines could not be read, with what to check, as the
+// view's own outline reads say it (a11y-ui review ISS-189).
+export function comparisonError(
+  kind: RunOutlineKind,
+  cause: unknown,
+): { readonly message: string; readonly action: string } {
+  const error = createStructuredLoadError(
+    kind === 'cells' ? 'Cell boundaries' : 'Nucleus boundaries',
+    cause,
+  )
+
+  return {
+    message: `${error.title}: ${error.message.replace(/\.$/, '')}`,
+    action: error.action,
+  }
 }
 
 // Why the run's outlines were not matched, for a region holding too many.

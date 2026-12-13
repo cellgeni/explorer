@@ -15,6 +15,7 @@ import {
   sameNetworkSettings,
   scriptImageReader,
   segmentChannelOptions,
+  segmentRunErrorMessage,
   type SegmentRun,
 } from './segmentRegionModel'
 
@@ -270,5 +271,30 @@ describe('buildCellposeExport and previewSummary', () => {
     expect(previewSummary(OUTLINES, RUN)).toBe(
       '1 cell · 20 × 30 px at level 1 · Cellpose-SAM 6.4 s, 4 tiles',
     )
+  })
+})
+
+// a11y-ui review ISS-189.
+describe('segmentRunErrorMessage', () => {
+  const offline = new TypeError('Failed to fetch')
+
+  it('names the download, or the image, for a request that got no answer', () => {
+    expect(segmentRunErrorMessage('model', offline, true)).toMatch(
+      /^Cellpose-SAM could not be downloaded from Hugging Face \(Failed to fetch\)\. Check/,
+    )
+    expect(segmentRunErrorMessage('image', offline, false)).toMatch(
+      /^The image could not be read \(Failed to fetch\)\. Check the network connection/,
+    )
+  })
+
+  it('keeps any other failure as it is', () => {
+    expect(segmentRunErrorMessage('model', offline, false)).toBe('Failed to fetch')
+    expect(
+      segmentRunErrorMessage(
+        'model',
+        new Error('The weights do not match their SHA-256.'),
+        true,
+      ),
+    ).toBe('The weights do not match their SHA-256.')
   })
 })

@@ -971,6 +971,14 @@ function zipArchiveErrorKind(error: unknown): 'too-large' | 'damaged' | undefine
   return kind === 'too-large' || kind === 'damaged' ? kind : undefined
 }
 
+// A request that got no answer at all, as the browser reports a network
+// failure or a refused (CORS) read.
+export function isNetworkFailure(error: unknown): boolean {
+  return (
+    isTypeErrorLike(error) || isNetworkErrorMessage(readErrorMessage(error).toLowerCase())
+  )
+}
+
 function isTypeErrorLike(error: unknown): boolean {
   return (
     error !== null &&

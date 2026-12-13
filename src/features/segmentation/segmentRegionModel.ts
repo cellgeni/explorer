@@ -29,6 +29,7 @@ import {
 import type { RegionChannel } from '../../segmentation/regionPixels'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
 import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotationModel'
+import { isNetworkFailure, readErrorMessage } from '../errors/loadErrorModel'
 import { formatMicrometersPerPixel } from '../query/cellQueryModel'
 
 // Segment Region (plan 45): what the group offers and shows, apart from its
@@ -434,6 +435,31 @@ function urlFileName(url: string): string {
 }
 
 // "312 cells · 1,024 × 1,024 px at level 0 · Cellpose-SAM 6.4 s, 16 tiles".
+// Where a run was when it failed.
+export type SegmentRunStage = 'image' | 'model' | 'masks'
+
+// What a failed run says (a11y-ui review ISS-189): a request that got no
+// answer names what was being fetched and what to check.
+export function segmentRunErrorMessage(
+  stage: SegmentRunStage,
+  cause: unknown,
+  downloading: boolean,
+): string {
+  if (!isNetworkFailure(cause)) return readErrorMessage(cause)
+
+  const message = readErrorMessage(cause).replace(/\.$/, '')
+
+  if (stage === 'model' && downloading) {
+    return `${CELLPOSE_SAM_MODEL.name} could not be downloaded from Hugging Face (${message}). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.`
+  }
+
+  if (stage === 'image') {
+    return `The image could not be read (${message}). Check the network connection and that the image's host answers, then press Run again.`
+  }
+
+  return message
+}
+
 export function previewSummary(outlines: PreviewOutlines, run: SegmentRun): string {
   const cells = `${outlines.count.toLocaleString()} ${outlines.count === 1 ? 'cell' : 'cells'}`
   const size = `${rectWidth(run.rect).toLocaleString()} × ${rectHeight(run.rect).toLocaleString()} px at level ${run.level.level.toString()}`

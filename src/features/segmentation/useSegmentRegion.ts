@@ -48,6 +48,7 @@ import { downloadBlob, type AppendDebugEvent } from '../app-shell/appRuntimeMode
 import { readErrorMessage } from '../errors/loadErrorModel'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import {
+  comparisonError,
   referenceOutlinesFor,
   regionDataBox,
   RUN_OUTLINE_LABELS,
@@ -68,6 +69,7 @@ import {
   regionShapeRings,
   regionSizeDecision,
   segmentChannelOptions,
+  segmentRunErrorMessage,
   segmentLevelOptions,
   segmentRegionArea,
   segmentRegionOptions,
@@ -77,6 +79,7 @@ import {
   type RegionSizeDecision,
   type SegmentChannelOption,
   type SegmentRun,
+  type SegmentRunStage,
 } from './segmentRegionModel'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the open image, its
@@ -514,6 +517,10 @@ export function useSegmentRegion({
     const stillCurrent = () => runAbortRef.current === controller
     runSerialRef.current += 1
     const serial = runSerialRef.current
+    // Where the run is, and whether it downloads the model, for what a
+    // failure says (a11y-ui review ISS-189).
+    let stage: SegmentRunStage = 'image'
+    const downloading = modelKept !== true
 
     const run = async () => {
       let currentNormalisation = network.normalisation
@@ -588,6 +595,7 @@ export function useSegmentRegion({
         diameter,
       }
       setStatus({ kind: 'running', detail: `Loading ${CELLPOSE_SAM_MODEL.name}` })
+      stage = 'model'
       const flows = await model.predictFlows(input, width, height, {
         diameter,
         signal,
@@ -617,6 +625,7 @@ export function useSegmentRegion({
       })
 
       if (!stillCurrent()) return
+      stage = 'masks'
       setModelKept(true)
       setStatus({ kind: 'running', detail: 'Computing masks' })
       await client.keepFlows(flows.flows, flows.width, flows.height, flows.niter)
@@ -646,7 +655,7 @@ export function useSegmentRegion({
       if (!stillCurrent() || isAbortError(cause)) return
 
       runAbortRef.current = null
-      const message = readErrorMessage(cause)
+      const message = segmentRunErrorMessage(stage, cause, downloading)
       setStatus({ kind: 'error', message })
       appendDebugEvent(`Segment Region failed: ${message}`, {
         coalesceKey: 'segment-region',
@@ -663,6 +672,7 @@ export function useSegmentRegion({
     levelInfo,
     levels,
     masks,
+    modelKept,
     network,
     pickedKeys,
     plane,
@@ -829,7 +839,7 @@ export function useSegmentRegion({
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted || isAbortError(cause)) return
-        settle({ kind: 'error', message: readErrorMessage(cause) })
+        settle({ kind: 'error', ...comparisonError(compare, cause) })
       })
 
     return () => {
