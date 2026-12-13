@@ -163,8 +163,8 @@ Besides the code, its tests and its phase file:
 Setup and tools:
 
 - In a new worktree, run `npm ci`. An older worktree's `node_modules` can miss
-  a patch (LZ4 or AnnData Zarr tests fail: run `npx patch-package`) or carry
-  an older tool, such as a Prettier that flags files CI passes; compare
+  a patch (AnnData Zarr tests fail: run `npx patch-package`) or carry an older
+  tool, such as a Prettier that flags files CI passes; compare
   `npx prettier --version` with `package.json`.
 - Never commit a `node_modules` symlink: `.gitignore` has `node_modules/`,
   which matches only a folder.
