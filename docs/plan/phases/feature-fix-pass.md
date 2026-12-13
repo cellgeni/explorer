@@ -118,8 +118,10 @@ At close-out it had 184 issues. Of these, 149 were verified by a retest,
 28 stay confirmed (7 medium, 21 low), 3 are open (low) and 4 were
 rejected. No critical or high issue is left. The fix PRs
 were #606, #609 to #620, #624, #626 and #627, each with regression tests.
-The issue list is in the untracked review folder. The work it left open
-moved here:
+The issue list is in the untracked review folder. Journey J9 (Phase 45's
+Segment Region, 2026-12-13) added 15 issues after close-out, all fixed in
+#683 and #685 and verified by a retest (see the archive record). The work
+it left open moved here:
 
 - [ ] Legend checkboxes are 13 px at 320 x 568 with Plots or Embedding open
       (ISS-071). A native checkbox ignores padding, and the Embedding window
@@ -137,6 +139,11 @@ moved here:
     (ISS-136);
   - default class colours 9 to 12 have close pairs under colour-vision
     deficiency (ISS-105).
+- [ ] Found in the J9 retest (2026-12-13): in WebKit, a DuckDB read that
+      fails at the network names no file in the Issues card ("Cell
+      boundaries … NetworkError: A network error occurred."), as WebKit's
+      error text has no address and the caller passes none to
+      `createStructuredLoadError` (ISS-200, low, low confidence).
 - [ ] Partly fixed, left open at checkpoint 4 (owner, 2026-12-09):
   - contrast at the default opacities: ramp low ends and density squares
     (ISS-079), outlines (ISS-110), one-cell Gene vs gene bins (ISS-123),
