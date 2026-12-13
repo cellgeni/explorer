@@ -499,6 +499,10 @@
   margin-bottom: 2px;
 }
 
+.segmentation-outline-row .ui-field-label {
+  font-weight: 700;
+}
+
 /* A GeoJSON's classes, each in its colour, with its outline count. */
 .segmentation-class-list {
   display: grid;

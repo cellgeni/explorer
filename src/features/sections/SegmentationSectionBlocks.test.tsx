@@ -115,6 +115,10 @@ describe('SegmentationPanel', () => {
       'title',
       'Outline colour of the outlines without a class',
     )
+    // Named by text on screen, not only for screen readers (a11y-ui review
+    // ISS-191).
+    expect(screen.getByText('Outline colour', { selector: 'label' })).toBeVisible()
+    expect(screen.getByLabelText('Outline colour')).not.toHaveAttribute('aria-label')
   })
 
   describe('cells (plan 34)', () => {

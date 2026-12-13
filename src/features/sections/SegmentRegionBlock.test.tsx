@@ -188,4 +188,13 @@ describe('SegmentRegionBlock', () => {
     expect(run).toBeDisabled()
     expect(run).toHaveAccessibleDescription('Add a channel to an input to run.')
   })
+
+  it('names the preview colour on screen', () => {
+    render(<SegmentRegionBlock model={segmentRegion({ result: RESULT })} />)
+    const color = screen.getByLabelText('Preview colour')
+
+    expect(color).toHaveAttribute('type', 'color')
+    expect(color).not.toHaveAttribute('aria-label')
+    expect(screen.getByText('Preview colour', { selector: 'label' })).toBeVisible()
+  })
 })

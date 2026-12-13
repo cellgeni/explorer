@@ -442,6 +442,7 @@ function ConfirmButtons({
 
 function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
   const { result } = model
+  const colorId = useId()
 
   if (result === null) return null
 
@@ -474,22 +475,29 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
           </div>
         </li>
       </ul>
-      <label
-        className="annotation-color-picker"
-        style={{ '--annotation-color': model.previewColor } as CSSProperties}
-      >
-        <input
-          className="annotation-color-input"
-          type="color"
-          aria-label="Preview colour"
-          title="Preview colour"
-          value={model.previewColor}
-          onChange={(event) => {
-            model.onPreviewColorChange(event.currentTarget.value)
-          }}
-        />
-        <span className="annotation-color-swatch" aria-hidden="true" />
-      </label>
+      {/* Named on screen, as the fields around it are (a11y-ui review
+          ISS-191). */}
+      <div className="ui-field">
+        <label htmlFor={colorId} className="ui-field-label">
+          Preview colour
+        </label>
+        <label
+          className="annotation-color-picker"
+          style={{ '--annotation-color': model.previewColor } as CSSProperties}
+        >
+          <input
+            id={colorId}
+            className="annotation-color-input"
+            type="color"
+            title="Preview colour"
+            value={model.previewColor}
+            onChange={(event) => {
+              model.onPreviewColorChange(event.currentTarget.value)
+            }}
+          />
+          <span className="annotation-color-swatch" aria-hidden="true" />
+        </label>
+      </div>
       <p className="segmentation-status" role="status">
         {result.updating ? 'Computing masks...' : result.summary}
       </p>
