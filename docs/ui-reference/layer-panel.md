@@ -465,9 +465,11 @@ image starts the group again from them.
 A control that takes itself away or turns itself off hands focus on: `Run`
 to the question or the progress, `Download` to `Cancel`, the end of a run to
 the preview's checkbox (or back to `Run` after an error), `Cancel` and the
-removals to `Run`, a channel's `x` to the next `x` or to `Add to input N`,
-the last channel added to its `x`, the last `Add Input` to the new input,
-and the replace question's `Cancel` to `Use as Segmentation`.
+removals to `Run`, a channel's `x` to the next `x`, the `x` of an input's
+only channel (which removes the input) to the next input's first `x`, else
+the one before's last, else `Add Input`, the last channel added to its `x`,
+the last `Add Input` to the new input, and the replace question's `Cancel`
+to `Use as Segmentation`.
 
 ### On A Xenium Or Atera Run
 
