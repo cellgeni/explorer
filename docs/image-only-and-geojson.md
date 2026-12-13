@@ -517,8 +517,8 @@ script it exports. The controls are listed in
   (617 MB) come from their authors' Hugging Face repository at a pinned
   revision, are checked against their SHA-256 and kept in the browser's
   IndexedDB after the first run; `Remove Model` and Clear Saved Data delete
-  them. A browser without WebGPU or `Float16Array` is told why and cannot
-  run it.
+  them. A browser without WebGPU, a graphics adapter for it, or
+  `Float16Array` is told why and cannot run it.
 - **Inputs.** Up to three inputs, each one channel or several merged by
   maximum or sum after each is normalised; an RGB image offers its red,
   green and blue. Each channel is normalised by its 1st and 99th

@@ -126,8 +126,8 @@ Enter on the checkbox, the keyboard's route.
   - Notes: Once a dataset is ready. An image group of the open SpatialData
     store, in the coordinate system shown, is placed by the store
 - Custom layer rows
-  - Type: Name, channel count, `x` remove, opacity slider (100%), `Z plane`
-    and `Time point` sliders
+  - Type: Name, channel count, `x` remove (a drawn cross), opacity slider
+    (100%), `Z plane` and `Time point` sliders
   - Range / default: Middle plane or `defaultZ`; the time point the image
     opens on
   - Notes: Per loaded custom layer; `Z plane` only for an OME-TIFF, OME-Zarr or
@@ -277,7 +277,8 @@ shows:
 
 - Segmentation row
   - Type: File name; format and size or count; `x`
-  - Notes: `x` removes it, back to the form
+  - Notes: `x`, a drawn cross named "Remove {file}", removes it, back to the
+    form
 - Placement notice
   - Type: Text
   - Notes: When polygons reach beyond the image or crowd its top-left corner
@@ -285,8 +286,8 @@ shows:
 - Classes
   - Type: List: colour, name, outline count
   - Notes: A GeoJSON's QuPath classes; their outlines are drawn in these colours
-- Outline colour
-  - Type: Colour picker
+- `Outline colour`
+  - Type: Colour picker, labelled on screen
   - Default: Green
   - Notes: Outlines without a class; not in the link
 - `Outline opacity`
@@ -300,7 +301,9 @@ shows:
     outlines."
 
 The header checkbox shows and hides the outlines; they are shown each time
-one is imported. Hovering an outline shows its ID (the label value, or the file's ID), its
+one is imported. With a Segment Region preview the header's summary counts
+it too: "Preview · 25 cells" with none imported, "2,576 outlines · preview
+25 cells" with one; the preview has its own checkbox. Hovering an outline shows its ID (the label value, or the file's ID), its
 vertices and area, with Cell "Segmented".
 
 Under them, the Cells group (`src/features/segmentation/useImageCellsModel.ts`,
@@ -350,12 +353,16 @@ Under them, outside the cells view, the Segment Region group
 (`src/features/sections/SegmentRegionBlock.tsx`,
 `src/features/segmentation/useSegmentRegion.ts`, plan 45) runs Cellpose-SAM
 on a region of the image in the browser, to find the settings for
-segmenting the whole image with Cellpose elsewhere. It needs WebGPU and
-`Float16Array`; elsewhere it says so and `Run` is disabled.
+segmenting the whole image with Cellpose elsewhere. It needs WebGPU with a
+graphics adapter and `Float16Array`; elsewhere it says so and `Run` is
+disabled, and nothing is downloaded. Channels or a level that a link or
+manifest names and the image lacks are named in a notice under the group's
+hint, above the inputs.
 
 - Inputs
-  - Type: Up to three, each a list of channel chips with `x`, `Add to input
-N` and, with two channels or more, `Merge input N`: Maximum or Sum
+  - Type: Up to three, each a list of channel chips with `x` (a drawn cross
+    named "Remove DAPI from input 1"), `Add to input N` and, with two
+    channels or more, `Merge input N`: Maximum or Sum
   - Default: The channels shown, one to an input; an RGB image's red, green
     and blue
   - Notes: `Add Input` adds one, up to three. Each channel is normalised
@@ -374,6 +381,10 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
   - Type: Text
   - Notes: "1,096 × 1,188 px"; over 2,048 × 2,048 px `Run` asks first, and
     over 4,096 × 4,096 px it refuses and says to pick a coarser level
+- `Diameter and normalisation`
+  - Type: Closed part, its summary naming what it holds: "Defaults",
+    "Diameter 24 px · normalisation of 1 channel"
+  - Notes: Holds Normalisation and `Diameter`
 - Normalisation
   - Type: Two numbers per channel, low and high
   - Notes: Each channel's 1st and 99th percentiles over the whole image,
@@ -381,23 +392,22 @@ N` and, with two channels or more, `Merge input N`: Maximum or Sum
 - `Diameter`
   - Type: Number, px, blank for none
   - Default: Blank (no resize, as Cellpose 4)
-- `Flow threshold`, `Cell probability threshold`, `Minimum size`,
-  `Iterations`
-  - Type: Numbers
-  - Default: 0.4, 0, 15 px, blank (Cellpose's default for the diameter)
-  - Notes: A change recomputes the masks from the last run's network output
-    without running the network again
 - `Run`
   - Type: Button, then a question, progress and `Cancel`
   - Notes: The first run asks "Cellpose-SAM downloads 617 MB once.
-    Download?"; progress names the step and the tile
+    Download?"; progress names the step and the tile. Screen readers hear
+    the step, and its progress every 10%. With no channel in any input,
+    "Add a channel to an input to run." under it says why it is off. A
+    download or read that gets no answer says what to check: for the
+    weights, the network and that huggingface.co and hf.co can be reached
 - Result
-  - Type: Checkbox, count and `x`; `Preview colour`; a summary
+  - Type: Checkbox, count and `x`; `Preview colour`, labelled on screen; a
+    summary
   - Notes: "324 cells · 1,536 × 512 px at level 0 · Cellpose-SAM 14.5 s, 24
-    tiles"; a notice when the inputs, region, level, normalisation or
-    diameter changed since the run. The preview is cyan until `Preview
-colour` changes it, which shows on H&E and fluorescence and apart from
-    the imported segmentation's green
+    tiles"; a notice, announced, when the inputs, region, level,
+    normalisation or diameter changed since the run. The preview is cyan
+    until `Preview colour` changes it, which shows on H&E and fluorescence
+    and apart from the imported segmentation's green
 - `Compare with`
   - Type: Select: Cells, Nuclei
   - Default: Cells
@@ -408,7 +418,8 @@ colour` changes it, which shows on H&E and fluorescence and apart from
   - Notes: On a run: "2,049 run cells · 1,439 matched at IoU ≥ 0.5 · F1
     0.72 · median IoU 0.71 · 127 split, 109 merged"; "Reading the run's
     cells in the region..." first; over the boundary limit it says so
-    instead
+    instead. Each is announced as it replaces the last. Outlines that cannot
+    be read are named with what to check, as the view's own reads are
 - `Use as Segmentation`
   - Type: Button
   - Notes: Image sources only. Makes the preview the image's imported
@@ -418,6 +429,20 @@ colour` changes it, which shows on H&E and fluorescence and apart from
   - Type: Button
   - Notes: The preview's label mask at its level as `cellpose_masks.npy`
     (uint32, the region's rows and columns)
+- `Thresholds`
+  - Type: Part, its summary naming the thresholds changed: "Defaults",
+    "Flow 0.6 · minimum size 30 px"
+  - Notes: Closed until there is a preview to tune, then open, unless opened
+    or closed by hand
+- `Flow threshold`, `Cell probability threshold`, `Minimum size`,
+  `Iterations`
+  - Type: Numbers
+  - Default: 0.4, 0, 15 px, blank (Cellpose's default for the diameter)
+  - Notes: A change recomputes the masks from the last run's network output
+    without running the network again
+- `Export`
+  - Type: Closed part, with a preview
+  - Notes: Holds `Copy Script`, `Download Script` and `Download Settings`
 - `Copy Script`, `Download Script`, `Download Settings`
   - Type: Buttons
   - Notes: A Python script, saved as "segment_cellpose.py", that segments the whole
@@ -434,17 +459,23 @@ inputs, level, normalisation, diameter and thresholds
 ([`segment`](shareable-url.md)), not the region or the preview, and a
 dataset manifest or collection can set them
 ([`defaults.segment`](../dataset-manifest.md#defaults)). They fill the group
-when the image opens; nothing is downloaded or run until `Run`. Channels or
-a level the image lacks are named in the group's notice. Another image
-starts the group again from them.
+when the image opens; nothing is downloaded or run until `Run`. Another
+image starts the group again from them.
+
+A control that takes itself away or turns itself off hands focus on: `Run`
+to the question or the progress, `Download` to `Cancel`, the end of a run to
+the preview's checkbox (or back to `Run` after an error), `Cancel` and the
+removals to `Run`, a channel's `x` to the next `x` or to `Add to input N`,
+the last channel added to its `x`, the last `Add Input` to the new input,
+and the replace question's `Cancel` to `Use as Segmentation`.
 
 ### On A Xenium Or Atera Run
 
 A run's segmentation comes with it, so its Segmentation section imports
 none: it holds the Segment Region group alone, run on the run's morphology
 image (plan 45, D20). The header's checkbox shows and hides the preview, and
-its summary is the preview's cell count, "Running · 40%", "Hidden" or "No
-preview". `Region` lists the run's selections as well as drawn shapes.
+is ticked only while one shows; its summary is the preview's cell count,
+"Running · 40%", "Hidden" or "No preview". `Region` lists the run's selections as well as drawn shapes.
 
 After a run the group reads the run's cell outlines in the region, through
 the reads the view uses, and matches them with the preview (plan 45, D21):
