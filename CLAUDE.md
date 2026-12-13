@@ -203,6 +203,9 @@ End-to-end tests:
   form of it (cells, spots, bins).
 - WebKit has no scroll anchoring: content that appears above a control after
   a dataset opens moves it from under a test's click.
+- On CI's Linux runner a WebAssembly trap kills Chromium's renderer rather
+  than throwing: "Target crashed", up to a minute late. `DEBUG=pw:browser`
+  shows the renderer's stack.
 
 Data hosts and the browser:
 

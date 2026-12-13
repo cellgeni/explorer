@@ -154,18 +154,27 @@ const spatialLoads = new WeakMap<DuckDbQueryConnection, Promise<void>>()
 // from DuckDB's extension repository, compiled into 23.5 MB of WASM. Loading
 // it when DuckDB started added about 1.4 s to every client, though only the
 // lasso uses it, so it loads on the first polygon query. A failed load is not
-// kept, so the next polygon query tries again.
+// kept, so the next polygon query tries again. It waits for its turn, as a
+// client's start does (duckDbLoadTurn).
 export function loadDuckDbSpatial(conn: DuckDbQueryConnection): Promise<void> {
   let load = spatialLoads.get(conn)
 
   if (load === undefined) {
-    load = conn.query('LOAD spatial').then(
-      () => undefined,
-      (cause: unknown) => {
-        spatialLoads.delete(conn)
-        throw new DuckDbExtensionLoadError('spatial', 'Lasso selections', cause)
-      },
-    )
+    load = duckDbLoadTurn()
+      .then(async (endTurn) => {
+        try {
+          await conn.query('LOAD spatial')
+        } finally {
+          endTurn()
+        }
+      })
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          spatialLoads.delete(conn)
+          throw new DuckDbExtensionLoadError('spatial', 'Lasso selections', cause)
+        },
+      )
     spatialLoads.set(conn, load)
   }
 
@@ -293,17 +302,27 @@ function createDuckDbWorker(mainWorker: string): Worker {
   })
 }
 
-// One client starts at a time. Two DuckDB workers fetching its WebAssembly at
-// once can have Chromium abort one fetch (ERR_CACHE_WRITE_FAILURE, while the
-// other writes the file's cache entry), and that client never started (the 3D
-// selection view waited for its transcripts for ever); one after the other,
-// the second revalidates the cached file.
-let clientStarting: Promise<unknown> = Promise.resolve()
+// One DuckDB worker loads WebAssembly at a time: a client's start, from
+// DuckDB's own module to its httpfs and parquet extensions, and a spatial
+// load. Two workers fetching DuckDB's module at once can have Chromium abort
+// one fetch (ERR_CACHE_WRITE_FAILURE, while the other writes the file's cache
+// entry), and that client never started (the 3D selection view waited for its
+// transcripts for ever). With only that fetch one at a time, a worker loading
+// parquet while another client started crashed Chromium's renderer on CI's
+// Linux runner, a wild read in its WebAssembly (plan 37): the viewer's Xenium
+// dataset and its copy for annotations start a client each, together.
+let duckDbLoading: Promise<void> = Promise.resolve()
 
-function startOneAtATime<T>(start: () => Promise<T>): Promise<T> {
-  const started = clientStarting.then(start, start)
-  clientStarting = started.catch(() => undefined)
-  return started
+// Waits for the turn before, ended or failed, and returns the function that
+// ends this one.
+async function duckDbLoadTurn(): Promise<() => void> {
+  const before = duckDbLoading
+  let end = () => {}
+  duckDbLoading = new Promise<void>((resolve) => {
+    end = resolve
+  })
+  await before
+  return end
 }
 
 export async function createDuckDbClient(
@@ -329,31 +348,34 @@ export async function createDuckDbClient(
     const logger = options.logger ?? new duckdb.ConsoleLogger()
     db = new duckdb.AsyncDuckDB(logger, worker)
 
-    const starting = db
-    await startOneAtATime(() =>
-      starting.instantiate(
+    const endTurn = await duckDbLoadTurn()
+
+    try {
+      await db.instantiate(
         bundle.mainModule,
         bundle.pthreadWorker,
         options.onInstantiationProgress,
-      ),
-    )
+      )
 
-    conn = await db.connect()
+      conn = await db.connect()
 
-    if (typeof conn.prepare === 'function') {
-      presignPreparedQueries(conn as unknown as PreparingConnection, presignedUrls)
+      if (typeof conn.prepare === 'function') {
+        presignPreparedQueries(conn as unknown as PreparingConnection, presignedUrls)
+      }
+
+      await configureDuckDb(conn, {
+        // Remote reads still work through DuckDB-WASM's own HTTP file system,
+        // but counting cells.parquet that way took 3.7 s instead of 0.5 s.
+        onHttpfsLoadError(error) {
+          console.warn(
+            'DuckDB could not load the httpfs extension, so remote Parquet reads will be slower.',
+            error,
+          )
+        },
+      })
+    } finally {
+      endTurn()
     }
-
-    await configureDuckDb(conn, {
-      // Remote reads still work through DuckDB-WASM's own HTTP file system, but
-      // counting cells.parquet that way took 3.7 s instead of 0.5 s.
-      onHttpfsLoadError(error) {
-        console.warn(
-          'DuckDB could not load the httpfs extension, so remote Parquet reads will be slower.',
-          error,
-        )
-      },
-    })
 
     const version = await db.getVersion()
     const client = { db, conn, worker }

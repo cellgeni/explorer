@@ -254,6 +254,28 @@ on another origin with a 110 MB, 24-row-group Parquet file:
       than skips. **DECISION** (2026-12-11, Claude): a job of its own that
       reports without blocking, as the cross-browser job did, until it has
       passed on the runner; then it can join the smoke job.
+- [x] The `E2E private S3` job failed in about a quarter of its runs from its
+      start on 2026-12-11 (8 of about 30 on 2026-12-12 and 13, `main`
+      included): "reads a private bucket with credentials kept in the tab"
+      and its retry ended in Playwright's "Target crashed" at whatever step
+      came next. Chromium's renderer died of a segmentation fault in a DuckDB
+      worker's WebAssembly, a read through a pointer that held the bytes
+      `tps:`, each time as the second of the Xenium run's two clients (the
+      viewer's dataset and its copy for annotations) loaded `parquet` while
+      the other started; only DuckDB's own module was fetched one client at
+      a time. On the runner a WebAssembly trap kills the renderer rather
+      than throwing (a one-line out-of-bounds load did too), and the crash's
+      core dump held the page about 50 s, which is why the failing step
+      varied. V8's `--no-wasm-native-module-cache`, `--liftoff-only` and
+      `--no-wasm-lazy-compilation` did not stop it. Since 2026-12-13 one
+      worker loads WebAssembly at a time, a client's start from DuckDB's
+      module to `parquet` and a `spatial` load (`duckDbLoadTurn`): with the
+      runner logging the renderer's output, the test passed 20 of 20 runs
+      where `main`'s code crashed in 5 of 8. **DECISION** (2026-12-13,
+      Claude): wait for the whole start, not only the fetches, since the
+      crash came with no fetch failing; the second client is ready about 3 s
+      later on a laptop (its `parquet` fetch 3.1–3.5 s after the first's, from
+      0.5–1.3 s), while a dataset's first picture waits for neither.
 - [x] A manifest or collection could not give its own endpoint settings: its
       absolute S3 entries took those of the S3 address it was opened by, or
       the link's. Since 2026-12-11 a top-level `s3` object (`endpoint`,

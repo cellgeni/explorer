@@ -10,12 +10,17 @@ Part of [Architecture](../architecture.md).
 - DuckDB-WASM worker
   - Created by: `src/data/duckdb.ts`
   - Purpose: One per DuckDB client. `duckdbHttp.worker.ts` installs the
-    presigned-read adapter, then loads DuckDB's own worker script. Clients
-    start one at a time (`startOneAtATime`): two workers fetching DuckDB's
-    WebAssembly at once can have Chromium abort one fetch
-    (`ERR_CACHE_WRITE_FAILURE`). DuckDB's worker compiles it with no catch,
-    so the wrapper answers a start whose fetch failed with the failure,
-    and `createDuckDbClient` rejects with it instead of waiting for ever
+    presigned-read adapter, then loads DuckDB's own worker script. One
+    worker loads WebAssembly at a time (`duckDbLoadTurn`): a client's start,
+    from DuckDB's module to its `httpfs` and `parquet` extensions, waits for
+    the one before, as does a `spatial` load. Two workers fetching DuckDB's
+    module at once can have Chromium abort one fetch
+    (`ERR_CACHE_WRITE_FAILURE`), and a worker loading `parquet` while
+    another started crashed Chromium's renderer on CI's Linux runner (a
+    Xenium run starts two clients together). DuckDB's worker compiles its
+    module with no catch, so the wrapper answers a start whose fetch failed
+    with the failure, and `createDuckDbClient` rejects with it instead of
+    waiting for ever
 - `zarrDecode.worker.ts`
   - Created by: `ZarrDecodePool` (see below)
   - Purpose: Decode OME-Zarr chunks into tiles' samples or Cell Query's per-cell
