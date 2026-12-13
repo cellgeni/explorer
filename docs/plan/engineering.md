@@ -539,11 +539,12 @@ Code structure:
 
 ### Known Gaps
 
-- [x] `hyparquet` 1.33.2, `zarrita` 0.7.7 and `geotiff` 3.0.5 carry patches
+- [x] `hyparquet` 1.35.1, `zarrita` 0.7.7 and `geotiff` 3.0.5 carry patches
       (`patches/`), so each update means porting them: hyparquet's and
       zarrita's add a bound or skip an empty read, or encode store paths
-      (checked 2026-11-28), and geotiff's waits a timer turn only when a read
-      has blocks to fetch (2026-12-03). There is no Dependabot, so updates
+      (checked 2026-11-28; hyparquet's moved unchanged to 1.35.1 on
+      2026-12-13, as upstream still reads past a short group), and geotiff's
+      waits a timer turn only when a read has blocks to fetch (2026-12-03). There is no Dependabot, so updates
       are made by hand; `audit.yml` flags advisories. **Not pursued.**
       **DECISION** (2026-12-13, the user): the patches are ported on each
       update; sending them upstream is not tracked as work.

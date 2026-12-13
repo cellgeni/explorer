@@ -91,14 +91,22 @@ describe('UI primitives', () => {
     // An icon button's name shows as the styled Tooltip on keyboard focus,
     // which a native title never does, and does not describe it again
     // (a11y-ui review ISS-029, ISS-030). Focus after the click above is not
-    // :focus-visible, and shows nothing.
+    // :focus-visible, and shows nothing. jsdom matches :focus-visible
+    // wherever :focus matches, so the button answers as a browser would.
     const close = screen.getByRole('button', { name: 'Close panel' })
     expect(close).not.toHaveAttribute('title')
     expect(close).not.toHaveAttribute('aria-describedby')
+    const matches = close.matches.bind(close)
+    const afterClick = vi
+      .spyOn(close, 'matches')
+      .mockImplementation(
+        (selectors) => selectors !== ':focus-visible' && matches(selectors),
+      )
     act(() => {
       close.focus()
     })
     expect(screen.queryByRole('tooltip')).toBeNull()
+    afterClick.mockRestore()
     act(() => {
       close.blur()
     })

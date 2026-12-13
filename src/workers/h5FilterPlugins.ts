@@ -19,7 +19,7 @@ import {
 // HDF5 plugin filters for the H5 file worker (plan 21). h5wasm reads a chunk
 // under a filter it has no plugin for as zeros, with no error, so a dataset's
 // filters are checked before its values are read: a plugin h5wasm-plugins has
-// (built for h5wasm 0.10) is fetched and written to the module's plugin folder,
+// (built for h5wasm 0.11) is fetched and written to the module's plugin folder,
 // once a worker, and HDF5 loads it when a chunk first needs it; any other
 // plugin filter is refused.
 
