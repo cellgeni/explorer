@@ -1,0 +1,96 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-collection.v1.json",
+  "version": 1,
+  "name": "Osteosarcoma at diagnosis, 20-plex immunofluorescence (Orion)",
+  "description": "Five whole slides from blocks B1 to B4 and C3 of one patient's December 2022 osteosarcoma resection (T0), each stained for 17 proteins plus Hoechst and imaged by Orion at Harvard Medical School's Laboratory of Systems Pharmacology, read from OME-TIFF pyramids of 52 to 86 GB. Each opens on nuclei with CD45, CD8a, CD68, CD31 and Ki-67, and Image › Channel sets turns on lymphocyte, myeloid, checkpoint, stroma and other groups. The bucket's five other Orion slides are left out because the catalog does not record whose tissue they are.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "sid-osteosarc",
+    "url": "https://registry.opendata.aws/sid-osteosarc/",
+    "license": "CC0 1.0",
+    "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+  },
+  "root": "sid-osteosarc-orion/",
+  "datasets": [
+    {
+      "dataset": "T0-B1-LSP34268.json",
+      "name": "Block B1"
+    },
+    {
+      "dataset": "T0-B2-LSP34272.json",
+      "name": "Block B2"
+    },
+    {
+      "dataset": "T0-B3-LSP34276.json",
+      "name": "Block B3"
+    },
+    {
+      "dataset": "T0-B4-LSP34279.json",
+      "name": "Block B4"
+    },
+    {
+      "dataset": "T0-C3-LSP34283.json",
+      "name": "Block C3"
+    }
+  ],
+  "defaults": {
+    "channelSettings": {
+      "01_Nucleus_Hoechst": {
+        "color": "#4C7BFF"
+      },
+      "20_Vimentin_ArgoFluor874": {
+        "color": "#9A9A9A"
+      },
+      "03_CD45_ArgoFluor520": {
+        "color": "#2FD25A"
+      },
+      "10_CD8a_ArgoFluor624": {
+        "color": "#FFD23F"
+      },
+      "16_CD68_ArgoFluor760": {
+        "color": "#FF4FD8"
+      },
+      "17_CD31_ArgoFluor782": {
+        "color": "#FF4A3D"
+      },
+      "04_Ki-67_ArgoFluor555L": {
+        "color": "#3FE0E0"
+      },
+      "18_SMA_ArgoFluor812": {
+        "color": "#FF9F1C"
+      }
+    },
+    "channelSets": {
+      "Overview": [
+        "01_Nucleus_Hoechst",
+        "03_CD45_ArgoFluor520",
+        "10_CD8a_ArgoFluor624",
+        "16_CD68_ArgoFluor760",
+        "17_CD31_ArgoFluor782",
+        "04_Ki-67_ArgoFluor555L"
+      ],
+      "Lymphocytes": [
+        "03_CD45_ArgoFluor520",
+        "05_CD3e_ArgoFluor548",
+        "14_CD4_ArgoFluor706",
+        "10_CD8a_ArgoFluor624",
+        "15_FOXP3_ArgoFluor724",
+        "07_CD20_ArgoFluor660L"
+      ],
+      "Myeloid": [
+        "16_CD68_ArgoFluor760",
+        "09_CD163_ArgoFluor602",
+        "08_CD11c_ArgoFluor572"
+      ],
+      "Checkpoints": ["12_PD-L1_ArgoFluor676", "13_PD-1_ArgoFluor698"],
+      "Stroma and vessels": [
+        "20_Vimentin_ArgoFluor874",
+        "18_SMA_ArgoFluor812",
+        "17_CD31_ArgoFluor782"
+      ],
+      "Proliferation": ["01_Nucleus_Hoechst", "04_Ki-67_ArgoFluor555L"],
+      "Epithelial": ["11_E-cadherin_ArgoFluor658", "19_Pan-CK_ArgoFluor845"],
+      "Autofluorescence": ["02_AF1", "06_AF2"]
+    }
+  }
+}

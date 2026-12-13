@@ -1,0 +1,169 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-collection.v1.json",
+  "version": 1,
+  "name": "Human caudate nucleus across Alzheimer's disease (Xenium, SpatialData)",
+  "description": "Thirty sections of the caudate nucleus from ten SEA-AD donors aged 69 to 93, grouped by Alzheimer's disease neuropathologic change (ADNC): two donors without AD, three with low ADNC and no dementia, and five with high ADNC and dementia. Each is a Xenium run on the 464-gene human brain panel read from its SpatialData Zarr store: 23,151 to 76,854 cells with their outlines and transcripts over the morphology image, coloured on opening by the subclass they were mapped to (CDM_Subclass_name), such as STR D1 MSN and STR D2 MSN. The deposit's five other caudate sections are left out: their stores are copies of other sections' stores.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "allen-sea-ad-atlas",
+    "url": "https://registry.opendata.aws/allen-sea-ad-atlas/",
+    "license": "Allen Institute Terms of Use",
+    "citation": "Seattle Alzheimer's Disease Brain Cell Atlas (SEA-AD), Allen Institute for Brain Science, https://sea-ad.org. Gabitto MI et al. (2024) Integrated multimodal cell atlas of Alzheimer's disease. Nature Neuroscience 27:2366-2383. doi:10.1038/s41593-024-01774-5"
+  },
+  "root": "allen-sea-ad-atlas-caudate-xenium/",
+  "datasets": [
+    {
+      "dataset": "H19.33.004-1417642340.json",
+      "name": "H19.33.004, 1 of 2",
+      "group": "Not AD"
+    },
+    {
+      "dataset": "H19.33.004-1417642343.json",
+      "name": "H19.33.004, 2 of 2",
+      "group": "Not AD"
+    },
+    {
+      "dataset": "H21.33.004-1417649139.json",
+      "name": "H21.33.004, 1 of 2",
+      "group": "Not AD"
+    },
+    {
+      "dataset": "H21.33.004-1417649142.json",
+      "name": "H21.33.004, 2 of 2",
+      "group": "Not AD"
+    },
+    {
+      "dataset": "H20.33.001-1417642733.json",
+      "name": "H20.33.001, 1 of 4",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.001-1417642736.json",
+      "name": "H20.33.001, 2 of 4",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.001-1417642739.json",
+      "name": "H20.33.001, 3 of 4",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.001-1417642742.json",
+      "name": "H20.33.001, 4 of 4",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.012-1417643108.json",
+      "name": "H20.33.012, 1 of 2",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.012-1417643111.json",
+      "name": "H20.33.012, 2 of 2",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H21.33.038-1417649873.json",
+      "name": "H21.33.038, 1 of 2",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H21.33.038-1417649876.json",
+      "name": "H21.33.038, 2 of 2",
+      "group": "Low ADNC"
+    },
+    {
+      "dataset": "H20.33.017-1417643356.json",
+      "name": "H20.33.017, 1 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.017-1417643359.json",
+      "name": "H20.33.017, 2 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.017-1417643362.json",
+      "name": "H20.33.017, 3 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.017-1417643365.json",
+      "name": "H20.33.017, 4 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.026-1417643939.json",
+      "name": "H20.33.026, 1 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.026-1417643942.json",
+      "name": "H20.33.026, 2 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.026-1417643951.json",
+      "name": "H20.33.026, 3 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.026-1417643954.json",
+      "name": "H20.33.026, 4 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.031-1417644664.json",
+      "name": "H20.33.031, 1 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.031-1417644667.json",
+      "name": "H20.33.031, 2 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.031-1417644670.json",
+      "name": "H20.33.031, 3 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H20.33.031-1417644673.json",
+      "name": "H20.33.031, 4 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.002-1417648780.json",
+      "name": "H21.33.002, 1 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.002-1417648783.json",
+      "name": "H21.33.002, 2 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.002-1417648792.json",
+      "name": "H21.33.002, 3 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.002-1417648795.json",
+      "name": "H21.33.002, 4 of 4",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.027-1417649447.json",
+      "name": "H21.33.027, 1 of 2",
+      "group": "High ADNC"
+    },
+    {
+      "dataset": "H21.33.027-1417649450.json",
+      "name": "H21.33.027, 2 of 2",
+      "group": "High ADNC"
+    }
+  ],
+  "defaults": {
+    "annotationSet": "CDM_Subclass_name"
+  }
+}

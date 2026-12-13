@@ -1,0 +1,27 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "image",
+  "name": "Osteosarcoma T0, block B3 (Orion 20-plex, LSP34276)",
+  "description": "Whole slide OSA-B3-1 from block B3 of one patient's December 2022 osteosarcoma resection (T0), imaged by Orion at Harvard Medical School's Laboratory of Systems Pharmacology: Hoechst, two autofluorescence channels and 17 antibodies, at 0.325 µm per pixel, read from the slide's OME-TIFF pyramid.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "sid-osteosarc",
+    "url": "https://registry.opendata.aws/sid-osteosarc/",
+    "license": "CC0 1.0",
+    "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+  },
+  "files": {
+    "image": "https://sid-sijbrandij-osteosarc-dataset.s3.us-west-2.amazonaws.com/hms_spatial/orion/LSP34276_P210_001_A107_P54N_HMS_Vimentin_001024.ome.tiff"
+  },
+  "defaults": {
+    "channels": [
+      "01_Nucleus_Hoechst",
+      "03_CD45_ArgoFluor520",
+      "10_CD8a_ArgoFluor624",
+      "16_CD68_ArgoFluor760",
+      "17_CD31_ArgoFluor782",
+      "04_Ki-67_ArgoFluor555L"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "spatialdata",
+  "name": "Human caudate nucleus, donor H21.33.002, section 1417648795 (Xenium, SpatialData)",
+  "description": "Section of the caudate nucleus from SEA-AD donor H21.33.002 (female, 70 at death; dementia, Braak VI, high ADNC) on the 464-gene Xenium human brain panel, read from its SpatialData Zarr store: 57,794 cells with their outlines and 58,101,110 transcripts over the morphology image, with cell types mapped at three levels (CDM_Neighborhood_name, CDM_Subclass_name, CDM_Supertype_name). The store gives its coordinates in morphology pixels without a unit, so the manifest sets the run's 0.2125 µm pixel size.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "allen-sea-ad-atlas",
+    "url": "https://registry.opendata.aws/allen-sea-ad-atlas/",
+    "license": "Allen Institute Terms of Use",
+    "citation": "Seattle Alzheimer's Disease Brain Cell Atlas (SEA-AD), Allen Institute for Brain Science, https://sea-ad.org. Gabitto MI et al. (2024) Integrated multimodal cell atlas of Alzheimer's disease. Nature Neuroscience 27:2366-2383. doi:10.1038/s41593-024-01774-5"
+  },
+  "files": {
+    "store": "https://sea-ad-spatial-transcriptomics.s3.us-west-2.amazonaws.com/caudate_nucleus/H21.33.002/1417648795/combined_spatialdata_zarr"
+  },
+  "options": {
+    "micrometersPerUnit": 0.2125
+  }
+}
