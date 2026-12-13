@@ -623,9 +623,6 @@ selections began taking their cells from the overview too
       which can read its storage (S8). Its own origin (a custom domain)
       would end that; signed addresses are already kept out of persistent
       storage.
-- [ ] Visium HD's other 41 HEADs probe the layouts in 5 rounds before its
-      tiers (R4 lead 5's first half; its repeated positions HEAD went on
-      2026-11-29).
 - [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
       cross-origin isolation headers ("Cannot load … due to access control
       checks"), with or without the CSP (2026-11-29); its codecs then
@@ -662,3 +659,15 @@ Recorded limitations, with no item:
       `astral-sh/setup-uv`, the only one, is pinned to v10.4.0's commit in
       `ci.yml`, which runs on every pull request, so the pin is checked
       before it merges. The token scopes stay open (see Remaining).
+- [x] Visium HD's tiers are probed a round sooner, with ten fewer `HEAD`s
+      (R4 lead 5's first half, 2026-12-12,
+      [#676](https://github.com/cellgeni/explorer/pull/676)). **DECISION**
+      (2026-12-12, Claude): detection sends a `HEAD` for the 8 µm tier's
+      `tissue_positions.parquet` with the root Zarr metadata probes, and a
+      folder that has it is looked at for Visium HD before the standard
+      Visium and MERSCOPE probes; its answer serves the tier probe. It is
+      not sent with the first requests, as Phase 18's D8 keeps Xenium and
+      Atera folders free of extra requests; a Visium, MERSCOPE or Zarr
+      folder makes one more `HEAD`, alongside the Zarr probes. Detection of
+      the reference: 33 requests (31 `HEAD`) in 5 rounds before, 23 (21) in
+      4 after, so its load sends 31 `HEAD`s where it sent 41.

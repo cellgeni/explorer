@@ -109,6 +109,12 @@ workflows, and rendering. All 14 recommendations are closed.
 - 2026-06-27: Lazy imports hardened for Visium HD and Xenium. Re-audit closed
   items 1, 7, 8, 11, 12, 13, and 14. Item 9 closed
 - 2026-06-28: Item 10 closed (`cells` → `elements`)
+- 2026-12-12: `startDatasetLoad`'s branch per platform moved out
+  ([#678](https://github.com/cellgeni/explorer/pull/678)): it was one async
+  function of about 2,080 lines (1,960 on 2026-12-10), and is 925. Each
+  platform's step is a function in `datasetPlatformLoads.ts`
+  (`loadH5adDataset` to `loadXeniumDataset`), handed a `PlatformDatasetLoad`
+  and the hook's own option groups, its body unchanged but for formatting
 
 The progress notes in `OPTIMIZATIONS.md` number items two ways: the
 four-step "Recommended Sequence" and the 14-item list. This list uses names
@@ -116,13 +122,14 @@ and the 14-item numbering.
 
 ### Known Gaps
 
-- [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is one async function of
-      about 1,960 lines (counted 2026-12-10) with a branch per platform.
-      `h5adDataset.ts` (7,370 lines), `tiff/loader.ts` (4,040),
-      `datasetFactory.ts` (3,500) and `datasetDiagnostics.ts` (2,860) each
-      hold parts that could stand alone: matrix reading, the NDPI, QPTIFF
-      and SVS pyramids, detection, and the SpatialData and Visium HD
-      runners. (2026-11-16: 1,350 lines; `h5adDataset.ts` 4,229.)
+- [ ] `startDatasetLoad` (`useDatasetLifecycle.ts`) is 925 lines, most of
+      them `commit` (267) and the background image load (140), both tied to
+      the hook's state and refs. `h5adDataset.ts` (7,370 lines),
+      `tiff/loader.ts` (4,040), `datasetFactory.ts` (3,500) and
+      `datasetDiagnostics.ts` (2,860) each hold parts that could stand alone:
+      matrix reading, the NDPI, QPTIFF and SVS pyramids, detection, and the
+      SpatialData and Visium HD runners. (2026-11-16: 1,350 lines;
+      `h5adDataset.ts` 4,229.)
 
 ## Dataset Hosting Requirements
 

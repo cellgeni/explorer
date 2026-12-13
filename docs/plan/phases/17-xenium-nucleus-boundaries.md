@@ -128,6 +128,17 @@ hyparquet:
       then shared the host with the nuclei and arrived later. Both outline
       types arrive sooner since, the nuclei about 7 s after the cells: see
       [Xenium Outline Queries In Less Memory](optimization-pass/2026-11-26-xenium-outline-queries-in-less-memory.md).
+      Measured again on 2026-12-12 at a view of about 72,000 cells
+      (`view=1303,-1920,0,-0.9`, production build, Metal WebGL): the cells'
+      last byte at 17.8–19.5 s (33 requests, 29.0 MB), the nuclei's at
+      23.4–26.4 s (38 requests, 26.0 MB), 5.6–6.9 s apart. DuckDB reads only
+      the 10 of 36 row groups whose vertex statistics meet the box, each in
+      four requests, as it fetches the columns a query does not filter on
+      when they are first read. Reading only the rows around the overview's
+      cells in view, by `file_row_number` (nuclei are kept in `cells.parquet`
+      order, 3,960 rows before to 18,383 after each cell's row times 24.79),
+      was tried that day and not adopted: it read the same 10 row groups and
+      the same 26.0 MB.
 - [x] On Visium HD, bins were drawn above cell and nucleus outlines and took
       the pointer, so outlines could not be hovered or clicked where bins
       were drawn. Since 2026-12-11 the bins go over the cells' fills and

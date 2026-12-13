@@ -55,11 +55,13 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Ongoing; ten-pass code review fixed by 2026-11-24
 - [Optimization pass](docs/plan/phases/optimization-pass.md)
   - Scope: Interaction, memory, fetch/decode concurrency, rendering
-  - Status: O1–O22 by 2026-11-27 (#433–#489); O20 open; outline LOD 2026-11-29
+  - Status: O1–O22 by 2026-11-27 (#433–#489); O20 open; outline LOD 2026-11-29;
+    Zarr row and column copies 2026-12-12 (#680)
 - [Review and hardening pass](docs/plan/phases/review-hardening-pass.md)
   - Scope: Credentials, bounded reads, feature contract, request rounds,
     deployment
-  - Status: Done 2026-11-28; open items under its Remaining
+  - Status: Done 2026-11-28; open items under its Remaining; Visium HD tiers
+    probed a round sooner 2026-12-12 (#676)
 - [Accessibility and UI review](docs/plan/archive/a11y-ui-review.md)
   - Scope: WCAG 2.2 AA, usability for two user types, visual consistency
   - Status: Done 2026-12-10 (fix PRs #606–#627, 149 of 184 issues
@@ -68,14 +70,16 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 5.1](docs/plan/phases/05.1-transcripts.md)
   - Scope: Transcript visualization with LOD
   - Status: Done; gene set colours in links 2026-12-09; Zarr `Gene-only calls`
-    by `gene_category` 2026-12-11 (#661)
+    by `gene_category` 2026-12-11 (#661); edge tiles weighted by their cells
+    in the estimate 2026-12-12 (#677)
 - [Phase 6](docs/plan/phases/06-visium-hd.md)
   - Scope: Visium HD
   - Status: MVP done; open items and 2 µm memory closed 2026-11-17
 - [Structural
   refactor](docs/plan/engineering.md#application-structure-and-refactor-record)
   - Scope: 14 recommendations from `OPTIMIZATIONS.md`
-  - Status: All closed by 2026-06-28
+  - Status: All closed by 2026-06-28; platform load steps out of
+    `startDatasetLoad` 2026-12-12 (#678)
 - [Phase 7](docs/plan/phases/07-h5ad.md)
   - Scope: AnnData H5AD
   - Status: MVP done; range reads 2026-11-17; hardening open
@@ -113,7 +117,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-11-13); slide images and tile runs 2026-11-17
 - [Phase 17](docs/plan/phases/17-xenium-nucleus-boundaries.md)
   - Scope: Xenium nucleus boundaries
-  - Status: Done (2026-11-13); known gaps closed 2026-11-17
+  - Status: Done (2026-11-13); known gaps closed 2026-11-17; nuclei by row
+    windows tried and not adopted 2026-12-12
 - [Phase 18](docs/plan/phases/18-merscope.md)
   - Scope: Vizgen MERSCOPE output
   - Status: Done: 18-A tables and boundaries, 18-B `.vzg` image (2026-11-14);

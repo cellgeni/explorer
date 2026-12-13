@@ -60,21 +60,32 @@ One page per change, in the order they were recorded.
       channels, in bytes, is proposed in
       [Memory Held, Counted](optimization-pass/2026-11-27-memory-held-counted.md)
       and waits for a decision.
-- [ ] Main-thread exceptions to the worker convention: hyparquet reads other
-      than the Xenium overview, SpatialData shapes and points, imported
-      vector segmentations, and Visium HD positions and bin mappings, which
-      have workers of their own; the fetching and assembly in zarrita reads;
-      and the AnnData table code, for both H5AD backends, except a CSR
-      `.h5ad`'s gene scan, which runs in the H5 worker. The moves so far, with
-      their measurements, are under
+- [ ] Main-thread exceptions to the worker convention: the fetching in
+      zarrita reads, and the AnnData table code, for both H5AD backends,
+      except a CSR `.h5ad`'s gene scan, which runs in the H5 worker. The
+      moves so far, with their measurements, are under
       [Worker Moves](optimization-pass/2026-11-13-worker-moves.md) and in the
-      closed item below.
+      closed items below.
 
 ## Closed Open Items
 
 Moved from [Open Items](../archive/history.md#the-open-items-page-2026-11-13-to-2026-12-02) when the plan was split (2026-11-13).
 
 Other gaps found in the review:
+
+- [x] zarrita's copy of row ranges and columns (2026-12-12,
+      [#680](https://github.com/cellgeni/explorer/pull/680)). zarrita copies
+      a selection one innermost row at a time, and a column-major array one
+      value at a time: a Xenium demo tile's five transcript arrays (542,004
+      rows, column-major) took about 340 ms of the main thread to assemble.
+      `getRows` copies each chunk's rows in one go, a column-major chunk a
+      column run at a time, and one column in one loop, for arrays chunked
+      only by row: about 1 ms for the tile. Xenium's and Atera's transcript
+      tiles, Atera's `cell_summary` and Xenium's `gene_category` read
+      through it. **DECISION** (2026-12-12, Claude): the hyparquet reads
+      left on the main thread stay there, because each reads a footer or
+      one page of rows: `Browse File`'s footer and first rows, and the
+      Xenium warm-up's `cells.parquet` footer.
 
 - [x] What memory is held, counted (O20, 2026-11-27): Data access notes
       shows what each cache and worker pool holds
