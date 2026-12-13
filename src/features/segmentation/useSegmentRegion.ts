@@ -90,7 +90,15 @@ export type SegmentRunStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'confirm-download' }
   | { readonly kind: 'confirm-size'; readonly width: number; readonly height: number }
-  | { readonly kind: 'running'; readonly detail: string; readonly progress?: number }
+  | {
+      readonly kind: 'running'
+      // What is being done, for the announcement ("Reading the region"); the
+      // detail adds the counts, which change too often to announce
+      // (a11y-ui review ISS-186).
+      readonly step: string
+      readonly detail: string
+      readonly progress?: number
+    }
   | { readonly kind: 'error'; readonly message: string }
 
 export interface SegmentRegionResult {
@@ -529,6 +537,7 @@ export function useSegmentRegion({
       if (missing.length > 0) {
         setStatus({
           kind: 'running',
+          step: 'Reading the whole image for normalisation',
           detail: 'Reading the whole image for normalisation',
         })
         const { readLevelSamples } = await import('../../segmentation/regionPixels')
@@ -564,7 +573,12 @@ export function useSegmentRegion({
         setChosenNormalisation((current) => ({ ...current, ...found }))
       }
 
-      setStatus({ kind: 'running', detail: 'Reading the region', progress: 0 })
+      setStatus({
+        kind: 'running',
+        step: 'Reading the region',
+        detail: 'Reading the region',
+        progress: 0,
+      })
       const { readRegionPixels } = await import('../../segmentation/regionPixels')
       const pixels = await readRegionPixels(
         regionChannelsFor(channelOptions, pickedKeys),
@@ -576,6 +590,7 @@ export function useSegmentRegion({
             if (stillCurrent()) {
               setStatus({
                 kind: 'running',
+                step: 'Reading the region',
                 detail: 'Reading the region',
                 progress: done / total,
               })
@@ -594,7 +609,11 @@ export function useSegmentRegion({
         normalisation: currentNormalisation,
         diameter,
       }
-      setStatus({ kind: 'running', detail: `Loading ${CELLPOSE_SAM_MODEL.name}` })
+      setStatus({
+        kind: 'running',
+        step: `Loading ${CELLPOSE_SAM_MODEL.name}`,
+        detail: `Loading ${CELLPOSE_SAM_MODEL.name}`,
+      })
       stage = 'model'
       const flows = await model.predictFlows(input, width, height, {
         diameter,
@@ -603,6 +622,7 @@ export function useSegmentRegion({
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
+              step: `Downloading ${CELLPOSE_SAM_MODEL.name}`,
               detail: `Downloading ${CELLPOSE_SAM_MODEL.name}: ${formatMegabytes(loaded)} of ${formatMegabytes(total ?? CELLPOSE_SAM_MODEL.bytes)}`,
               progress: loaded / (total ?? CELLPOSE_SAM_MODEL.bytes),
             })
@@ -612,6 +632,7 @@ export function useSegmentRegion({
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
+              step: `Running ${CELLPOSE_SAM_MODEL.name}`,
               detail: `Running ${CELLPOSE_SAM_MODEL.name}: tile ${done.toLocaleString()} of ${total.toLocaleString()}`,
               progress: done / total,
             })
@@ -627,7 +648,7 @@ export function useSegmentRegion({
       if (!stillCurrent()) return
       stage = 'masks'
       setModelKept(true)
-      setStatus({ kind: 'running', detail: 'Computing masks' })
+      setStatus({ kind: 'running', step: 'Computing masks', detail: 'Computing masks' })
       await client.keepFlows(flows.flows, flows.width, flows.height, flows.niter)
       const segmentRun: SegmentRun = {
         network: runNetwork,

@@ -31,6 +31,7 @@ import type { PreviewOutlines } from '../../workers/segmentationMessages'
 import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotationModel'
 import { isNetworkFailure, readErrorMessage } from '../errors/loadErrorModel'
 import { formatMicrometersPerPixel } from '../query/cellQueryModel'
+import type { SegmentRunStatus } from './useSegmentRegion'
 
 // Segment Region (plan 45): what the group offers and shows, apart from its
 // state, so it can be tested.
@@ -458,6 +459,16 @@ export function segmentRunErrorMessage(
   }
 
   return message
+}
+
+// "Running Cellpose-SAM, 40%": a run's step and its progress in tens, for
+// the announcement (a11y-ui review ISS-186); empty when nothing runs.
+export function runAnnouncement(status: SegmentRunStatus): string {
+  if (status.kind !== 'running') return ''
+
+  return status.progress === undefined
+    ? status.step
+    : `${status.step}, ${(Math.floor(status.progress * 10) * 10).toString()}%`
 }
 
 export function previewSummary(outlines: PreviewOutlines, run: SegmentRun): string {

@@ -12,6 +12,7 @@ import {
   overLimitMessage,
   type RunOutlineKind,
 } from '../segmentation/segmentComparisonModel'
+import { runAnnouncement } from '../segmentation/segmentRegionModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
@@ -219,6 +220,12 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
         </button>
       </div>
       <SegmentRunStatusBlock model={model} />
+      {/* Always there, so each step is announced; only at whole steps and
+          every 10%, as the line above changes with each megabyte and tile
+          (a11y-ui review ISS-186). */}
+      <p className="visually-hidden" role="status">
+        {runAnnouncement(model.status)}
+      </p>
       {result === null ? null : <SegmentPreview model={model} />}
       <p className="segmentation-status">
         {model.modelKept === true
@@ -364,7 +371,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
     case 'running':
       return (
         <div className="segmentation-cells-progress">
-          <p className="segmentation-status" role="status">
+          <p className="segmentation-status">
             {status.detail}
             {status.progress === undefined
               ? '...'
