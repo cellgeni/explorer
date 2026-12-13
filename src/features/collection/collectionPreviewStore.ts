@@ -16,6 +16,7 @@ import {
   type PreviewSource,
   type PreviewValues,
 } from './collectionPreviewData'
+import type { PreviewImage } from './collectionPreviewImage'
 
 // The previews of a collection's datasets. Each dataset's cell positions are
 // read once; the scores for the selected genes, the classes of the selected
@@ -24,7 +25,8 @@ import {
 // its cells by an annotation set of its own, read for its dataset alone. The
 // datasets shown side by side are read first, then those in view in the bar,
 // then, while the bar shows previews, the rest, a few at a time; none start
-// while the main view loads a dataset.
+// while the main view loads a dataset. A dataset that is an image has no
+// cells: its picture is read instead, where the store is given a reader.
 
 export interface PreviewEntry {
   readonly cells: PreviewCells | null
@@ -35,13 +37,31 @@ export interface PreviewEntry {
   // For the current metadata track; null without one, or until read.
   readonly values: PreviewValues | null
   readonly loading: boolean
-  // Why there is no preview, such as an image without cells.
+  // Why there are no cells, such as an image without cells.
   readonly unavailable: string | null
+  // For a dataset that is an image, its picture, drawn in place of cells;
+  // null for any other dataset, or for a store without a picture reader.
+  readonly image: PreviewImageState | null
   // Why the cells are drawn without the colours the request asks for, such as
   // genes whose read is too large.
   readonly note: string | null
   readonly error: string | null
 }
+
+export type PreviewImageState =
+  // Waiting to be read, or being read (PreviewEntry.loading).
+  | { readonly status: 'pending' }
+  | { readonly status: 'ready'; readonly picture: PreviewImage }
+  // No picture, and why: an image with no small level, or with every channel
+  // off. A picture that failed to be read is the entry's error.
+  | { readonly status: 'unavailable'; readonly reason: string }
+
+// Reads a dataset's picture (loadPreviewImage); null for no image, or none
+// of its channels on.
+export type PreviewImageReader = (
+  url: string,
+  signal: AbortSignal,
+) => Promise<PreviewImage | null>
 
 // Cells are coloured by an annotation set when one is given, else by a
 // metadata track, otherwise by the genes; with none, the previews show the
@@ -84,8 +104,15 @@ const EMPTY_ENTRY: PreviewEntry = {
   values: null,
   loading: false,
   unavailable: null,
+  image: null,
   note: null,
   error: null,
+}
+
+const PENDING_IMAGE: PreviewImageState = { status: 'pending' }
+const NO_IMAGE: PreviewImageState = {
+  status: 'unavailable',
+  reason: 'No image to preview',
 }
 
 // What aborts a dataset's read. `all` ends everything: hiding the preview or
@@ -103,9 +130,12 @@ export class CollectionPreviewStore {
   private readonly backgroundConcurrency: number
   // The datasets are open in the main view: see openPreviewSource.
   private readonly open: boolean
+  private readonly readImage: PreviewImageReader | null
   private readonly sources = new Map<string, SharedLoad<PreviewSource>>()
   private readonly cells = new Map<string, PreviewCells>()
   private readonly unavailable = new Map<string, string>()
+  // The pictures of the datasets that are images.
+  private readonly images = new Map<string, PreviewImageState>()
   private readonly notes = new Map<string, string>()
   private readonly errors = new Map<string, string>()
   private readonly running = new Map<string, PreviewRun>()
@@ -164,6 +194,9 @@ export class CollectionPreviewStore {
       readonly concurrency?: number
       readonly backgroundConcurrency?: number
       readonly open?: boolean
+      // Reads the picture of a dataset that is an image; without one, such a
+      // dataset has no preview.
+      readonly readImage?: PreviewImageReader
     } = {},
   ) {
     this.urls = urls
@@ -172,6 +205,7 @@ export class CollectionPreviewStore {
     this.backgroundConcurrency =
       options.backgroundConcurrency ?? PREVIEW_BACKGROUND_CONCURRENCY
     this.open = options.open ?? false
+    this.readImage = options.readImage ?? null
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -427,7 +461,8 @@ export class CollectionPreviewStore {
   }
 
   private needsWork(url: string): boolean {
-    if (this.unavailable.has(url) || this.errors.has(url)) return false
+    if (this.errors.has(url)) return false
+    if (this.unavailable.has(url)) return this.images.get(url) === PENDING_IMAGE
     if (!this.cells.has(url)) return true
     if (this.panelSetsToRead(url).length > 0) return true
     if (this.request.annotationGroupId !== null) {
@@ -500,6 +535,15 @@ export class CollectionPreviewStore {
     this.changed()
 
     try {
+      // An image's picture, once its cells are known to be absent. A new
+      // request does not stop it.
+      if (this.images.get(url) === PENDING_IMAGE && this.readImage !== null) {
+        const picture = await this.readImage(url, all.signal)
+        if (all.signal.aborted) return
+        this.images.set(url, picture === null ? NO_IMAGE : { status: 'ready', picture })
+        return
+      }
+
       const source = await this.source(url, all.signal)
       let cells = this.cells.get(url)
 
@@ -559,8 +603,18 @@ export class CollectionPreviewStore {
     } catch (error) {
       if (this.stopped || signal.aborted || all.signal.aborted) return
 
-      if (error instanceof PreviewUnavailableError) {
+      if (error instanceof PreviewUnavailableError && this.images.has(url)) {
+        // The picture's own reason; the cells' stays.
+        this.images.set(url, { status: 'unavailable', reason: error.message })
+      } else if (error instanceof PreviewUnavailableError) {
         this.unavailable.set(url, error.message)
+        if (
+          error.unavailable.reason === 'no-cells' &&
+          error.unavailable.image === true &&
+          this.readImage !== null
+        ) {
+          this.images.set(url, PENDING_IMAGE)
+        }
       } else if (
         error instanceof PreviewScoresUnavailableError ||
         error instanceof PreviewMatrixUnavailableError
@@ -623,6 +677,7 @@ export class CollectionPreviewStore {
         // The main view still reading the values it gives counts as loading.
         loading: this.running.has(url) || (given === null && cells !== null),
         unavailable: this.unavailable.get(url) ?? null,
+        image: this.images.get(url) ?? null,
         note: showsScores ? (this.notes.get(url) ?? null) : null,
         error: this.errors.get(url) ?? null,
       }
@@ -691,6 +746,7 @@ function sameEntry(first: PreviewEntry, second: PreviewEntry): boolean {
     first.values === second.values &&
     first.loading === second.loading &&
     first.unavailable === second.unavailable &&
+    first.image === second.image &&
     first.note === second.note &&
     first.error === second.error
   )

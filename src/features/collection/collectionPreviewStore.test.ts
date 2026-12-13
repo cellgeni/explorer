@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
 import { setDatasetManifest } from '../../data/datasetFiles'
 import { parseDatasetManifest } from '../../datasets/datasetManifest'
-import type { CollectionPreviewLoaders } from './collectionPreviewData'
+import {
+  PreviewUnavailableError,
+  type CollectionPreviewLoaders,
+} from './collectionPreviewData'
+import type { PreviewImage } from './collectionPreviewImage'
 import { CollectionPreviewStore } from './collectionPreviewStore'
 
 const URLS = [
@@ -123,6 +127,19 @@ function fakeDatasets() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+// Every URL is an image, without cells.
+function imageLoaders(): CollectionPreviewLoaders {
+  return {
+    ...fakeDatasets().loaders,
+    detectSpatialDataset: vi.fn(async (baseUrl: string) => ({
+      platform: 'image' as const,
+      baseUrl,
+      imageUrl: baseUrl,
+      checked: [],
+    })),
+  }
+}
 
 const MiB = 1024 * 1024
 
@@ -785,12 +802,128 @@ describe('CollectionPreviewStore', () => {
 
     expect(store.entry(A)).toMatchObject({
       unavailable: 'No cells to preview',
+      // Without a picture reader, an image has no preview at all.
+      image: null,
       loading: false,
     })
 
     store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
     await flush()
     expect(loaders.detectSpatialDataset).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the picture of a dataset that is an image, once', async () => {
+    const loaders = imageLoaders()
+    const reads: { url: string; signal: AbortSignal; done: Deferred<PreviewImage> }[] = []
+    const readImage = vi.fn((url: string, signal: AbortSignal) => {
+      const done = deferred<PreviewImage>()
+      reads.push({ url, signal, done })
+      return done.promise
+    })
+    store = new CollectionPreviewStore([A], loaders, { readImage })
+    store.start()
+    store.setVisible(A, true)
+    await flush()
+
+    // The cells are known to be absent; the picture is read in their place.
+    expect(store.entry(A)).toMatchObject({
+      unavailable: 'No cells to preview',
+      image: { status: 'pending' },
+      loading: true,
+    })
+    expect(reads.map(({ url }) => url)).toEqual([A])
+
+    // A new request leaves the picture's read alone.
+    store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
+    expect(reads[0]?.signal.aborted).toBe(false)
+
+    const picture: PreviewImage = {
+      image: {} as CanvasImageSource,
+      width: 512,
+      height: 256,
+    }
+    reads[0]?.done.resolve(picture)
+    await flush()
+
+    expect(store.entry(A)).toMatchObject({
+      unavailable: 'No cells to preview',
+      image: { status: 'ready', picture },
+      loading: false,
+      error: null,
+    })
+
+    store.setRequest({ genes: ['Gfap'], scoreMode: 'sum', annotationGroupId: null })
+    store.setVisible(A, false)
+    store.setVisible(A, true)
+    await flush()
+    expect(readImage).toHaveBeenCalledTimes(1)
+    expect(loaders.detectSpatialDataset).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops reading a picture whose preview leaves the view', async () => {
+    const signals: AbortSignal[] = []
+    const readImage = vi.fn((_url: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise<PreviewImage | null>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    store = new CollectionPreviewStore([A], imageLoaders(), { readImage })
+    store.start()
+    store.setVisible(A, true)
+    await flush()
+    store.setVisible(A, false)
+    await flush()
+
+    expect(signals).toHaveLength(1)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(store.entry(A)).toMatchObject({ image: { status: 'pending' }, loading: false })
+  })
+
+  it('says why an image has no picture, and reads a failed one again in view', async () => {
+    const readImage = vi
+      .fn<(url: string, signal: AbortSignal) => Promise<PreviewImage | null>>()
+      .mockImplementation(async (url) => {
+        if (url === A) throw new PreviewUnavailableError({ reason: 'image-too-large' })
+        throw new Error('HTTP 503')
+      })
+    store = new CollectionPreviewStore([A, B], imageLoaders(), { readImage })
+    store.start()
+    store.setVisible(A, true)
+    store.setVisible(B, true)
+    await flush()
+    await flush()
+
+    // The picture's reason; the cells' stays for the panels and the stack.
+    expect(store.entry(A)).toMatchObject({
+      unavailable: 'No cells to preview',
+      image: {
+        status: 'unavailable',
+        reason: 'Image has no level small enough to preview, read when opened',
+      },
+      error: null,
+    })
+    expect(store.entry(B)).toMatchObject({
+      image: { status: 'pending' },
+      error: 'HTTP 503',
+    })
+
+    readImage.mockResolvedValue(null)
+    store.setVisible(A, false)
+    store.setVisible(B, false)
+    store.setVisible(A, true)
+    store.setVisible(B, true)
+    await flush()
+    await flush()
+
+    // A refused picture is not tried again; a failed one is.
+    expect(readImage.mock.calls.map(([url]) => url)).toEqual([A, B, B])
+    expect(store.entry(B)).toMatchObject({
+      image: { status: 'unavailable', reason: 'No image to preview' },
+      error: null,
+    })
   })
 
   it('reports a failed read, and tries again for other genes', async () => {

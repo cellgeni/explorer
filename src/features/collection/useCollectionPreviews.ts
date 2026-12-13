@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { DatasetCollection } from '../../datasets/datasetCollection'
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import type { CollectionPreviewLoaders } from './collectionPreviewData'
-import { CollectionPreviewStore, type OpenTrackValues } from './collectionPreviewStore'
+import {
+  CollectionPreviewStore,
+  type OpenTrackValues,
+  type PreviewImageReader,
+} from './collectionPreviewStore'
 
 interface PreviewStoreRequestOptions {
   readonly loaders: CollectionPreviewLoaders
@@ -24,6 +28,8 @@ interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
   readonly collection: DatasetCollection | null
   // The dataset of the collection the main view has open, if any.
   readonly openUrl: string | null
+  // Reads the picture of a dataset that is an image, for the bar.
+  readonly readImage?: PreviewImageReader
 }
 
 // The previews of a collection's datasets, which the bar and the panels of
@@ -34,6 +40,7 @@ interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
 export function useCollectionPreviewStore({
   collection,
   openUrl,
+  readImage,
   loaders,
   genes,
   matrix,
@@ -50,8 +57,9 @@ export function useCollectionPreviewStore({
         : new CollectionPreviewStore(
             collection.datasets.map((entry) => entry.url),
             loaders,
+            readImage === undefined ? {} : { readImage },
           ),
-    [collection, loaders],
+    [collection, loaders, readImage],
   )
 
   // Before the start, so the open dataset is never read as any other is.

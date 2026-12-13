@@ -51,7 +51,11 @@ import {
   type CollectionView,
 } from './collectionModel'
 import { shownClassOf, type PreviewMetadataTrack } from './collectionPreviewData'
-import { rasterizePreview, type PreviewOverlay } from './collectionPreviewRaster'
+import {
+  previewPictureRect,
+  rasterizePreview,
+  type PreviewOverlay,
+} from './collectionPreviewRaster'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { canShowBeside, isRegistered, MAX_LINKED_SECTIONS } from './linkedSectionsModel'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
@@ -730,6 +734,7 @@ function CollectionPreview({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const size = usePreviewSize(canvasRef)
   const cells = entry?.cells ?? null
+  const picture = entry?.image?.status === 'ready' ? entry.image.picture : null
   const scores = entry?.scores ?? null
   const classes = entry?.classes ?? null
   const values = entry?.values ?? null
@@ -791,13 +796,28 @@ function CollectionPreview({
     url,
   ])
 
-  const status =
-    entry === null
-      ? null
-      : (entry.unavailable ??
-        (entry.error === null ? null : 'Preview failed') ??
-        (entry.loading && cells === null ? 'Loading…' : null) ??
-        entry.note)
+  // An image's picture, scaled to fit as the cells are, at the preview's
+  // size.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null || picture === null) return
+
+    const context = canvas.getContext('2d')
+    if (context === null) return
+
+    const pixelRatio = window.devicePixelRatio || 1
+    const width = Math.round(size.width * pixelRatio)
+    const height = Math.round(size.height * pixelRatio)
+    const placed = previewPictureRect(picture, width, height, Math.round(3 * pixelRatio))
+
+    canvas.width = width
+    canvas.height = height
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(picture.image, placed.x, placed.y, placed.width, placed.height)
+  }, [picture, size])
+
+  const status = entry === null ? null : previewStatus(entry)
 
   return (
     <span
@@ -810,6 +830,26 @@ function CollectionPreview({
         <span className="collection-bar-preview-status">{status}</span>
       )}
     </span>
+  )
+}
+
+// What a preview says in place of its picture: why it has none, or that it
+// is read. A dataset that is an image says so of its picture, not its cells.
+function previewStatus(entry: PreviewEntry): string | null {
+  const { image } = entry
+
+  if (image !== null) {
+    if (image.status === 'ready') return null
+    if (entry.error !== null) return 'Preview failed'
+    if (image.status === 'unavailable') return image.reason
+    return entry.loading ? 'Loading…' : null
+  }
+
+  return (
+    entry.unavailable ??
+    (entry.error === null ? null : 'Preview failed') ??
+    (entry.loading && entry.cells === null ? 'Loading…' : null) ??
+    entry.note
   )
 }
 

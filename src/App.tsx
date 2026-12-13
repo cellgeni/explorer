@@ -178,6 +178,7 @@ import {
 } from './features/collection/collectionModel'
 import { useDatasetCollection } from './features/collection/useDatasetCollection'
 import type { PreviewMetadataTrack } from './features/collection/collectionPreviewData'
+import { loadPreviewImage } from './features/collection/collectionPreviewImage'
 import type { OpenTrackValues } from './features/collection/collectionPreviewStore'
 import {
   LinkedSections,
@@ -6382,6 +6383,30 @@ export function App({ dependencies }: AppProps = {}) {
       retainDataset,
     ],
   )
+  // The bar's picture of a dataset that is an image: the image it opens
+  // with, read as a panel reads it, apart from the main view's.
+  const readCollectionPreviewImage = useCallback(
+    (url: string, signal: AbortSignal) =>
+      loadPreviewImage(
+        url,
+        {
+          loadPanelImage: (imageUrl, imageSignal) =>
+            loadPanelImage(
+              imageUrl,
+              { detectSpatialDataset, getSpatialDataset, loadMorphologyImage },
+              imageSignal,
+            ),
+          computeAutoChannelContrast,
+        },
+        signal,
+      ),
+    [
+      computeAutoChannelContrast,
+      detectSpatialDataset,
+      getSpatialDataset,
+      loadMorphologyImage,
+    ],
+  )
   // Previews take the loaded annotation set while cells are coloured by it.
   const collectionPreviewAnnotations = useMemo((): CollectionBarAnnotations | null => {
     if (
@@ -6452,6 +6477,7 @@ export function App({ dependencies }: AppProps = {}) {
   const collectionPreviewStore = useCollectionPreviewStore({
     collection: readyCollection,
     openUrl: collectionEntry?.url ?? null,
+    readImage: readCollectionPreviewImage,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
     matrix: expressionMatrix,

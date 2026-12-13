@@ -733,6 +733,22 @@ describe('openPreviewSource', () => {
       ),
     ).toBe('No cells to preview')
 
+    // An image is previewed by its picture instead; Visium HD bins are not,
+    // as its tissue image is placed by reading every bin.
+    const unavailableOf = (promise: Promise<unknown>) =>
+      promise.then(
+        () => null,
+        (error: unknown) => (error as PreviewUnavailableError).unavailable,
+      )
+    expect(
+      await unavailableOf(
+        openPreviewSource(URL_A, loaders({ platform: 'image', imageUrl: URL_A })),
+      ),
+    ).toEqual({ reason: 'no-cells', image: true })
+    expect(
+      await unavailableOf(openPreviewSource(URL_A, loaders({ platform: 'visium-hd' }))),
+    ).toEqual({ reason: 'no-cells' })
+
     const empty = await openPreviewSource(
       URL_A,
       loaders(

@@ -48,6 +48,7 @@ const READY: PreviewEntry = {
   values: null,
   loading: false,
   unavailable: null,
+  image: null,
   note: null,
   error: null,
 }

@@ -36,7 +36,7 @@ the canvas, a `nav` named "Collection":
   pixels' scores above 0 (the 99th, or the one a link or manifest sets),
   or all share the Gene scale's range when its top is a score. When it is annotations, the cells of each class in its
   colour, and cells of hidden classes a faint grey. A line runs along its foot while it is read. Instead of a
-  preview: "Loading…", "No cells to preview" (images, Visium HD), "{size}
+  preview: "Loading…", "No cells to preview" (Visium HD), "{size}
   MiB file, read when opened" (a MERSCOPE or CosMx CSV or a Visium matrix over 64 MiB,
   which are only read whole, or a plain `.h5ad` over 64 MiB on a host that
   ignores Range requests; "Large file whose host does not answer range
@@ -47,6 +47,18 @@ the canvas, a `nav` named "Collection":
   genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
   all of it for any gene) the cells draw with "Genes: {size} MiB to read,
   read when opened" under them.
+- A dataset that is an image shows its picture instead of cells, as the
+  minimap shows the open dataset's image: the channels it opens with, in
+  their colours and windows (those the manifest or collection sets, the
+  rest auto-contrasted as the main view does), scaled to fit as the cells
+  are. The picture is drawn once, 512 px on its longer side, from the level
+  of the image's pyramid that size needs, or from an SVS slide's thumbnail;
+  the grid stretches it above 512 device pixels. It does not follow the
+  channels changed in the main view. Instead of one: "Loading…", "Image has
+  no level small enough to preview, read when opened" (an image whose
+  levels would read more than 16 megapixels over its channels shown, as one
+  without a pyramid), "No image to preview" (no channel on), or "Preview
+  failed" with the reason as its tooltip.
 - `Expand collection` (arrows out, `aria-expanded`; the name stays while the
   grid is open and the arrows point in), next to "Collection", lays the previews
   out as a grid over the canvas, with the heading and buttons along the top; the
@@ -135,7 +147,14 @@ read with the rest) and when the store stops. `openPreviewSource`
 main view's loaders, an AnnData table's positions and scores from a table
 opened without its `obs` columns (`skipObsColumns`) unless the request
 colours by them or the main view has it open, and `rasterizePreview`
-(`collectionPreviewRaster.ts`) draws them.
+(`collectionPreviewRaster.ts`) draws them. For an image, which has no cells
+(`PreviewEntry.unavailable` still says so, for the panels and the 3D stack),
+the store reads its picture in the same turns (`PreviewEntry.image`):
+`loadPreviewImage` (`collectionPreviewImage.ts`) opens the image as a panel
+does (`loadPanelImage`) and draws it with the screenshot's compositor
+(`ScreenshotImageComposer`), whose tile reads leave the byte-range cache as
+it is. A picture is read once; one that failed is read again when its
+preview comes back into view.
 
 ## Sections Side by Side
 

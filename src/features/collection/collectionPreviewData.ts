@@ -225,10 +225,14 @@ export interface PreviewSource {
 }
 
 export type PreviewUnavailable =
-  | { readonly reason: 'no-cells' }
+  // `image`: the dataset is an image, whose picture the preview draws instead
+  // (collectionPreviewImage.ts).
+  | { readonly reason: 'no-cells'; readonly image?: true }
   | { readonly reason: 'too-large'; readonly byteLength: number }
   // A large file whose host ignores Range requests, and says no size.
   | { readonly reason: 'no-range' }
+  // An image whose pyramid has no level small enough for its picture.
+  | { readonly reason: 'image-too-large' }
 
 // A file a preview reads whole, such as a plain .h5ad up to 64 MiB, a
 // MERSCOPE CSV or a Visium matrix, is read only up to this size; a larger one
@@ -255,6 +259,8 @@ export function previewUnavailableMessage(unavailable: PreviewUnavailable): stri
       return `${formatMegabytes(unavailable.byteLength)} file, read when opened`
     case 'no-range':
       return 'Large file whose host does not answer range requests, read when opened'
+    case 'image-too-large':
+      return 'Image has no level small enough to preview, read when opened'
   }
 }
 
@@ -283,7 +289,8 @@ export class PreviewMatrixUnavailableError extends Error {
 
 // Opens a dataset for previews. Xenium reads through the loaders the main
 // view uses for it; the other platforms with cells through the dataset.
-// Images and Visium HD bins have no preview. A dataset the main view has
+// Visium HD bins have no preview, and an image is previewed by its picture
+// (PreviewUnavailable's `image`). A dataset the main view has
 // open is read whatever its size. An AnnData table's cells and genes are read
 // without its obs columns, in a table of their own, unless `obsColumns`
 // (PreviewSource.cells); its classes and values from the table the main view
@@ -303,7 +310,11 @@ export async function openPreviewSource(
       ? WHOLE_READS
       : await planWholeFileReads(detection, loaders.fetchImpl, signal)
 
-  if (detection.platform === 'image' || detection.platform === 'visium-hd') {
+  if (detection.platform === 'image') {
+    throw new PreviewUnavailableError({ reason: 'no-cells', image: true })
+  }
+
+  if (detection.platform === 'visium-hd') {
     throw new PreviewUnavailableError({ reason: 'no-cells' })
   }
 

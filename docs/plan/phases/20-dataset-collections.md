@@ -132,8 +132,8 @@ in a cache entry of its own that the main view does not share.
 - [ ] Side-by-side panels' selections are not saved, renamed or listed in
       Annotations (see
       [Phase 30](30-compare-panels.md#follow-up-2026-11-30-panel-tools)).
-      Visium HD and image-only datasets have no preview, so a panel of one
-      shows its image alone.
+      Visium HD datasets have no preview, so a panel of one shows its image
+      alone; reading the tissue image's placement reads every bin.
 - [ ] Side by side's E2E smoke tests check the drawn pixels of panel images
       only, on local two-channel OME-Zarr fixtures (Phase 30 B6, #490), not
       the cells or boundaries a panel draws, and side by side has been
@@ -142,6 +142,23 @@ in a cache entry of its own that the main view does not share.
 
 ## Closed Open Items
 
+- [x] Image previews (2026-12-13): a dataset that is an image shows its
+      picture in the bar, where it said "No cells to preview": the image as
+      it opens (its channels, colours and windows, auto-contrasted as the
+      main view does), drawn once at 512 px on its longer side from the
+      level of its pyramid that size needs, or from an SVS thumbnail, as the
+      minimap draws the open dataset's (`loadPreviewImage`,
+      `collectionPreviewImage.ts`). `CollectionPreviewStore` reads it in the
+      cells' place, with the same turns and holds (`PreviewEntry.image`);
+      `PreviewEntry.unavailable` still says there are no cells, for the
+      panels and the 3D stack. **DECISION** (2026-12-13, Claude): an image
+      whose levels would read more than 16 megapixels over its channels
+      shown, one without a pyramid, says "Image has no level small enough to
+      preview, read when opened" and reads nothing; Visium HD keeps "No cells
+      to preview", as its tissue image is placed by reading every bin.
+      Checked on the five Orion slides of `sid-osteosarc-orion.json` (20-plex
+      OME-TIFFs of 52 to 86 GB, six channels shown): each picture matches the
+      main view's colours.
 - [x] A section a transform moves draws no image in a panel. **Not pursued.**
       **DECISION** (2026-12-13, the user): see Phase 30's
       [Nuclei, Transcripts, Planes, Measure](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure).

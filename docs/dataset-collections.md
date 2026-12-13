@@ -559,6 +559,15 @@ Where several cells share a pixel, the highest score shows, as the main view
 draws the highest-scoring cells on top. Without genes, or when cells are
 coloured by transcript count or cell area, previews show the tissue only.
 
+A dataset that is an image has no cells, so its preview is a picture of the
+image instead, as the minimap shows the open dataset's: the channels it opens
+with, in the colours and windows its manifest or the collection sets (the
+rest auto-contrasted as the main view does), drawn once from a small level of
+its pyramid. It does not change with genes, colouring or the main view's
+channels. An image without a small level, such as one without a pyramid, is
+not read for a picture
+([Collection bar](ui-reference/collection-bar.md) gives the limit).
+
 While cells are coloured by an annotation set, previews show its classes in
 the main view's colours instead. A class the main view has not coloured yet
 takes the colour its dataset stores, or else the next free colour, in the
