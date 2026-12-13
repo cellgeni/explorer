@@ -34,6 +34,57 @@
       }
     },
     {
+      "id": "aws-open-data/allen-sea-ad-atlas-caudate-xenium",
+      "path": "aws-open-data/allen-sea-ad-atlas-caudate-xenium.json",
+      "collectionUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/allen-sea-ad-atlas-caudate-xenium.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?collection=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/allen-sea-ad-atlas-caudate-xenium.json",
+      "platform": "collection",
+      "datasets": 30,
+      "name": "Human caudate nucleus across Alzheimer's disease (Xenium, SpatialData)",
+      "description": "Thirty sections of the caudate nucleus from ten SEA-AD donors aged 69 to 93, grouped by Alzheimer's disease neuropathologic change (ADNC): two donors without AD, three with low ADNC and no dementia, and five with high ADNC and dementia. Each is a Xenium run on the 464-gene human brain panel read from its SpatialData Zarr store: 23,151 to 76,854 cells with their outlines and transcripts over the morphology image, coloured on opening by the subclass they were mapped to (CDM_Subclass_name), such as STR D1 MSN and STR D2 MSN. The deposit's five other caudate sections are left out: their stores are copies of other sections' stores.",
+      "source": {
+        "repository": "Registry of Open Data on AWS",
+        "accession": "allen-sea-ad-atlas",
+        "url": "https://registry.opendata.aws/allen-sea-ad-atlas/",
+        "license": "Allen Institute Terms of Use",
+        "citation": "Seattle Alzheimer's Disease Brain Cell Atlas (SEA-AD), Allen Institute for Brain Science, https://sea-ad.org. Gabitto MI et al. (2024) Integrated multimodal cell atlas of Alzheimer's disease. Nature Neuroscience 27:2366-2383. doi:10.1038/s41593-024-01774-5"
+      }
+    },
+    {
+      "id": "aws-open-data/sid-osteosarc-orion",
+      "path": "aws-open-data/sid-osteosarc-orion.json",
+      "collectionUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/sid-osteosarc-orion.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?collection=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/sid-osteosarc-orion.json",
+      "platform": "collection",
+      "datasets": 5,
+      "name": "Osteosarcoma at diagnosis, 20-plex immunofluorescence (Orion)",
+      "description": "Five whole slides from blocks B1 to B4 and C3 of one patient's December 2022 osteosarcoma resection (T0), each stained for 17 proteins plus Hoechst and imaged by Orion at Harvard Medical School's Laboratory of Systems Pharmacology, read from OME-TIFF pyramids of 52 to 86 GB. Each opens on nuclei with CD45, CD8a, CD68, CD31 and Ki-67, and Image › Channel sets turns on lymphocyte, myeloid, checkpoint, stroma and other groups. The bucket's five other Orion slides are left out because the catalog does not record whose tissue they are.",
+      "source": {
+        "repository": "Registry of Open Data on AWS",
+        "accession": "sid-osteosarc",
+        "url": "https://registry.opendata.aws/sid-osteosarc/",
+        "license": "CC0 1.0",
+        "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+      }
+    },
+    {
+      "id": "aws-open-data/sid-osteosarc-xenium",
+      "path": "aws-open-data/sid-osteosarc-xenium.json",
+      "collectionUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/sid-osteosarc-xenium.json",
+      "viewerUrl": "https://cellgeni.github.io/explorer/?collection=https://raw.githubusercontent.com/cellgeni/explorer/main/examples/aws-open-data/sid-osteosarc-xenium.json",
+      "platform": "collection",
+      "datasets": 6,
+      "name": "Osteosarcoma of one patient at four time points (Xenium)",
+      "description": "Six FFPE sections of one patient's osteosarcoma, shared openly by the patient, on a custom 428-gene Xenium panel: two blocks of the December 2022 resection at diagnosis (T0), the June 2024 recurrence biopsy (T1), the January 2025 biopsy (T2) and two sections of the April 2025 resection (T3), 34,478 to 426,526 cells each with their outlines and transcripts over the four-stain morphology image. Besides osteoblast, immune and drug-target genes, the panel has probes for the tumour's own mutations, as wild-type and mutant pairs such as ATRX_WT_6117 and ATRX_ALT_6117:A, and for T-cell receptor clonotypes by their CDR3 sequence (alpha-… and beta-…); opens on CD276 (B7-H3). The catalog flags section 0103076 for its low transcripts per cell.",
+      "source": {
+        "repository": "Registry of Open Data on AWS",
+        "accession": "sid-osteosarc",
+        "url": "https://registry.opendata.aws/sid-osteosarc/",
+        "license": "CC0 1.0",
+        "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+      }
+    },
+    {
       "id": "bia/S-BIAD2376",
       "path": "bia/S-BIAD2376.json",
       "manifestUrl": "https://raw.githubusercontent.com/cellgeni/explorer/main/examples/bia/S-BIAD2376.json",

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "xenium",
+  "name": "Osteosarcoma T1, recurrence biopsy (Xenium, slide 0102917)",
+  "description": "FFPE section of one patient's osteosarcoma from the June 2024 recurrence biopsy (T1; which of its two biopsies is not recorded), on a custom 428-gene Xenium panel: 34,478 cells with their outlines and 15,933,593 transcripts over the four-stain morphology image.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "sid-osteosarc",
+    "url": "https://registry.opendata.aws/sid-osteosarc/",
+    "license": "CC0 1.0",
+    "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+  },
+  "root": "https://sid-sijbrandij-osteosarc-dataset.s3.us-west-2.amazonaws.com/xenium/20260513__172829__jw_batch2/output-XETG00279__0102917__Region_1__20260513__172840/",
+  "files": {
+    "morphologyZchunkstore": null
+  }
+}

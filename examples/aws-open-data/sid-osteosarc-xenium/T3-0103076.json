@@ -1,0 +1,18 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-manifest.v1.json",
+  "version": 1,
+  "platform": "xenium",
+  "name": "Osteosarcoma T3, resection (Xenium, slide 0103076)",
+  "description": "FFPE section of one patient's osteosarcoma from the April 2025 resection (T3), on a custom 428-gene Xenium panel: 273,156 cells with their outlines and 26,060,883 transcripts over the four-stain morphology image. The sample catalog flags its low transcripts per cell (median 42).",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "sid-osteosarc",
+    "url": "https://registry.opendata.aws/sid-osteosarc/",
+    "license": "CC0 1.0",
+    "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+  },
+  "root": "https://sid-sijbrandij-osteosarc-dataset.s3.us-west-2.amazonaws.com/xenium/20260515__160744__jw_batch3/output-XETG00279__0103076__Region_1__20260515__160758/",
+  "files": {
+    "morphologyZchunkstore": null
+  }
+}

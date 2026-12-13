@@ -1,0 +1,49 @@
+{
+  "$schema": "https://cellgeni.github.io/explorer/schemas/explorer-collection.v1.json",
+  "version": 1,
+  "name": "Osteosarcoma of one patient at four time points (Xenium)",
+  "description": "Six FFPE sections of one patient's osteosarcoma, shared openly by the patient, on a custom 428-gene Xenium panel: two blocks of the December 2022 resection at diagnosis (T0), the June 2024 recurrence biopsy (T1), the January 2025 biopsy (T2) and two sections of the April 2025 resection (T3), 34,478 to 426,526 cells each with their outlines and transcripts over the four-stain morphology image. Besides osteoblast, immune and drug-target genes, the panel has probes for the tumour's own mutations, as wild-type and mutant pairs such as ATRX_WT_6117 and ATRX_ALT_6117:A, and for T-cell receptor clonotypes by their CDR3 sequence (alpha-… and beta-…); opens on CD276 (B7-H3). The catalog flags section 0103076 for its low transcripts per cell.",
+  "source": {
+    "repository": "Registry of Open Data on AWS",
+    "accession": "sid-osteosarc",
+    "url": "https://registry.opendata.aws/sid-osteosarc/",
+    "license": "CC0 1.0",
+    "citation": "Sid Sijbrandij's osteosarcoma dataset. Rare Cancer Research Foundation, Registry of Open Data on AWS, https://registry.opendata.aws/sid-osteosarc/. Sample catalog: https://osteosarc.com/data/"
+  },
+  "root": "sid-osteosarc-xenium/",
+  "datasets": [
+    {
+      "dataset": "T0-B3-0078011.json",
+      "name": "Block B3",
+      "group": "T0, December 2022 resection"
+    },
+    {
+      "dataset": "T0-C3-0078018.json",
+      "name": "Block C3",
+      "group": "T0, December 2022 resection"
+    },
+    {
+      "dataset": "T1-0102917.json",
+      "name": "Slide 0102917",
+      "group": "T1, June 2024 recurrence biopsy"
+    },
+    {
+      "dataset": "T2-0102913.json",
+      "name": "Slide 0102913",
+      "group": "T2, January 2025 biopsy"
+    },
+    {
+      "dataset": "T3-0103350.json",
+      "name": "Slide 0103350",
+      "group": "T3, April 2025 resection"
+    },
+    {
+      "dataset": "T3-0103076.json",
+      "name": "Slide 0103076 (few transcripts)",
+      "group": "T3, April 2025 resection"
+    }
+  ],
+  "defaults": {
+    "genes": ["CD276"]
+  }
+}
