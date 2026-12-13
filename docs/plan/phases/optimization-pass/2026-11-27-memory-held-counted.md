@@ -67,7 +67,8 @@ profile's 480 MiB shared by the channels shown, rather than a count of tiles
 set for each as it opens. DuckDB stayed under 120 MB, so a `memory_limit`
 would not bite. A cap on H5 workers would not either: since O19 they end
 with their datasets, and what they hold is what the dataset needs. To be
-decided before it is built.
+decided before it is built. Not pursued (2026-12-13, the user): each cache
+keeps its own budget.
 
 Tests:
 

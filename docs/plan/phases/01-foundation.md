@@ -46,12 +46,14 @@ unit-tested; runs against the demo dataset.
 
 ## Known Gaps
 
-- [ ] A Xenium run zipped with its files compressed, as GEO GSM7780153
+- [x] A Xenium run zipped with its files compressed, as GEO GSM7780153
       (XOA 1.0.1, 9.9 GB, the one public Xenium zip found) is, cannot be
       read in parts: it stores its four `*.zarr.zip` but deflates
       everything else, the morphology TIFFs (628 MB to 5.2 GB) included.
       Such a zip is refused when `cells.parquet` or
-      `cell_feature_matrix.h5` is compressed.
+      `cell_feature_matrix.h5` is compressed. **Not pursued.** **DECISION**
+      (2026-12-13, the user): such a zip stays refused, with its advice to zip
+      again with `zip -0 -r`.
 
 ## Closed Open Items
 

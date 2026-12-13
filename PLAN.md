@@ -55,8 +55,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Ongoing; ten-pass code review fixed by 2026-11-24
 - [Optimization pass](docs/plan/phases/optimization-pass.md)
   - Scope: Interaction, memory, fetch/decode concurrency, rendering
-  - Status: O1–O22 by 2026-11-27 (#433–#489); O20 open; outline LOD 2026-11-29;
-    Zarr row and column copies 2026-12-12 (#680)
+  - Status: O1–O22 by 2026-11-27 (#433–#489); O20's ceiling not pursued;
+    outline LOD 2026-11-29; Zarr row and column copies 2026-12-12 (#680)
 - [Review and hardening pass](docs/plan/phases/review-hardening-pass.md)
   - Scope: Credentials, bounded reads, feature contract, request rounds,
     deployment

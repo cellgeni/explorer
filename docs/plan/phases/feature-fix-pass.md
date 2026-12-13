@@ -123,8 +123,9 @@ moved here:
 
 - [ ] Legend checkboxes are 13 px at 320 x 568 with Plots or Embedding open
       (ISS-071). A native checkbox ignores padding, and the Embedding window
-      ends over the legend. Choose a custom-drawn legend checkbox, or
-      windows that stop above the legend on phones.
+      ends over the legend. **DECISION** (2026-12-13, the user): a
+      custom-drawn legend checkbox with a 24 px target, rather than windows
+      that stop above the legend on phones.
 - [ ] Left by F16, or found in its retest (2026-12-10):
   - the Neighbourhoods column labels, written vertically, are cut in the
     middle and then clipped by `max-height: 16ch` (ISS-125);
@@ -183,6 +184,7 @@ moved here:
       (all F12); Cell Query's "Add column" list keeps focus once every column
       is shown, reading `All columns shown` (ISS-183); a pressed toggle
       button (Redraw, Pick Point) is tinted in the accent (F11).
-- [ ] A usability round with real users: colleagues, external users and
+- [x] A usability round with real users: colleagues, external users and
       users with disabilities, with SUS and a screen reader check. None took
-      part in this review (D7, D8).
+      part in this review (D7, D8). **Not pursued.** **DECISION** (2026-12-13,
+      the user): no sessions with users are planned.

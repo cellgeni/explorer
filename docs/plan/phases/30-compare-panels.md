@@ -357,8 +357,9 @@ Known gaps:
       the turn. **DECISION** (2026-12-11, Claude): its image stays out of the
       panel, which draws images on a canvas that cannot follow an affine; the
       3D stack draws it through the transform.
-- [ ] A section a transform moves draws no image in a panel (see the
-      decision above).
+- [x] A section a transform moves draws no image in a panel (see the
+      decision above). **Not pursued.** **DECISION** (2026-12-13, the user):
+      the decision of 2026-12-11 stands; the 3D stack draws the image.
 - [x] Transcripts were Xenium's and Atera's only, and a panel's Measure line
       was in neither the link nor screenshots. Since 2026-12-11 (#665)
       panels and the 3D stack draw a MERSCOPE run's
@@ -434,8 +435,9 @@ Known gaps:
 
 - [ ] A panel's selection is not listed in Annotations, saved or renamed.
       The main view's Save adds a class to the open dataset's Annotations,
-      which another section's dataset does not share; where a panel's would
-      be kept awaits a decision.
+      which another section's dataset does not share. **DECISION**
+      (2026-12-13, the user): a panel's Save adds the class to the Annotations
+      of the panel's own section, listed there when that section is opened.
 - [x] A panel's selection could not be exported, its card had no Cells or
       Transcripts tab, and its cell card no outline shape metrics or z-axis
       histogram. Since 2026-12-11 the card has `Export GeoJSON` and

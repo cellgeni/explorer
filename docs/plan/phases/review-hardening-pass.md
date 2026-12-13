@@ -613,16 +613,19 @@ selections began taking their cells from the overview too
       upload into its own job, move the Pages scopes to `deploy` (check
       whether `configure-pages` needs `pages: read`). Not changed blind: a
       workflow that cannot run here could break the deploy.
-- [ ] Every build carries a `<meta>` Content Security Policy since
+- [x] Every build carries a `<meta>` Content Security Policy since
       2026-11-29 (S6, V11), but a meta policy governs the page only: the
       workers (Zarr decode, DuckDB, Python) run without one and framing
       cannot be stopped. The header in
       [deploy-to-s3.md](../../deploy-to-s3.md#content-security-policy) is the
-      complete form, for hosts that can send it.
-- [ ] The app shares `cellgeni.github.io` with every cellgeni project page,
+      complete form, for hosts that can send it. **Not pursued.** **DECISION**
+      (2026-12-13, the user): the app stays on GitHub Pages, which sends no
+      such header.
+- [x] The app shares `cellgeni.github.io` with every cellgeni project page,
       which can read its storage (S8). Its own origin (a custom domain)
       would end that; signed addresses are already kept out of persistent
-      storage.
+      storage. **Not pursued.** **DECISION** (2026-12-13, the user): the app
+      stays on `cellgeni.github.io`.
 - [ ] WebKit refuses `zarrDecode.worker` under `vite preview`'s
       cross-origin isolation headers ("Cannot load … due to access control
       checks"), with or without the CSP (2026-11-29); its codecs then

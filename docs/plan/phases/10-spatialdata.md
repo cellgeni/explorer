@@ -72,7 +72,7 @@ planned in advance.
 Checked against the code on 2026-11-17. Ordered roughly by how soon they
 matter on real stores.
 
-- [ ] A `points` element over 5,000,000 rows is read by the row groups each
+- [x] A `points` element over 5,000,000 rows is read by the row groups each
       view meets (Closed Open Items, 2026-12-11), so a zoomed-out view of it
       shows no points, only a message to zoom in, and an element whose row
       groups record no x and y range is not read. Both need a companion file:
@@ -81,7 +81,10 @@ matter on real stores.
       6 of its 569 (4.7 million rows, 23 MB of x, y and `feature_name`).
       STHELAR's `points/st` is one deflated zip entry whose row groups are
       1,250-wide x strips over the full y range, so the entry is inflated
-      whole and each view meets every strip it crosses.
+      whole and each view meets every strip it crosses. **Not pursued.**
+      **DECISION** (2026-12-13, the user): no spatially sorted companion file
+      is made, for points, shapes or MERSCOPE's transcripts and boundaries;
+      they stay read whole or by row group, and their pages say so.
 - [ ] One table and one coordinate system are shown at a time; the info
       drawer's View options choose which (a Visium HD store opens on its
       coarsest bins). Images of another coordinate system cannot be shown,
@@ -103,12 +106,14 @@ matter on real stores.
       CosMx. Lens cells without a transcript count (H5AD, Visium,
       SpatialData) leave the transcript total out, and Visium counts
       spots.
-- [ ] Shapes are read whole, not by viewport: spatialdata-io writes one row
+- [x] Shapes are read whole, not by viewport: spatialdata-io writes one row
       group with no per-shape bounding boxes, so a viewport-scoped read needs
       a spatially sorted companion file. Parsing moved to a worker on
       2026-11-13 (see
       [4.5](../decisions.md#45-rendering--decision-two-canvases-decode-off-the-main-thread)).
       Nucleus shapes are read the same way, the first time nuclei are shown.
+      **Not pursued.** **DECISION** (2026-12-13, the user): no companion file,
+      as for points above.
 - [x] Labels were drawn only as traced outlines, and nucleus labels were
       not traced. Since 2026-11-30 `Draw as` (Outlines, Raster, Both) paints
       the labels the table annotates in their cells' colours, recoloured
