@@ -154,11 +154,34 @@ in a cache entry of its own that the main view does not share.
       panels and the 3D stack. **DECISION** (2026-12-13, Claude): an image
       whose levels would read more than 16 megapixels over its channels
       shown, one without a pyramid, says "Image has no level small enough to
-      preview, read when opened" and reads nothing; Visium HD keeps "No cells
+      preview, read when opened" and reads nothing (a limit per channel since,
+      below); Visium HD keeps "No cells
       to preview", as its tissue image is placed by reading every bin.
       Checked on the five Orion slides of `sid-osteosarc-orion.json` (20-plex
       OME-TIFFs of 52 to 86 GB, six channels shown): each picture matches the
       main view's colours.
+- [x] Image previews follow the main view's channels (2026-12-13): each
+      picture shows the channels the main view shows, matched by name, in its
+      colours; a channel it lacks is as the image opens with it. Each channel
+      is read once, before any window or colour, at the picture's size
+      (`readPreviewChannelRaster`, `previewImageRaster.ts`, averaging the
+      samples under each pixel through the image's placement), and the card
+      colours the picture again as the main view's canvas does
+      (`tintPreviewPicture`) whenever the channels change, 150 ms after they
+      stop. Only a channel shown for the first time is read, and only for the
+      previews in view; past 128 MiB of channels, those of the pictures
+      longest out of view are dropped and read again in view.
+      **DECISION** (2026-12-13, the user): each image keeps its own windows
+      by default, with `Use the main view's contrast`
+      (`collectionContrast=main`) to put every picture on the main view's
+      windows. **DECISION** (2026-12-13, Claude): the size limit is now per
+      channel, a level of 2,048 × 2,048 pixels, in place of 16 megapixels
+      over the channels shown, as channels are read one at a time as they
+      are shown. On the Orion slides, `Show only` of a channel set whose
+      channels were read recoloured all five pictures with no request;
+      `Checkpoints`, two channels not read, took about 28 s for the five on
+      their shared S3 host, beside the main view's own reads, and the main
+      view's contrast switched them with no request.
 - [x] A section a transform moves draws no image in a panel. **Not pursued.**
       **DECISION** (2026-12-13, the user): see Phase 30's
       [Nuclei, Transcripts, Planes, Measure](30-compare-panels.md#follow-up-2026-11-30-nuclei-transcripts-planes-measure).

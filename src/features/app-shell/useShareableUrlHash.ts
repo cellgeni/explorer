@@ -49,6 +49,9 @@ interface ShareableDatasetHashOptions {
   // How it orders the datasets within each group, when not as the collection
   // lists them (collectionOrder=).
   readonly collectionOrder?: string | undefined
+  // Whether the previews of images take the main view's windows
+  // (collectionContrast=).
+  readonly collectionContrast?: string | undefined
   // The width of each preview in its grid, when not the default
   // (collectionPreviewSize=).
   readonly collectionPreviewSize?: number | undefined
@@ -300,6 +303,7 @@ export function useShareableUrlHash({
     annotationGroupIds,
     annotationUrl,
     collectionOrder,
+    collectionContrast,
     collectionPreviewSize,
     collectionUrl,
     collectionView,
@@ -515,6 +519,7 @@ export function useShareableUrlHash({
           ...(collectionUrl === undefined ? {} : { collectionUrl }),
           ...(collectionView === undefined ? {} : { collectionView }),
           ...(collectionOrder === undefined ? {} : { collectionOrder }),
+          ...(collectionContrast === undefined ? {} : { collectionContrast }),
           ...(collectionPreviewSize === undefined ? {} : { collectionPreviewSize }),
           ...(compareKey === '' ? {} : { compareUrls: compareKey.split('\n') }),
           ...(compareLinksKey === ''
@@ -698,6 +703,7 @@ export function useShareableUrlHash({
     collectionUrl,
     collectionView,
     collectionOrder,
+    collectionContrast,
     collectionPreviewSize,
     compareKey,
     compareLinksKey,

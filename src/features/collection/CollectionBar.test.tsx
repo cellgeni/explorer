@@ -18,7 +18,7 @@ import {
   PreviewUnavailableError,
   type CollectionPreviewLoaders,
 } from './collectionPreviewData'
-import type { PreviewImage } from './collectionPreviewImage'
+import type { OpenedPreviewImage } from './collectionPreviewImage'
 import type { PreviewImageReader } from './collectionPreviewStore'
 import { useCollectionPreviewStore } from './useCollectionPreviews'
 import { useDatasetCollection } from './useDatasetCollection'
@@ -337,6 +337,31 @@ describe('CollectionBar', () => {
   })
 })
 
+// An image of one DAPI channel, a 4 × 2 picture of samples at its top.
+function pictureReader() {
+  return async (): Promise<OpenedPreviewImage> => ({
+    info: {
+      width: 4,
+      height: 2,
+      channels: [
+        {
+          id: 'dapi',
+          name: 'DAPI',
+          enabled: true,
+          color: [0, 0, 255],
+          window: { lo: 0, hi: 255 },
+          autoContrast: false,
+          trueColor: false,
+          alphaFromIntensity: true,
+        },
+      ],
+    },
+    readChannel: async () => ({
+      raster: { kind: 'samples', values: new Uint8Array(8).fill(255) },
+    }),
+  })
+}
+
 describe('CollectionBar previews', () => {
   // Sham A has two cells and scores 3; Sham B scores 8; 1 dpi A is an image.
   function previewLoaders(): CollectionPreviewLoaders {
@@ -453,14 +478,21 @@ describe('CollectionBar previews', () => {
     const contextSpy = vi
       .spyOn(HTMLCanvasElement.prototype, 'getContext')
       .mockReturnValue(context as unknown as CanvasRenderingContext2D)
-    // The cells' previews draw too, which jsdom has no ImageData for.
-    vi.stubGlobal('ImageData', class {})
-    const image = { kind: 'picture' } as unknown as CanvasImageSource
-    let finishRead!: (picture: PreviewImage | null) => void
-    const readImage = vi.fn(
+    // jsdom has no ImageData: one that keeps its pixels.
+    vi.stubGlobal(
+      'ImageData',
+      class {
+        constructor(readonly data: Uint8ClampedArray) {}
+      },
+    )
+    let finishRead!: () => void
+    const reader = pictureReader()
+    const readImage = vi.fn<PreviewImageReader>(
       () =>
-        new Promise<PreviewImage | null>((resolve) => {
-          finishRead = resolve
+        new Promise<OpenedPreviewImage | null>((resolve) => {
+          finishRead = () => {
+            resolve(reader())
+          }
         }),
     )
 
@@ -482,20 +514,74 @@ describe('CollectionBar previews', () => {
       expect(readImage).toHaveBeenCalledWith(DPI_A, expect.any(AbortSignal))
       expect(within(dpiA).queryByText('No cells to preview')).toBe(null)
 
-      finishRead({ image, width: 512, height: 256 })
+      finishRead()
       await waitFor(() => {
         expect(drawImage).toHaveBeenCalled()
       })
       expect(within(dpiA).queryByText('Loading…')).toBe(null)
       expect(within(dpiA).queryByText('No cells to preview')).toBe(null)
+      // The picture, coloured from its channel: DAPI in blue.
+      const drawn = vi.mocked(context.putImageData).mock.calls.at(-1)?.[0] as {
+        readonly data: Uint8ClampedArray
+      }
+      expect([...drawn.data.slice(0, 4)]).toEqual([0, 0, 255, 255])
       // A 112 × 64 preview at one device pixel a CSS pixel, inside 3 px: the
       // 2:1 picture is 106 × 53, centred.
-      expect(drawImage).toHaveBeenLastCalledWith(image, 3, 5.5, 106, 53)
+      expect(drawImage).toHaveBeenLastCalledWith(
+        expect.any(HTMLCanvasElement),
+        3,
+        5.5,
+        106,
+        53,
+      )
       expect(context.imageSmoothingQuality).toBe('high')
     } finally {
       contextSpy.mockRestore()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('offers the main view’s contrast once a preview is a picture', async () => {
+    const onChange = vi.fn()
+    const previews = {
+      loaders: previewLoaders(),
+      genes: [],
+      scoreMode: 'sum' as const,
+      colorScale: 'plasma' as const,
+      annotations: null,
+      paused: false,
+    }
+    const { rerender } = renderBar(previews, {
+      contrast: { value: 'own', onChange },
+    })
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    // No picture without a reader.
+    await within(bar).findByText('No cells to preview')
+    expect(
+      within(bar).queryByRole('button', { name: "Use the main view's contrast" }),
+    ).toBe(null)
+
+    rerender(
+      <Bar
+        state={{ status: 'ready', url: COLLECTION_URL, collection: COLLECTION }}
+        loadedUrl={SHAM_A}
+        pendingUrl={null}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        previews={{ ...previews, readImage: pictureReader() }}
+        contrast={{ value: 'own', onChange }}
+      />,
+    )
+    const toggle = await within(bar).findByRole('button', {
+      name: "Use the main view's contrast",
+    })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle).toHaveAccessibleDescription(
+      "Contrast: each image's preview draws the main view's channels in its own windows. Click to use the main view's windows in every preview, to compare levels across images",
+    )
+
+    fireEvent.click(toggle)
+    expect(onChange).toHaveBeenCalledWith('main')
   })
 
   it('says why an image has no picture', async () => {

@@ -6,8 +6,13 @@ import {
   PreviewUnavailableError,
   type CollectionPreviewLoaders,
 } from './collectionPreviewData'
-import type { PreviewImage } from './collectionPreviewImage'
-import { CollectionPreviewStore } from './collectionPreviewStore'
+import type {
+  MainPreviewChannel,
+  OpenedPreviewImage,
+  PreviewImageChannel,
+  PreviewImageInfo,
+} from './collectionPreviewImage'
+import { CollectionPreviewStore, type PreviewImageReader } from './collectionPreviewStore'
 
 const URLS = [
   'https://example.test/a.zarr',
@@ -127,6 +132,72 @@ function fakeDatasets() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+// An image of DAPI (on), CD45 (off, auto-contrasted) and KI67 (on), whose
+// channels each read 2 bytes; a channel in `failing` fails.
+function fakeImageReader() {
+  const channelReads: string[] = []
+  const failing = new Set<string>()
+  const channel = (
+    id: string,
+    extra: Partial<PreviewImageChannel> = {},
+  ): PreviewImageChannel => ({
+    id,
+    name: id.toUpperCase(),
+    enabled: true,
+    color: [255, 255, 255],
+    window: { lo: 0, hi: 1000 },
+    autoContrast: false,
+    trueColor: false,
+    alphaFromIntensity: true,
+    ...extra,
+  })
+  const info: PreviewImageInfo = {
+    width: 2,
+    height: 1,
+    channels: [
+      channel('dapi'),
+      channel('cd45', { enabled: false, autoContrast: true }),
+      channel('ki67'),
+    ],
+  }
+  const readImage = vi.fn<PreviewImageReader>(
+    async (url): Promise<OpenedPreviewImage> => ({
+      info,
+      readChannel: async (id) => {
+        channelReads.push(`${url} ${id}`)
+        if (failing.has(id)) throw new Error('HTTP 500')
+        return {
+          raster: { kind: 'samples', values: new Uint8Array(2) },
+          ...(id === 'cd45' ? { window: { lo: 1, hi: 2 } } : {}),
+        }
+      },
+    }),
+  )
+
+  return { readImage, channelReads, failing }
+}
+
+function mainChannel(
+  name: string,
+  extra: Partial<MainPreviewChannel> = {},
+): MainPreviewChannel {
+  return {
+    name,
+    enabled: true,
+    color: [255, 255, 255],
+    window: { lo: 0, hi: 1000 },
+    ...extra,
+  }
+}
+
+// Each drawn channel's ID, colour and window.
+function styles(url: string): readonly (readonly unknown[])[] {
+  const image = store?.entry(url).image
+  return image?.status === 'ready'
+    ? image.styles.map(({ id, color, window }) => [id, color, window])
+    : []
+}
 
 // Every URL is an image, without cells.
 function imageLoaders(): CollectionPreviewLoaders {
@@ -812,13 +883,13 @@ describe('CollectionPreviewStore', () => {
     expect(loaders.detectSpatialDataset).toHaveBeenCalledTimes(1)
   })
 
-  it('reads the picture of a dataset that is an image, once', async () => {
+  it('opens an image’s picture and reads the channels it shows, once', async () => {
     const loaders = imageLoaders()
-    const reads: { url: string; signal: AbortSignal; done: Deferred<PreviewImage> }[] = []
-    const readImage = vi.fn((url: string, signal: AbortSignal) => {
-      const done = deferred<PreviewImage>()
-      reads.push({ url, signal, done })
-      return done.promise
+    const images = fakeImageReader()
+    const opened = deferred<void>()
+    const readImage = vi.fn(async (url: string, signal: AbortSignal) => {
+      await opened.promise
+      return images.readImage(url, signal)
     })
     store = new CollectionPreviewStore([A], loaders, { readImage })
     store.start()
@@ -831,40 +902,150 @@ describe('CollectionPreviewStore', () => {
       image: { status: 'pending' },
       loading: true,
     })
-    expect(reads.map(({ url }) => url)).toEqual([A])
 
-    // A new request leaves the picture's read alone.
-    store.setRequest({ genes: ['Aqp4'], scoreMode: 'sum', annotationGroupId: null })
-    expect(reads[0]?.signal.aborted).toBe(false)
-
-    const picture: PreviewImage = {
-      image: {} as CanvasImageSource,
-      width: 512,
-      height: 256,
-    }
-    reads[0]?.done.resolve(picture)
+    opened.resolve()
     await flush()
 
-    expect(store.entry(A)).toMatchObject({
-      unavailable: 'No cells to preview',
-      image: { status: 'ready', picture },
-      loading: false,
-      error: null,
-    })
+    // The channels the image opens with; CD45 is off.
+    const image = store.entry(A).image
+    expect(image?.status === 'ready' && image.styles.map(({ id }) => id)).toEqual([
+      'dapi',
+      'ki67',
+    ])
+    expect(image?.status === 'ready' && [...image.picture.rasters.keys()]).toEqual([
+      'dapi',
+      'ki67',
+    ])
+    expect(images.channelReads).toEqual([`${A} dapi`, `${A} ki67`])
+    expect(store.entry(A)).toMatchObject({ loading: false, error: null })
 
     store.setRequest({ genes: ['Gfap'], scoreMode: 'sum', annotationGroupId: null })
     store.setVisible(A, false)
     store.setVisible(A, true)
     await flush()
     expect(readImage).toHaveBeenCalledTimes(1)
+    expect(images.channelReads).toHaveLength(2)
     expect(loaders.detectSpatialDataset).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the main view’s channels, reading those it lacks for pictures in view', async () => {
+    const images = fakeImageReader()
+    store = new CollectionPreviewStore([A, B], imageLoaders(), {
+      readImage: images.readImage,
+      concurrency: 1,
+    })
+    store.setReadAll(true)
+    store.start()
+    store.setVisible(A, true)
+    await flush()
+    await flush()
+    expect(images.channelReads).toEqual([
+      `${A} dapi`,
+      `${A} ki67`,
+      `${B} dapi`,
+      `${B} ki67`,
+    ])
+
+    // CD45 on, KI67 off, DAPI in another colour.
+    store.setImageChannels({
+      main: [
+        mainChannel('DAPI', { color: [0, 255, 255] }),
+        mainChannel('CD45'),
+        mainChannel('KI67', { enabled: false }),
+      ],
+      contrast: 'own',
+    })
+    await flush()
+
+    // A, in view, reads CD45 with its own window; B waits to come into view.
+    expect(images.channelReads.slice(4)).toEqual([`${A} cd45`])
+    expect(styles(A)).toEqual([
+      ['dapi', [0, 255, 255], { lo: 0, hi: 1000 }],
+      ['cd45', [255, 255, 255], { lo: 1, hi: 2 }],
+    ])
+    expect(styles(B)).toEqual([
+      ['dapi', [0, 255, 255], { lo: 0, hi: 1000 }],
+      ['cd45', [255, 255, 255], null],
+    ])
+
+    store.setVisible(B, true)
+    await flush()
+    expect(images.channelReads.slice(4)).toEqual([`${A} cd45`, `${B} cd45`])
+  })
+
+  it('takes the main view’s windows with its contrast, or for the open dataset, reading nothing', async () => {
+    const images = fakeImageReader()
+    store = new CollectionPreviewStore([A, B], imageLoaders(), {
+      readImage: images.readImage,
+    })
+    store.start()
+    store.setVisible(A, true)
+    store.setVisible(B, true)
+    const main = [
+      mainChannel('DAPI', { window: { lo: 5, hi: 50 } }),
+      mainChannel('KI67', { window: { lo: 6, hi: 60 } }),
+    ]
+    store.setImageChannels({ main, contrast: 'own' })
+    await flush()
+    const reads = images.channelReads.length
+    const before = store.entry(B).image
+
+    store.setOpenDataset(A)
+    // A is the main view's own; B keeps its windows.
+    expect(styles(A).map(([id, , window]) => [id, window])).toEqual([
+      ['dapi', { lo: 5, hi: 50 }],
+      ['ki67', { lo: 6, hi: 60 }],
+    ])
+    expect(store.entry(B).image).toBe(before)
+
+    store.setImageChannels({ main, contrast: 'main' })
+    await flush()
+    expect(styles(B).map(([id, , window]) => [id, window])).toEqual([
+      ['dapi', { lo: 5, hi: 50 }],
+      ['ki67', { lo: 6, hi: 60 }],
+    ])
+    expect(images.channelReads).toHaveLength(reads)
+
+    // A channel the image does not have leaves its picture as it is.
+    const after = store.entry(B).image
+    store.setImageChannels({ main: [...main, mainChannel('CD99')], contrast: 'main' })
+    expect(store.entry(B).image).toBe(after)
+  })
+
+  it('drops the channels of pictures out of view past its budget, and reads them in view', async () => {
+    // Each picture's two channels hold 4 bytes; the budget holds one picture
+    // and a half.
+    const images = fakeImageReader()
+    store = new CollectionPreviewStore([A, B, C], imageLoaders(), {
+      readImage: images.readImage,
+      pictureBudgetBytes: 6,
+      concurrency: 1,
+    })
+    store.setReadAll(true)
+    store.start()
+    store.setVisible(A, true)
+    await flush()
+    await flush()
+    await flush()
+
+    // B, longest out of view, gave up its channels for C's; A is in view.
+    const held = (url: string) => {
+      const image = store?.entry(url).image
+      return image?.status === 'ready' ? image.picture.rasters.size : -1
+    }
+    expect([held(A), held(B), held(C)]).toEqual([2, 0, 2])
+
+    store.setVisible(B, true)
+    await flush()
+    expect(images.channelReads.slice(6)).toEqual([`${B} dapi`, `${B} ki67`])
+    expect([held(A), held(B), held(C)]).toEqual([2, 2, 0])
   })
 
   it('stops reading a picture whose preview leaves the view', async () => {
     const signals: AbortSignal[] = []
     const readImage = vi.fn((_url: string, signal: AbortSignal) => {
       signals.push(signal)
-      return new Promise<PreviewImage | null>((_resolve, reject) => {
+      return new Promise<OpenedPreviewImage | null>((_resolve, reject) => {
         signal.addEventListener('abort', () => {
           reject(new DOMException('Aborted', 'AbortError'))
         })
@@ -883,13 +1064,12 @@ describe('CollectionPreviewStore', () => {
   })
 
   it('says why an image has no picture, and reads a failed one again in view', async () => {
-    const readImage = vi
-      .fn<(url: string, signal: AbortSignal) => Promise<PreviewImage | null>>()
-      .mockImplementation(async (url) => {
-        if (url === A) throw new PreviewUnavailableError({ reason: 'image-too-large' })
-        throw new Error('HTTP 503')
-      })
-    store = new CollectionPreviewStore([A, B], imageLoaders(), { readImage })
+    const images = fakeImageReader()
+    const readImage = vi.fn<PreviewImageReader>().mockImplementation(async (url) => {
+      if (url === A) throw new PreviewUnavailableError({ reason: 'image-too-large' })
+      throw new Error('HTTP 503')
+    })
+    store = new CollectionPreviewStore([A, B, C], imageLoaders(), { readImage })
     store.start()
     store.setVisible(A, true)
     store.setVisible(B, true)
@@ -910,7 +1090,9 @@ describe('CollectionPreviewStore', () => {
       error: 'HTTP 503',
     })
 
-    readImage.mockResolvedValue(null)
+    readImage.mockImplementation(async (url, signal) =>
+      url === B ? null : images.readImage(url, signal),
+    )
     store.setVisible(A, false)
     store.setVisible(B, false)
     store.setVisible(A, true)
@@ -924,6 +1106,24 @@ describe('CollectionPreviewStore', () => {
       image: { status: 'unavailable', reason: 'No image to preview' },
       error: null,
     })
+
+    // A channel that fails is the entry's error, and is read again in view.
+    images.failing.add('ki67')
+    store.setVisible(C, true)
+    await flush()
+    await flush()
+    expect(store.entry(C).error).toBe('HTTP 500')
+    images.failing.clear()
+    store.setVisible(C, false)
+    store.setVisible(C, true)
+    await flush()
+    await flush()
+    expect(store.entry(C).error).toBe(null)
+    expect(images.channelReads.filter((read) => read.startsWith(C))).toEqual([
+      `${C} dapi`,
+      `${C} ki67`,
+      `${C} ki67`,
+    ])
   })
 
   it('reports a failed read, and tries again for other genes', async () => {

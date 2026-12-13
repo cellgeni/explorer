@@ -339,6 +339,16 @@ export function StackIcon() {
 }
 
 // Bars from the longest down, for ordering the datasets by a value.
+// A circle half filled: contrast.
+export function ContrastIcon() {
+  return (
+    <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function SortIcon() {
   return (
     <svg className="ui-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">

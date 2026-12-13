@@ -1,44 +1,76 @@
-import type { MorphologyCanvasChannel } from '../../components/MorphologyCanvas'
-import { visibleMorphologyChannels } from '../../components/morphologyCanvasChannels'
-import { minimapImageChannels } from '../../components/viewerMinimapModel'
 import type { BBox } from '../../data/coords'
-import { placedImageExtent } from '../../data/imagePyramid'
-import type { MorphologyImage } from '../../data/morphologyImage'
+import { placedImageExtent, type ImagePyramidLoader } from '../../data/imagePyramid'
+import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import { isAbortError, throwIfAborted } from '../../utils/abort'
 import type { AutoChannelContrastLoader } from '../app-shell/appDependencies'
-import {
-  channelsToAutoContrastOnLoad,
-  type MorphologyChannelSetting,
-} from '../morphology/morphologyChannels'
-import { ScreenshotImageComposer } from '../screenshot/screenshotImage'
-import { screenshotImageLevel, type ScreenshotSize } from '../screenshot/screenshotPlan'
+import type { MorphologyChannelSetting } from '../morphology/morphologyChannels'
+import type { ScreenshotSize } from '../screenshot/screenshotPlan'
 import { PreviewUnavailableError } from './collectionPreviewData'
 import type { PanelImage } from './panelImage'
-import { stackImageLevels, stackImageViewState } from './stackImageModel'
-import { panelCanvasChannels, startingSettings } from './usePanelImage'
+import {
+  previewRasterLevel,
+  readPreviewChannelRaster,
+  type PreviewChannelRaster,
+} from './previewImageRaster'
+import { stackImageLevels } from './stackImageModel'
+import { startingSettings } from './usePanelImage'
 
 // The picture a collection preview draws for a dataset that is an image, in
-// place of cells: the image as the dataset opens with it (its channels,
-// colours and windows, auto-contrasted as the main view does), drawn from the
-// level of its pyramid a picture this size needs, as the minimap draws the
-// open dataset's image, or from its overview (an SVS thumbnail). It is drawn
-// once, and the bar's previews scale it to their size.
+// place of cells, as the minimap draws the open dataset's image. Each channel
+// is read once, when it is first shown, at the picture's size and before any
+// window or colour (previewImageRaster.ts); the picture is coloured again from
+// those whenever the channels change. It shows the channels the main view
+// shows, matched by name, in the main view's colours; each image keeps its
+// own windows (those it opens with, auto-contrasted as the main view does),
+// or takes the main view's to compare levels across images. A channel the
+// main view does not have keeps what the image opens with.
 
 // The picture's longer side, in pixels: a preview in the bar at twice the
 // CSS pixels, or one in the grid at its default size, takes it whole.
 export const PREVIEW_IMAGE_SIDE = 512
-// The pixels a picture may read, over every channel drawn: a pyramid level of
-// 4,096 × 4,096, or four channels of 2,048 × 2,048. An image whose levels are
-// all larger (one without a pyramid) is left to be opened.
-export const PREVIEW_IMAGE_MAX_READ_PIXELS = 16 * 1024 * 1024
-// Tile requests in flight for one picture, as MorphologyCanvas's default.
-const PREVIEW_IMAGE_TILE_REQUESTS = 4
+// The pixels one channel may read: a level of 2,048 × 2,048. An image whose
+// levels are all larger (one without a pyramid) is left to be opened.
+export const PREVIEW_IMAGE_MAX_CHANNEL_PIXELS = 2048 * 2048
 
-export interface PreviewImage {
-  // The image over its extent, in the image's shape.
-  readonly image: CanvasImageSource
+type Rgb = readonly [number, number, number]
+
+export interface PreviewWindow {
+  readonly lo: number
+  readonly hi: number
+}
+
+// A channel of the image, as the dataset opens with it.
+export interface PreviewImageChannel {
+  readonly id: string
+  readonly name: string
+  readonly enabled: boolean
+  readonly color: Rgb
+  // Its window from the image, its manifest or the collection; with
+  // `autoContrast`, the window read with its raster takes its place.
+  readonly window: PreviewWindow
+  readonly autoContrast: boolean
+  // RGB (H&E), drawn as stored: no window or colour.
+  readonly trueColor: boolean
+  readonly alphaFromIntensity: boolean
+}
+
+export interface PreviewImageInfo {
+  // The picture's size: the image's shape, its longer side PREVIEW_IMAGE_SIDE.
   readonly width: number
   readonly height: number
+  readonly channels: readonly PreviewImageChannel[]
+}
+
+export interface PreviewChannelRead {
+  readonly raster: PreviewChannelRaster
+  // For a channel with `autoContrast`: the window the main view would give
+  // it, or its own where that cannot be read.
+  readonly window?: PreviewWindow
+}
+
+export interface OpenedPreviewImage {
+  readonly info: PreviewImageInfo
+  readonly readChannel: (id: string, signal: AbortSignal) => Promise<PreviewChannelRead>
 }
 
 export interface PreviewImageLoaders {
@@ -48,16 +80,17 @@ export interface PreviewImageLoaders {
     signal: AbortSignal,
   ) => Promise<PanelImage | null>
   readonly computeAutoChannelContrast: AutoChannelContrastLoader
-  readonly createCanvas?: () => HTMLCanvasElement
+  readonly readRaster?: typeof readPreviewChannelRaster
 }
 
-// Null for a dataset without an image, or with none of its channels on.
-// Throws PreviewUnavailableError when the image has no level small enough.
-export async function loadPreviewImage(
+// Opens a dataset's image for its picture; null for a dataset without an
+// image, or with no channels. Throws PreviewUnavailableError when no level of
+// the image is small enough. Nothing is read of its tiles until a channel is.
+export async function openPreviewImage(
   url: string,
   loaders: PreviewImageLoaders,
   signal: AbortSignal,
-): Promise<PreviewImage | null> {
+): Promise<OpenedPreviewImage | null> {
   const opened = await loaders.loadPanelImage(url, signal)
   throwIfAborted(signal)
 
@@ -65,11 +98,22 @@ export async function loadPreviewImage(
   if (opened?.kind !== 'pyramid') return null
 
   const { image } = opened
+  if (image.channelLoaders.length === 0) return null
+
   const extent = placedImageExtent(image.loader)
   const frame = previewImageFrame(extent)
   if (frame === null) return null
 
-  const viewState = stackImageViewState(extent, frame.width, frame.height)
+  if (
+    image.channelLoaders.every(
+      (channel) =>
+        previewChannelReadPixels(pictureLoader(channel), extent, frame) >
+        PREVIEW_IMAGE_MAX_CHANNEL_PIXELS,
+    )
+  ) {
+    throw new PreviewUnavailableError({ reason: 'image-too-large' })
+  }
+
   const { settings } = startingSettings(
     image.channelLoaders,
     opened.enabledChannelIds,
@@ -77,45 +121,54 @@ export async function loadPreviewImage(
     null,
     opened.channelDefaults,
   )
-  const shown = previewImageChannels(image, settings)
-  if (shown.length === 0) return null
+  const channels = image.channelLoaders.map((channel, index): PreviewImageChannel => {
+    const setting = settings[index]
+    const trueColor = (channel.info.samplesPerPixel ?? 1) > 1
 
-  // Checked before anything is read.
-  if (previewImageReadPixels(shown, viewState.zoom) > PREVIEW_IMAGE_MAX_READ_PIXELS) {
-    throw new PreviewUnavailableError({ reason: 'image-too-large' })
-  }
+    return {
+      id: channel.info.id,
+      name: channel.info.name,
+      enabled: setting?.enabled ?? false,
+      color: setting?.color ?? channel.info.color,
+      window: {
+        lo: setting?.contrastMin ?? channel.info.contrast.min,
+        hi: setting?.contrastMax ?? channel.info.contrast.max,
+      },
+      autoContrast: opened.autoContrast && !trueColor && setting?.contrastSet !== true,
+      trueColor,
+      alphaFromIntensity: channel.info.alphaFromIntensity ?? true,
+    }
+  })
 
-  const channels = opened.autoContrast
-    ? previewImageChannels(
-        image,
-        await autoContrastSettings(image, settings, loaders, signal),
-      )
-    : shown
+  return {
+    info: { ...frame, channels },
+    readChannel: async (id, readSignal) => {
+      const index = channels.findIndex((channel) => channel.id === id)
+      const channel = image.channelLoaders[index]
+      const own = channels[index]
+      if (channel === undefined || own === undefined) {
+        throw new Error(`The image has no channel ${id}.`)
+      }
 
-  const canvas = (loaders.createCanvas ?? createCanvas)()
-  canvas.width = frame.width
-  canvas.height = frame.height
-  const context = canvas.getContext('2d')
-  if (context === null) throw new Error('A 2D canvas is not available.')
+      const loader = pictureLoader(channel)
+      if (
+        previewChannelReadPixels(loader, extent, frame) > PREVIEW_IMAGE_MAX_CHANNEL_PIXELS
+      ) {
+        throw new PreviewUnavailableError({ reason: 'image-too-large' })
+      }
 
-  const composer = new ScreenshotImageComposer(
-    { channels, flatImage: null, opacity: 1 },
-    {
-      viewState,
-      frame,
-      scale: 1,
-      maxConcurrentRequests: PREVIEW_IMAGE_TILE_REQUESTS,
-      signal,
+      const [raster, window] = await Promise.all([
+        (loaders.readRaster ?? readPreviewChannelRaster)(loader, extent, frame, {
+          signal: readSignal,
+        }),
+        own.autoContrast
+          ? autoContrastWindow(channel, own.window, loaders, readSignal)
+          : undefined,
+      ])
+
+      return { raster, ...(window === undefined ? {} : { window }) }
     },
-  )
-
-  try {
-    await composer.drawTile(context, { x: 0, y: 0, ...frame })
-  } finally {
-    composer.dispose()
   }
-
-  return { image: canvas, width: frame.width, height: frame.height }
 }
 
 // The picture's size: the extent's shape, its longer side PREVIEW_IMAGE_SIDE.
@@ -132,71 +185,224 @@ export function previewImageFrame(extent: BBox): ScreenshotSize | null {
   }
 }
 
-// The pixels the channels read at the level a view at `zoom` needs: each
-// channel's whole level, as the picture covers the image.
-export function previewImageReadPixels(
-  channels: readonly MorphologyCanvasChannel[],
-  zoom: number,
+// The pixels a channel reads for the picture: the whole of the level it
+// needs.
+export function previewChannelReadPixels(
+  loader: ImagePyramidLoader,
+  extent: BBox,
+  frame: ScreenshotSize,
 ): number {
-  return channels.reduce((total, channel) => {
-    const level = screenshotImageLevel(channel.loader, zoom, 1)
-    const size = stackImageLevels(channel.loader).find(
-      (candidate) => candidate.level === level,
-    )
+  const level = previewRasterLevel(loader, extent, frame)
+  const size = stackImageLevels(loader).find((candidate) => candidate.level === level)
 
-    return total + (size === undefined ? 0 : size.width * size.height)
-  }, 0)
+  return size === undefined ? 0 : size.width * size.height
 }
 
-// The channels drawn: those on, in their settings, from the overview where
-// the image has one.
-function previewImageChannels(
-  image: MorphologyImage,
-  settings: readonly MorphologyChannelSetting[],
-): readonly MorphologyCanvasChannel[] {
-  return minimapImageChannels(
-    visibleMorphologyChannels(image.loader, panelCanvasChannels(image, settings, 1)),
-  )
+// How the previews take the main view's channels.
+export type PreviewContrast =
+  // Each image keeps its own windows.
+  | 'own'
+  // Every image takes the main view's window of a channel it shares.
+  | 'main'
+
+// A channel of the main view's image.
+export interface MainPreviewChannel {
+  readonly name: string
+  readonly enabled: boolean
+  readonly color: Rgb
+  readonly window: PreviewWindow
 }
 
-// The windows of the channels drawn that the main view would auto-contrast
-// when the image opens. A channel whose contrast cannot be read keeps its
-// window, as in a panel.
-async function autoContrastSettings(
-  image: MorphologyImage,
+export interface PreviewImageChannelsRequest {
+  // Null while the main view shows no image.
+  readonly main: readonly MainPreviewChannel[] | null
+  readonly contrast: PreviewContrast
+}
+
+export const OWN_IMAGE_CHANNELS: PreviewImageChannelsRequest = {
+  main: null,
+  contrast: 'own',
+}
+
+// The main view's image channels as the pictures take them: each channel's
+// name, and whether it is shown, in what colour and window.
+export function mainPreviewChannels(
+  channels: readonly MorphologyImageChannel[],
   settings: readonly MorphologyChannelSetting[],
-  loaders: PreviewImageLoaders,
-  signal: AbortSignal,
-): Promise<readonly MorphologyChannelSetting[]> {
-  const enabled = new Set(
-    settings.filter((setting) => setting.enabled).map((setting) => setting.id),
-  )
-  const channels = channelsToAutoContrastOnLoad(image.channelLoaders, settings).filter(
-    (channel) => enabled.has(channel.info.id),
-  )
-  const windows = new Map<string, { readonly min: number; readonly max: number }>()
+): readonly MainPreviewChannel[] {
+  return channels.map((channel) => {
+    const setting = settings.find((candidate) => candidate.id === channel.info.id)
 
-  await Promise.all(
-    channels.map(async (channel) => {
-      try {
-        const contrast = await loaders.computeAutoChannelContrast(channel, { signal })
-        windows.set(channel.info.id, { min: contrast.min, max: contrast.max })
-      } catch (error) {
-        if (isAbortError(error)) throw error
-      }
-    }),
-  )
-  throwIfAborted(signal)
-
-  return settings.map((setting) => {
-    const window = windows.get(setting.id)
-
-    return window === undefined
-      ? setting
-      : { ...setting, contrastMin: window.min, contrastMax: window.max }
+    return {
+      name: channel.info.name,
+      enabled: setting?.enabled ?? false,
+      color: setting?.color ?? channel.info.color,
+      window: {
+        lo: setting?.contrastMin ?? channel.info.contrast.min,
+        hi: setting?.contrastMax ?? channel.info.contrast.max,
+      },
+    }
   })
 }
 
-function createCanvas(): HTMLCanvasElement {
-  return document.createElement('canvas')
+// What a picture holds: its image's channels, and those read so far.
+export interface PreviewPicture {
+  readonly info: PreviewImageInfo
+  readonly rasters: ReadonlyMap<string, PreviewChannelRaster>
+  // The windows auto-contrast gave the channels with `autoContrast`.
+  readonly windows: ReadonlyMap<string, PreviewWindow>
+}
+
+// How a channel is drawn.
+export interface PreviewChannelStyle {
+  readonly id: string
+  readonly color: Rgb
+  // Null until its own window is read with its raster.
+  readonly window: PreviewWindow | null
+  readonly trueColor: boolean
+  readonly alphaFromIntensity: boolean
+}
+
+// The channels a picture shows, in the image's order: those the main view
+// shows, matched by name (case aside), in its colours; the image's own
+// windows, or the main view's with `main` contrast. The open dataset is the
+// main view's own, so takes its windows either way. A channel the main view
+// does not have keeps what the image opens with.
+export function previewChannelStyles(
+  picture: Pick<PreviewPicture, 'info' | 'windows'>,
+  request: PreviewImageChannelsRequest,
+  open: boolean,
+): readonly PreviewChannelStyle[] {
+  const main = new Map(
+    (request.main ?? []).map((channel) => [channel.name.toLowerCase(), channel]),
+  )
+
+  return picture.info.channels.flatMap((channel) => {
+    const followed = main.get(channel.name.toLowerCase())
+    if (!(followed?.enabled ?? channel.enabled)) return []
+
+    const ownWindow = channel.autoContrast
+      ? (picture.windows.get(channel.id) ?? null)
+      : channel.window
+
+    return [
+      {
+        id: channel.id,
+        color: followed?.color ?? channel.color,
+        window:
+          followed !== undefined && (open || request.contrast === 'main')
+            ? followed.window
+            : ownWindow,
+        trueColor: channel.trueColor,
+        alphaFromIntensity: channel.alphaFromIntensity,
+      },
+    ]
+  })
+}
+
+// The channels still to read: shown, but without a raster, or without the
+// own window they are drawn in.
+export function previewChannelsToRead(
+  picture: Pick<PreviewPicture, 'rasters'>,
+  styles: readonly PreviewChannelStyle[],
+): readonly string[] {
+  return styles
+    .filter(
+      (style) =>
+        !picture.rasters.has(style.id) || (!style.trueColor && style.window === null),
+    )
+    .map(({ id }) => id)
+}
+
+// The picture as RGBA pixels, row by row: the shown channels read so far,
+// each windowed and coloured as the main view's canvas colours a tile
+// (numericPixelsToRgba), added as its canvas adds channels ('lighter').
+export function tintPreviewPicture(
+  picture: Pick<PreviewPicture, 'info' | 'rasters'>,
+  styles: readonly PreviewChannelStyle[],
+): Uint8ClampedArray<ArrayBuffer> {
+  const { width, height } = picture.info
+  const pixels = width * height
+  // Premultiplied, as the canvas adds them.
+  const red = new Float32Array(pixels)
+  const green = new Float32Array(pixels)
+  const blue = new Float32Array(pixels)
+  const alpha = new Float32Array(pixels)
+
+  for (const style of styles) {
+    const raster = picture.rasters.get(style.id)
+    if (raster === undefined) continue
+
+    if (raster.kind === 'rgba') {
+      const { rgba } = raster
+      for (let pixel = 0; pixel < pixels; pixel += 1) {
+        const offset = pixel * 4
+        const share = (rgba[offset + 3] ?? 0) / 255
+        red[pixel] = (red[pixel] ?? 0) + (rgba[offset] ?? 0) * share
+        green[pixel] = (green[pixel] ?? 0) + (rgba[offset + 1] ?? 0) * share
+        blue[pixel] = (blue[pixel] ?? 0) + (rgba[offset + 2] ?? 0) * share
+        alpha[pixel] = (alpha[pixel] ?? 0) + (rgba[offset + 3] ?? 0)
+      }
+      continue
+    }
+
+    const { window } = style
+    if (window === null) continue
+
+    const range = Math.max(1e-12, window.hi - window.lo)
+    const [r, g, b] = style.color
+    for (let pixel = 0; pixel < pixels; pixel += 1) {
+      const sample = raster.values[pixel] ?? Number.NaN
+      if (!Number.isFinite(sample)) continue
+
+      const value = Math.min(
+        255,
+        Math.max(0, Math.round(((sample - window.lo) / range) * 255)),
+      )
+      if (value === 0) continue
+
+      const opacity = style.alphaFromIntensity ? value : 255
+      const share = opacity / 255
+      red[pixel] = (red[pixel] ?? 0) + Math.round((r * value) / 255) * share
+      green[pixel] = (green[pixel] ?? 0) + Math.round((g * value) / 255) * share
+      blue[pixel] = (blue[pixel] ?? 0) + Math.round((b * value) / 255) * share
+      alpha[pixel] = (alpha[pixel] ?? 0) + opacity
+    }
+  }
+
+  const rgba = new Uint8ClampedArray(pixels * 4)
+  for (let pixel = 0; pixel < pixels; pixel += 1) {
+    const opacity = Math.min(255, alpha[pixel] ?? 0)
+    if (opacity === 0) continue
+
+    const offset = pixel * 4
+    rgba[offset] = (Math.min(255, red[pixel] ?? 0) * 255) / opacity
+    rgba[offset + 1] = (Math.min(255, green[pixel] ?? 0) * 255) / opacity
+    rgba[offset + 2] = (Math.min(255, blue[pixel] ?? 0) * 255) / opacity
+    rgba[offset + 3] = opacity
+  }
+
+  return rgba
+}
+
+// A channel's picture is read from its overview (an SVS thumbnail) where it
+// has one, as the minimap's.
+function pictureLoader(channel: MorphologyImageChannel): ImagePyramidLoader {
+  return channel.loader.overview ?? channel.loader
+}
+
+async function autoContrastWindow(
+  channel: MorphologyImageChannel,
+  fallback: PreviewWindow,
+  loaders: PreviewImageLoaders,
+  signal: AbortSignal,
+): Promise<PreviewWindow> {
+  try {
+    const contrast = await loaders.computeAutoChannelContrast(channel, { signal })
+    return { lo: contrast.min, hi: contrast.max }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    // The channel keeps its window, as in a panel; the picture still draws.
+    return fallback
+  }
 }

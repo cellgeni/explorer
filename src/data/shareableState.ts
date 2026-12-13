@@ -57,6 +57,9 @@ export interface ShareableState {
   // How the bar orders the datasets within each group when not as the
   // collection lists them: `collectionOrder=expression`.
   readonly collectionOrder?: string
+  // Whether the previews of images take the main view's contrast windows
+  // rather than each its own: `collectionContrast=main`.
+  readonly collectionContrast?: string
   // The width of each preview in its grid, in CSS px:
   // `collectionPreviewSize=`.
   readonly collectionPreviewSize?: number
@@ -311,6 +314,7 @@ export function parseShareableState(hash: string): ShareableState {
   const collectionUrl = readAddress(params, 'collection', s3)
   const collectionView = readString(params, 'collectionView')
   const collectionOrder = readString(params, 'collectionOrder')
+  const collectionContrast = readString(params, 'collectionContrast')
   const collectionPreviewSize = parsePositiveInteger(params.get('collectionPreviewSize'))
   const compareUrls = readStrings(params, 'compare')?.map(withAccess)
   const compareLinks = params.getAll('compareLink').map(parsePanelLink)
@@ -470,6 +474,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (collectionOrder !== undefined) {
     state.collectionOrder = collectionOrder
+  }
+
+  if (collectionContrast !== undefined) {
+    state.collectionContrast = collectionContrast
   }
 
   if (collectionPreviewSize !== undefined) {
@@ -932,6 +940,7 @@ export function formatShareableState(state: ShareableState): string {
 
   setOptionalString(params, 'collectionView', state.collectionView)
   setOptionalString(params, 'collectionOrder', state.collectionOrder)
+  setOptionalString(params, 'collectionContrast', state.collectionContrast)
 
   if (
     state.collectionPreviewSize !== undefined &&

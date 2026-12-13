@@ -8,6 +8,7 @@ import type {
 import type { ObservationColorMode } from '../../rendering/cellStyling'
 import { datasetDisplayName } from '../app-shell/documentTitle'
 import { manifestDefaultsToShareableState } from '../dataset/datasetManifestModel'
+import type { PreviewContrast } from './collectionPreviewImage'
 
 // The open dataset collection (collection=). One dataset of it is shown at a
 // time, through the usual dataset load.
@@ -61,6 +62,17 @@ export function collectionOrderFromLink(state: ShareableState): CollectionOrder 
 // Left out for the collection's order, the default.
 export function collectionOrderForLink(order: CollectionOrder): string | undefined {
   return order === 'collection' ? undefined : order
+}
+
+// The link's collectionContrast=: whether the previews of images take the
+// main view's windows; each image's own when it has none.
+export function collectionContrastFromLink(state: ShareableState): PreviewContrast {
+  return state.collectionContrast === 'main' ? 'main' : 'own'
+}
+
+// Left out for each image's own windows, the default.
+export function collectionContrastForLink(contrast: PreviewContrast): string | undefined {
+  return contrast === 'own' ? undefined : contrast
 }
 
 // The entries with a mean first, the highest first, then those without one in

@@ -160,6 +160,8 @@ import {
   type CollectionBarAnnotations,
 } from './features/collection/CollectionBar'
 import {
+  collectionContrastForLink,
+  collectionContrastFromLink,
   collectionOrderForLink,
   collectionOrderFromLink,
   collectionPreviewSizeForLink,
@@ -178,7 +180,12 @@ import {
 } from './features/collection/collectionModel'
 import { useDatasetCollection } from './features/collection/useDatasetCollection'
 import type { PreviewMetadataTrack } from './features/collection/collectionPreviewData'
-import { loadPreviewImage } from './features/collection/collectionPreviewImage'
+import {
+  mainPreviewChannels,
+  openPreviewImage,
+  type PreviewContrast,
+  type PreviewImageChannelsRequest,
+} from './features/collection/collectionPreviewImage'
 import type { OpenTrackValues } from './features/collection/collectionPreviewStore'
 import {
   LinkedSections,
@@ -722,6 +729,9 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const [collectionOrder, setCollectionOrder] = useState<CollectionOrder>(() =>
     collectionOrderFromLink(initialShareableState),
+  )
+  const [collectionContrast, setCollectionContrast] = useState<PreviewContrast>(() =>
+    collectionContrastFromLink(initialShareableState),
   )
   const [collectionPreviewSize, setCollectionPreviewSize] = useState(() =>
     collectionPreviewSizeFromLink(initialShareableState),
@@ -4017,6 +4027,7 @@ export function App({ dependencies }: AppProps = {}) {
       setCollectionView(DEFAULT_COLLECTION_VIEW)
       setCollectionPreviewSize(DEFAULT_COLLECTION_PREVIEW_SIZE)
       setCollectionOrder('collection')
+      setCollectionContrast('own')
       // The start screen stays away while it is read, as for a link's.
       setDatasetLoadStarted(false)
       setCollectionOpened({ url, replacesDatasetUrl })
@@ -5886,6 +5897,7 @@ export function App({ dependencies }: AppProps = {}) {
             collectionUrl: datasetCollection.state.url,
             collectionView: collectionViewForLink(collectionView),
             collectionOrder: collectionOrderForLink(collectionOrder),
+            collectionContrast: collectionContrastForLink(collectionContrast),
             collectionPreviewSize: collectionPreviewSizeForLink(collectionPreviewSize),
             sectionView: linkSectionView,
             // Until the stack is shown, the link's view, as sectionView=.
@@ -6387,7 +6399,7 @@ export function App({ dependencies }: AppProps = {}) {
   // with, read as a panel reads it, apart from the main view's.
   const readCollectionPreviewImage = useCallback(
     (url: string, signal: AbortSignal) =>
-      loadPreviewImage(
+      openPreviewImage(
         url,
         {
           loadPanelImage: (imageUrl, imageSignal) =>
@@ -6406,6 +6418,18 @@ export function App({ dependencies }: AppProps = {}) {
       getSpatialDataset,
       loadMorphologyImage,
     ],
+  )
+  // The pictures show the main view's image channels, in each image's own
+  // windows or the main view's.
+  const collectionImageChannels = useMemo(
+    (): PreviewImageChannelsRequest => ({
+      main:
+        mainImageChannels === null
+          ? null
+          : mainPreviewChannels(mainImageChannels.channels, mainImageChannels.settings),
+      contrast: collectionContrast,
+    }),
+    [collectionContrast, mainImageChannels],
   )
   // Previews take the loaded annotation set while cells are coloured by it.
   const collectionPreviewAnnotations = useMemo((): CollectionBarAnnotations | null => {
@@ -6478,6 +6502,7 @@ export function App({ dependencies }: AppProps = {}) {
     collection: readyCollection,
     openUrl: collectionEntry?.url ?? null,
     readImage: readCollectionPreviewImage,
+    imageChannels: collectionImageChannels,
     loaders: collectionPreviewLoaders,
     genes: collectionPreviewGenes,
     matrix: expressionMatrix,
@@ -8098,6 +8123,7 @@ export function App({ dependencies }: AppProps = {}) {
               view={collectionView}
               onViewChange={setCollectionView}
               order={{ value: collectionOrder, onChange: setCollectionOrder }}
+              contrast={{ value: collectionContrast, onChange: setCollectionContrast }}
               previewSize={{
                 value: collectionPreviewSize,
                 onChange: setCollectionPreviewSize,

@@ -234,38 +234,31 @@ export class ScreenshotImageComposer {
     })
   }
 
-  // A tile read through the screenshot's cache, read again after each of
-  // TILE_RETRY_DELAYS_MS as the canvas's tiles are.
+  // A tile read through the screenshot's cache.
   private async readTile(
     item: TileRead,
     upcoming: readonly TileIndex[],
   ): Promise<TileReadyEntry> {
     const read = this.reads[item.channelIndex]
     if (read === undefined) throw new Error('No such channel.')
-    const { signal } = this.options
-    const loader: ImagePyramidLoader = read.channel.loader
-    const waitUntil = this.options.waitUntil ?? waitUntilTime
 
-    for (let failures = 0; ;) {
-      const entry = await read.cache.request(
-        loader,
+    try {
+      return await readTileWithRetries(
+        read.cache,
+        read.channel.loader,
         read.level,
-        item.tile.col,
-        item.tile.row,
-        signal,
-        { upcoming, persist: false },
+        item.tile,
+        {
+          signal: this.options.signal,
+          upcoming,
+          ...(this.options.waitUntil === undefined
+            ? {}
+            : { waitUntil: this.options.waitUntil }),
+        },
       )
-      throwIfAborted(signal)
-
-      if (entry.state === 'ready') return entry
-      if (entry.state === 'loading') continue
-      if (isAbortError(entry.error)) throw abortError(signal)
-
-      failures += 1
-      if (entry.retryAt === undefined || failures > TILE_RETRY_DELAYS_MS.length) {
-        throw new ScreenshotImageError(channelName(read.channel), entry.error)
-      }
-      await waitUntil(entry.retryAt, signal)
+    } catch (error) {
+      if (isAbortError(error) || !(error instanceof Error)) throw error
+      throw new ScreenshotImageError(channelName(read.channel), error)
     }
   }
 
@@ -295,6 +288,44 @@ export class ScreenshotImageComposer {
       viewport,
     )
     this.options.onTileDrawn?.()
+  }
+}
+
+// A tile read through a cache that leaves the byte-range cache as it is,
+// read again after each of TILE_RETRY_DELAYS_MS as the canvas's tiles are.
+// Throws the tile's error once its retries are spent.
+export async function readTileWithRetries(
+  cache: TileCache,
+  loader: ImagePyramidLoader,
+  level: number,
+  tile: TileIndex,
+  options: {
+    readonly signal: AbortSignal
+    // Tiles read next, which a TIFF loader reads in the same request when
+    // they are stored beside it.
+    readonly upcoming?: readonly TileIndex[]
+    readonly waitUntil?: (time: number, signal: AbortSignal) => Promise<void>
+  },
+): Promise<TileReadyEntry> {
+  const { signal } = options
+  const waitUntil = options.waitUntil ?? waitUntilTime
+
+  for (let failures = 0; ;) {
+    const entry = await cache.request(loader, level, tile.col, tile.row, signal, {
+      upcoming: options.upcoming ?? [],
+      persist: false,
+    })
+    throwIfAborted(signal)
+
+    if (entry.state === 'ready') return entry
+    if (entry.state === 'loading') continue
+    if (isAbortError(entry.error)) throw abortError(signal)
+
+    failures += 1
+    if (entry.retryAt === undefined || failures > TILE_RETRY_DELAYS_MS.length) {
+      throw entry.error
+    }
+    await waitUntil(entry.retryAt, signal)
   }
 }
 

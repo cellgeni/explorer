@@ -1,5 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MorphologyCanvasChannel } from '../../components/MorphologyCanvas'
+import { describe, expect, it, vi } from 'vitest'
 import {
   imagePixels,
   micrometers,
@@ -9,55 +8,22 @@ import {
 } from '../../data/coords'
 import type { ImagePyramidChannelInfo, ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage } from '../../data/morphologyImage'
-import type {
-  ScreenshotImageOptions,
-  ScreenshotImageSource,
-} from '../screenshot/screenshotImage'
+import { numericPixelsToRgba } from '../../zarr/omeZarrPixels'
 import { PreviewUnavailableError } from './collectionPreviewData'
 import {
-  loadPreviewImage,
+  mainPreviewChannels,
+  openPreviewImage,
+  previewChannelStyles,
+  previewChannelsToRead,
   previewImageFrame,
+  tintPreviewPicture,
+  type PreviewChannelStyle,
+  type PreviewImageChannel,
   type PreviewImageLoaders,
+  type PreviewPicture,
 } from './collectionPreviewImage'
 import type { PanelImage } from './panelImage'
-
-// The compositor is the screenshot's, tested with it: here it records what it
-// is asked to draw.
-const composed = vi.hoisted(() => ({
-  calls: [] as {
-    source: ScreenshotImageSource
-    options: ScreenshotImageOptions
-    drawn: boolean
-    disposed: boolean
-  }[],
-  failure: null as Error | null,
-}))
-
-vi.mock('../screenshot/screenshotImage', () => ({
-  ScreenshotImageComposer: class {
-    private readonly call: (typeof composed.calls)[number]
-
-    constructor(source: ScreenshotImageSource, options: ScreenshotImageOptions) {
-      this.call = { source, options, drawn: false, disposed: false }
-      composed.calls.push(this.call)
-    }
-
-    drawTile(): Promise<void> {
-      if (composed.failure !== null) return Promise.reject(composed.failure)
-      this.call.drawn = true
-      return Promise.resolve()
-    }
-
-    dispose(): void {
-      this.call.disposed = true
-    }
-  },
-}))
-
-beforeEach(() => {
-  composed.calls = []
-  composed.failure = null
-})
+import type { PreviewChannelRaster } from './previewImageRaster'
 
 const UNITS: UnitsDescriptor = {
   dataUnit: 'micrometer',
@@ -71,12 +37,18 @@ const UNITS: UnitsDescriptor = {
 // level half the last.
 function fakeLoader(
   name: string,
-  { numLevels = 4, width = 4096, height = 2048, overview = false } = {},
+  {
+    numLevels = 4,
+    width = 4096,
+    height = 2048,
+    micrometersPerPixel = 1,
+    overview = false,
+  } = {},
 ): ImagePyramidLoader {
-  const tileSize = (level: number) => 512 * 2 ** level
+  const tileSize = (level: number) => 512 * 2 ** level * micrometersPerPixel
   const loader = {
     url: `https://example.test/${name}.tif`,
-    units: UNITS,
+    units: { ...UNITS, micrometersPerPixel: micrometers(micrometersPerPixel) },
     tileWidth: imagePixels(512),
     tileHeight: imagePixels(512),
     numLevels,
@@ -94,8 +66,17 @@ function fakeLoader(
       maxY: micrometers((row + 1) * tileSize(level)),
     }),
     tileSourceSize: () => ({ width: imagePixels(512), height: imagePixels(512) }),
-    loadTile: vi.fn(),
-    ...(overview ? { overview: fakeLoader(`${name}-thumbnail`, { numLevels: 1 }) } : {}),
+    // A thumbnail of 1,000 pixels across the whole slide.
+    ...(overview
+      ? {
+          overview: fakeLoader(`${name}-thumbnail`, {
+            numLevels: 1,
+            width: 1000,
+            height: (1000 * height) / width,
+            micrometersPerPixel: (width * micrometersPerPixel) / 1000,
+          }),
+        }
+      : {}),
   }
 
   return loader as unknown as ImagePyramidLoader
@@ -108,7 +89,7 @@ function channelInfo(
   return {
     id,
     index: 0,
-    name: id,
+    name: id.toUpperCase(),
     color: [255, 255, 255],
     contrast: { min: 0, max: 65535 },
     ...extra,
@@ -132,149 +113,146 @@ function fakeImage(
   } as unknown as MorphologyImage
 }
 
+const RASTER: PreviewChannelRaster = { kind: 'samples', values: new Uint16Array(4) }
+
 function loaders(
   image: PanelImage | null,
   computeAutoChannelContrast: PreviewImageLoaders['computeAutoChannelContrast'] = vi.fn(
     async () => ({ min: 100, max: 900, histogram: {} as never }),
   ),
 ) {
-  const canvas = {
-    width: 0,
-    height: 0,
-    getContext: () => ({}),
-  } as unknown as HTMLCanvasElement
-
   return {
-    canvas,
-    loaders: {
-      loadPanelImage: vi.fn(async () => image),
-      computeAutoChannelContrast,
-      createCanvas: () => canvas,
-    } satisfies PreviewImageLoaders,
-  }
+    loadPanelImage: vi.fn(async () => image),
+    computeAutoChannelContrast,
+    readRaster: vi.fn<NonNullable<PreviewImageLoaders['readRaster']>>(async () => RASTER),
+  } satisfies PreviewImageLoaders
 }
 
 const signal = () => new AbortController().signal
 
-function drawnChannels(): readonly MorphologyCanvasChannel[] {
-  return composed.calls[0]?.source.channels ?? []
+function pyramid(image: MorphologyImage, extra: Partial<PanelImage> = {}): PanelImage {
+  return {
+    kind: 'pyramid',
+    image,
+    enabledChannelIds: undefined,
+    autoContrast: true,
+    ...extra,
+  } as PanelImage
 }
 
-describe('loadPreviewImage', () => {
-  it('draws the channels the image opens with, auto-contrasted, at a level this size needs', async () => {
+describe('openPreviewImage', () => {
+  it('lists the channels as the image opens, reading no tile', async () => {
     const image = fakeImage([
       channelInfo('dapi', { color: [0, 0, 255] }),
       channelInfo('cd45', { color: [0, 255, 0] }),
-      channelInfo('ki67', { color: [255, 0, 0] }),
+      channelInfo('rgb', { samplesPerPixel: 3 }),
     ])
-    const { loaders: given, canvas } = loaders({
-      kind: 'pyramid',
-      image,
-      enabledChannelIds: ['dapi', 'ki67'],
-      autoContrast: true,
-      // The collection's window for DAPI is kept.
-      channelDefaults: { dapi: { contrast: [10, 20] } },
-    })
+    const given = loaders(
+      pyramid(image, {
+        enabledChannelIds: ['dapi', 'rgb'],
+        // The collection's window for DAPI is kept.
+        channelDefaults: { dapi: { contrast: [10, 20] } },
+      }),
+    )
 
-    const picture = await loadPreviewImage('https://example.test/a.json', given, signal())
+    const opened = await openPreviewImage('https://example.test/a.json', given, signal())
 
     // The image's shape, its longer side 512 px.
-    expect(picture).toEqual({ image: canvas, width: 512, height: 256 })
-    expect([canvas.width, canvas.height]).toEqual([512, 256])
-    expect(composed.calls).toHaveLength(1)
-    expect(composed.calls[0]).toMatchObject({
-      options: { frame: { width: 512, height: 256 }, scale: 1 },
-      drawn: true,
-      disposed: true,
-    })
-    // 4,096 µm over 512 px: the level of 8 µm pixels.
-    const { viewState } = composed.calls[0]?.options ?? {}
-    expect(viewState?.zoom).toBe(-3)
-    expect(viewState?.target.slice(0, 2)).toEqual([2048, -1024])
-
-    // The channels on, in their colours; only the one without a window of
-    // its own is auto-contrasted.
-    expect(drawnChannels().map(({ id, color }) => [id, color])).toEqual([
-      ['dapi', [0, 0, 255]],
-      ['ki67', [255, 0, 0]],
-    ])
-    expect(given.computeAutoChannelContrast).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(given.computeAutoChannelContrast).mock.calls[0]?.[0].info.id).toBe(
-      'ki67',
-    )
-    expect(drawnChannels()[0]?.contrast).toEqual({ lo: 10, hi: 20 })
-    expect(drawnChannels()[1]?.contrast).toEqual({ lo: 100, hi: 900 })
-  })
-
-  it('keeps a window whose auto-contrast fails, and draws an RGB image as it is', async () => {
-    const failing = vi.fn(async () => {
-      throw new Error('HTTP 500')
-    })
-    const { loaders: given } = loaders(
+    expect(opened?.info).toMatchObject({ width: 512, height: 256 })
+    expect(opened?.info.channels).toEqual([
       {
-        kind: 'pyramid',
-        image: fakeImage([channelInfo('dapi')]),
-        enabledChannelIds: undefined,
-        autoContrast: true,
+        id: 'dapi',
+        name: 'DAPI',
+        enabled: true,
+        color: [0, 0, 255],
+        window: { lo: 10, hi: 20 },
+        autoContrast: false,
+        trueColor: false,
+        alphaFromIntensity: true,
       },
-      failing,
-    )
-
-    expect(
-      await loadPreviewImage('https://example.test/a.json', given, signal()),
-    ).not.toBe(null)
-    expect(failing).toHaveBeenCalledTimes(1)
-    expect(drawnChannels()[0]?.contrast).toEqual({ lo: 0, hi: 65535 })
-
-    composed.calls = []
-    const rgb = loaders({
-      kind: 'pyramid',
-      image: fakeImage([channelInfo('rgb', { samplesPerPixel: 3 })]),
-      enabledChannelIds: undefined,
-      autoContrast: true,
-    })
-    await loadPreviewImage('https://example.test/b.json', rgb.loaders, signal())
-    expect(rgb.loaders.computeAutoChannelContrast).not.toHaveBeenCalled()
-    expect(drawnChannels().map(({ id }) => id)).toEqual(['rgb'])
+      {
+        id: 'cd45',
+        name: 'CD45',
+        enabled: false,
+        color: [0, 255, 0],
+        window: { lo: 0, hi: 65535 },
+        autoContrast: true,
+        trueColor: false,
+        alphaFromIntensity: true,
+      },
+      {
+        id: 'rgb',
+        name: 'RGB',
+        enabled: true,
+        color: [255, 255, 255],
+        window: { lo: 0, hi: 65535 },
+        autoContrast: false,
+        trueColor: true,
+        alphaFromIntensity: true,
+      },
+    ])
+    expect(given.readRaster).not.toHaveBeenCalled()
+    expect(given.computeAutoChannelContrast).not.toHaveBeenCalled()
   })
 
-  it('draws an SVS slide from its thumbnail, as the minimap does', async () => {
+  it('reads a channel at the picture’s size, with the window auto-contrast gives it', async () => {
+    const image = fakeImage([channelInfo('dapi'), channelInfo('cd45')])
+    const given = loaders(pyramid(image))
+    const opened = await openPreviewImage('https://example.test/a.json', given, signal())
+
+    expect(await opened?.readChannel('cd45', signal())).toEqual({
+      raster: RASTER,
+      window: { lo: 100, hi: 900 },
+    })
+    const [loader, extent, frame] = given.readRaster.mock.calls[0] ?? []
+    expect(loader).toBe(image.channelLoaders[1]?.loader)
+    expect(extent).toEqual({ minX: 0, minY: 0, maxX: 4096, maxY: 2048 })
+    expect(frame).toEqual({ width: 512, height: 256 })
+    expect(vi.mocked(given.computeAutoChannelContrast).mock.calls[0]?.[0].info.id).toBe(
+      'cd45',
+    )
+  })
+
+  it('keeps a window whose auto-contrast fails', async () => {
+    const given = loaders(
+      pyramid(fakeImage([channelInfo('dapi')])),
+      vi.fn(async () => {
+        throw new Error('HTTP 500')
+      }),
+    )
+    const opened = await openPreviewImage('https://example.test/a.json', given, signal())
+
+    expect((await opened?.readChannel('dapi', signal()))?.window).toEqual({
+      lo: 0,
+      hi: 65535,
+    })
+  })
+
+  it('reads an SVS slide from its thumbnail, as the minimap does', async () => {
     const image = fakeImage([channelInfo('rgb', { samplesPerPixel: 3 })], {
       numLevels: 1,
       width: 40_000,
       height: 20_000,
       overview: true,
     })
-    const { loaders: given } = loaders({
-      kind: 'pyramid',
-      image,
-      enabledChannelIds: undefined,
-      autoContrast: false,
-    })
+    const given = loaders(pyramid(image, { autoContrast: false }))
+    const opened = await openPreviewImage('https://example.test/a.json', given, signal())
 
-    expect(
-      await loadPreviewImage('https://example.test/a.json', given, signal()),
-    ).not.toBe(null)
-    expect(drawnChannels()[0]?.loader.url).toBe('https://example.test/rgb-thumbnail.tif')
+    await opened?.readChannel('rgb', signal())
+    expect(given.readRaster.mock.calls[0]?.[0].url).toBe(
+      'https://example.test/rgb-thumbnail.tif',
+    )
   })
 
-  it('leaves an image without a small level to be opened, reading nothing', async () => {
-    // One level of 8,192 × 4,096 pixels: 32 megapixels.
-    const image = fakeImage([channelInfo('dapi')], {
-      numLevels: 1,
-      width: 8192,
-      height: 4096,
-    })
-    const { loaders: given } = loaders({
-      kind: 'pyramid',
-      image,
-      enabledChannelIds: undefined,
-      autoContrast: true,
-    })
-
-    const error = await loadPreviewImage(
+  it('leaves an image without a level of 2,048 × 2,048 or less to be opened', async () => {
+    const tooLarge = loaders(
+      pyramid(
+        fakeImage([channelInfo('dapi')], { numLevels: 1, width: 4096, height: 1025 }),
+      ),
+    )
+    const error = await openPreviewImage(
       'https://example.test/a.json',
-      given,
+      tooLarge,
       signal(),
     ).catch((caught: unknown) => caught)
 
@@ -282,102 +260,299 @@ describe('loadPreviewImage', () => {
     expect((error as PreviewUnavailableError).unavailable).toEqual({
       reason: 'image-too-large',
     })
-    expect(given.computeAutoChannelContrast).not.toHaveBeenCalled()
-    expect(composed.calls).toHaveLength(0)
-  })
+    expect(tooLarge.readRaster).not.toHaveBeenCalled()
 
-  it('draws four channels of 2,048 × 2,048 pixels, but not five', async () => {
-    const options = { numLevels: 1, width: 2048, height: 2048 }
-    const ids = ['a', 'b', 'c', 'd', 'e']
-    const picture = (enabled: readonly string[]) =>
-      loadPreviewImage(
-        'https://example.test/a.json',
-        loaders({
-          kind: 'pyramid',
-          image: fakeImage(
-            ids.map((id) => channelInfo(id)),
-            options,
-          ),
-          enabledChannelIds: enabled,
-          autoContrast: false,
-        }).loaders,
-        signal(),
-      )
-
-    expect(await picture(ids.slice(0, 4))).not.toBe(null)
-    await expect(picture(ids)).rejects.toBeInstanceOf(PreviewUnavailableError)
-  })
-
-  it('has no picture without an image, a pyramid or a channel on', async () => {
-    expect(
-      await loadPreviewImage(
-        'https://example.test/a.json',
-        loaders(null).loaders,
-        signal(),
+    const largest = loaders(
+      pyramid(
+        fakeImage([channelInfo('dapi')], { numLevels: 1, width: 2048, height: 2048 }),
       ),
+    )
+    expect(
+      await openPreviewImage('https://example.test/a.json', largest, signal()),
+    ).not.toBe(null)
+  })
+
+  it('has no picture without an image, a pyramid or a channel', async () => {
+    expect(
+      await openPreviewImage('https://example.test/a.json', loaders(null), signal()),
     ).toBe(null)
     expect(
-      await loadPreviewImage(
+      await openPreviewImage(
         'https://example.test/a.json',
         loaders({
           kind: 'flat',
           image: { url: 'https://example.test/tissue.png' } as never,
-        }).loaders,
+        }),
         signal(),
       ),
     ).toBe(null)
     expect(
-      await loadPreviewImage(
+      await openPreviewImage(
         'https://example.test/a.json',
-        loaders({
-          kind: 'pyramid',
-          image: fakeImage([channelInfo('dapi')]),
-          enabledChannelIds: [],
-          autoContrast: true,
-        }).loaders,
+        loaders(pyramid(fakeImage([]))),
         signal(),
       ),
     ).toBe(null)
-    expect(composed.calls).toHaveLength(0)
-  })
-
-  it('reports a failed read, and lets the compositor go', async () => {
-    composed.failure = new Error('A tile of dapi could not be read: HTTP 503')
-    const { loaders: given } = loaders({
-      kind: 'pyramid',
-      image: fakeImage([channelInfo('dapi')]),
-      enabledChannelIds: undefined,
-      autoContrast: false,
-    })
-
-    await expect(
-      loadPreviewImage('https://example.test/a.json', given, signal()),
-    ).rejects.toThrow('HTTP 503')
-    expect(composed.calls[0]?.disposed).toBe(true)
   })
 
   it('stops when aborted', async () => {
     const controller = new AbortController()
-    const { loaders: given } = loaders({
-      kind: 'pyramid',
-      image: fakeImage([channelInfo('dapi')]),
-      enabledChannelIds: undefined,
-      autoContrast: false,
-    })
+    const given = loaders(pyramid(fakeImage([channelInfo('dapi')])))
     given.loadPanelImage.mockImplementation(async () => {
       controller.abort()
-      return {
-        kind: 'pyramid',
-        image: fakeImage([channelInfo('dapi')]),
-        enabledChannelIds: undefined,
-        autoContrast: false,
-      }
+      return pyramid(fakeImage([channelInfo('dapi')]))
     })
 
     await expect(
-      loadPreviewImage('https://example.test/a.json', given, controller.signal),
+      openPreviewImage('https://example.test/a.json', given, controller.signal),
     ).rejects.toThrow()
-    expect(composed.calls).toHaveLength(0)
+  })
+})
+
+function channel(
+  id: string,
+  extra: Partial<PreviewImageChannel> = {},
+): PreviewImageChannel {
+  return {
+    id,
+    name: id.toUpperCase(),
+    enabled: false,
+    color: [255, 255, 255],
+    window: { lo: 0, hi: 1000 },
+    autoContrast: false,
+    trueColor: false,
+    alphaFromIntensity: true,
+    ...extra,
+  }
+}
+
+function picture(
+  channels: readonly PreviewImageChannel[],
+  extra: Partial<PreviewPicture> = {},
+): PreviewPicture {
+  return {
+    info: { width: 2, height: 1, channels },
+    rasters: new Map(),
+    windows: new Map(),
+    ...extra,
+  }
+}
+
+function style(
+  id: string,
+  extra: Partial<PreviewChannelStyle> = {},
+): PreviewChannelStyle {
+  return {
+    id,
+    color: [255, 255, 255],
+    window: { lo: 0, hi: 255 },
+    trueColor: false,
+    alphaFromIntensity: true,
+    ...extra,
+  }
+}
+
+describe('previewChannelStyles', () => {
+  const channels = [
+    channel('dapi', { enabled: true, color: [0, 0, 255] }),
+    channel('cd45', { autoContrast: true }),
+    channel('ki67', { enabled: true }),
+  ]
+  const dapi = {
+    // Matched by name, case aside.
+    name: 'dapi',
+    enabled: true,
+    color: [0, 255, 255] as const,
+    window: { lo: 5, hi: 50 },
+  }
+  const main = [
+    dapi,
+    {
+      name: 'CD45',
+      enabled: true,
+      color: [0, 255, 0] as const,
+      window: { lo: 7, hi: 70 },
+    },
+    {
+      name: 'KI67',
+      enabled: false,
+      color: [255, 0, 0] as const,
+      window: { lo: 1, hi: 2 },
+    },
+  ]
+
+  it('shows the image’s own channels while the main view shows no image', () => {
+    expect(
+      previewChannelStyles(
+        picture(channels),
+        { main: null, contrast: 'main' },
+        false,
+      ).map(({ id, color, window }) => [id, color, window]),
+    ).toEqual([
+      ['dapi', [0, 0, 255], { lo: 0, hi: 1000 }],
+      ['ki67', [255, 255, 255], { lo: 0, hi: 1000 }],
+    ])
+  })
+
+  it('shows the main view’s channels in its colours, in each image’s own windows', () => {
+    const styles = previewChannelStyles(
+      picture(channels, { windows: new Map([['cd45', { lo: 3, hi: 30 }]]) }),
+      { main, contrast: 'own' },
+      false,
+    )
+
+    expect(styles.map(({ id, color, window }) => [id, color, window])).toEqual([
+      ['dapi', [0, 255, 255], { lo: 0, hi: 1000 }],
+      ['cd45', [0, 255, 0], { lo: 3, hi: 30 }],
+    ])
+    // CD45's own window is read with its raster.
+    expect(
+      previewChannelStyles(picture(channels), { main, contrast: 'own' }, false)[1]
+        ?.window,
+    ).toBe(null)
+  })
+
+  it('takes the main view’s windows across images, and always for the open one', () => {
+    const shared = previewChannelStyles(
+      picture(channels),
+      { main, contrast: 'main' },
+      false,
+    )
+    const open = previewChannelStyles(picture(channels), { main, contrast: 'own' }, true)
+
+    for (const styles of [shared, open]) {
+      expect(styles.map(({ id, window }) => [id, window])).toEqual([
+        ['dapi', { lo: 5, hi: 50 }],
+        ['cd45', { lo: 7, hi: 70 }],
+      ])
+    }
+  })
+
+  it('keeps what the image opens with for a channel the main view lacks', () => {
+    const styles = previewChannelStyles(
+      picture(channels),
+      { main: [dapi], contrast: 'main' },
+      false,
+    )
+
+    expect(styles.map(({ id, color, window }) => [id, color, window])).toEqual([
+      ['dapi', [0, 255, 255], { lo: 5, hi: 50 }],
+      ['ki67', [255, 255, 255], { lo: 0, hi: 1000 }],
+    ])
+  })
+})
+
+describe('previewChannelsToRead', () => {
+  it('reads a shown channel without a raster, or without its own window', () => {
+    const styles = [
+      style('dapi'),
+      style('cd45', { window: null }),
+      style('rgb', { window: null, trueColor: true }),
+    ]
+    const read = picture([], {
+      rasters: new Map([
+        ['dapi', RASTER],
+        ['cd45', RASTER],
+      ]),
+    })
+
+    expect(previewChannelsToRead(picture([]), styles)).toEqual(['dapi', 'cd45', 'rgb'])
+    // CD45 has its raster but no window yet; RGB needs none.
+    expect(previewChannelsToRead(read, styles)).toEqual(['cd45', 'rgb'])
+  })
+})
+
+describe('tintPreviewPicture', () => {
+  it('colours a channel as the main view’s canvas colours a tile', () => {
+    const values = new Uint16Array([0, 250, 500, 1000])
+    const opaque = style('dapi', {
+      color: [0, 128, 255],
+      window: { lo: 0, hi: 1000 },
+      alphaFromIntensity: false,
+    })
+    const tinted = tintPreviewPicture(
+      {
+        info: { width: 4, height: 1, channels: [] },
+        rasters: new Map([['dapi', { kind: 'samples', values }]]),
+      },
+      [opaque],
+    )
+
+    // An opaque channel matches numericPixelsToRgba, but leaves 0 unpainted.
+    const expected = numericPixelsToRgba(values, 4, 1, {
+      displayWindow: { lo: 0, hi: 1000 },
+      color: [0, 128, 255],
+      alphaFromIntensity: false,
+    }).rgba
+    expect([...tinted.slice(4)]).toEqual([...expected.slice(4)])
+    expect([...tinted.slice(0, 4)]).toEqual([0, 0, 0, 0])
+  })
+
+  it('adds channels, as the canvas’s lighter blending does', () => {
+    const tinted = tintPreviewPicture(
+      {
+        info: { width: 2, height: 1, channels: [] },
+        rasters: new Map<string, PreviewChannelRaster>([
+          ['red', { kind: 'samples', values: new Uint8Array([255, 0]) }],
+          ['blue', { kind: 'samples', values: new Uint8Array([255, 255]) }],
+          ['rgb', { kind: 'rgba', rgba: new Uint8ClampedArray(8) }],
+        ]),
+      },
+      [
+        style('red', { color: [255, 0, 0] }),
+        style('blue', { color: [0, 0, 255] }),
+        // Uncovered: adds nothing.
+        style('rgb', { window: null, trueColor: true }),
+        // Not read yet: not drawn.
+        style('missing', { color: [0, 255, 0] }),
+      ],
+    )
+
+    expect([...tinted]).toEqual([255, 0, 255, 255, 0, 0, 255, 255])
+  })
+
+  it('draws an RGB channel as stored, and a float channel’s gaps transparent', () => {
+    const tinted = tintPreviewPicture(
+      {
+        info: { width: 2, height: 1, channels: [] },
+        rasters: new Map<string, PreviewChannelRaster>([
+          ['f', { kind: 'samples', values: new Float32Array([Number.NaN, 0]) }],
+          [
+            'rgb',
+            { kind: 'rgba', rgba: new Uint8ClampedArray([0, 0, 0, 0, 10, 20, 30, 255]) },
+          ],
+        ]),
+      },
+      [style('f', { window: { lo: 0, hi: 1 } }), style('rgb', { trueColor: true })],
+    )
+
+    expect([...tinted]).toEqual([0, 0, 0, 0, 10, 20, 30, 255])
+  })
+})
+
+describe('mainPreviewChannels', () => {
+  it('names each of the main view’s channels with its shown state, colour and window', () => {
+    const image = fakeImage([channelInfo('dapi'), channelInfo('cd45')])
+
+    expect(
+      mainPreviewChannels(image.channelLoaders, [
+        {
+          id: 'cd45',
+          enabled: true,
+          color: [0, 255, 0],
+          contrastMin: 4,
+          contrastMax: 40,
+        },
+      ]),
+    ).toEqual([
+      {
+        name: 'DAPI',
+        enabled: false,
+        color: [255, 255, 255],
+        window: { lo: 0, hi: 65535 },
+      },
+      { name: 'CD45', enabled: true, color: [0, 255, 0], window: { lo: 4, hi: 40 } },
+    ])
   })
 })
 

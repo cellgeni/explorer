@@ -7002,7 +7002,7 @@ test('shows a collection section’s image beside the open one without opening i
   await expect.poll(() => linkValue(page, 'compare')).toBe(`${folder}b.ome.zarr`)
 })
 
-test('previews each image of a collection in the bar, in its own channels @smoke', async ({
+test('previews each image of a collection in the bar, in the main view’s channels @smoke', async ({
   baseURL,
   page,
 }) => {
@@ -7056,6 +7056,26 @@ test('previews each image of a collection in the bar, in its own channels @smoke
     )
     .toBe(true)
   await expect(bar.getByText('No cells to preview')).toHaveCount(0)
+
+  // A's picture follows the main view's channels; B, whose channel the main
+  // view does not have, keeps its own.
+  const image = await openControls(page, 'image')
+  await image.getByRole('checkbox', { name: 'membrane' }).uncheck()
+  await expect
+    .poll(async () => {
+      const [red = 0, green = -1, blue = -1] = await meanCanvasColour(picture('A'))
+      return red > 20 && green === 0 && blue === 0
+    })
+    .toBe(true)
+  const [red = -1, green = -1, blue = 0] = await meanCanvasColour(picture('B'))
+  expect({ red, green, blue: blue > 20 }).toEqual({ red: 0, green: 0, blue: true })
+
+  // The main view's contrast is offered, and kept in the link.
+  const contrast = bar.getByRole('button', { name: "Use the main view's contrast" })
+  await expect(contrast).toHaveAttribute('aria-pressed', 'false')
+  await contrast.click()
+  await expect(contrast).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => linkValue(page, 'collectionContrast')).toBe('main')
 })
 
 test('draws an imported label mask and WKT outlines over an image @smoke @cross-browser', async ({
