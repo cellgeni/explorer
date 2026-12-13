@@ -18,7 +18,9 @@ Both become platform `visium`. Visium HD has its own page:
 
 `detectSpatialDataset` (`src/datasets/datasetFactory.ts`) tries standard
 Visium after the `experiment.xenium`, `experiment.spatial`, and root Zarr
-metadata probes, and before the Visium HD tiers. Six `HEAD` requests run in
+metadata probes, and before the Visium HD tiers. A Visium folder makes one
+`HEAD` for Visium HD's 8 µm positions file alongside the Zarr probes
+([Visium HD › Detection](visium-hd.md#detection)). Six `HEAD` requests run in
 parallel (`probeVisiumOutputs`):
 
 | Path                                | Needed                                   |

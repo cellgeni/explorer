@@ -8,14 +8,21 @@ for the 2 µm design decision see
 
 ## Detection
 
-Visium HD is the last platform `detectSpatialDataset`
-(`src/datasets/datasetFactory.ts`) tries: after the `.h5ad`, Zarr, and TIFF
-URL checks, the `experiment.xenium` probe, and the root Zarr metadata probes.
+`detectSpatialDataset` (`src/datasets/datasetFactory.ts`) sends a `HEAD` for
+the 8 µm tier's `binned_outputs/square_008um/spatial/tissue_positions.parquet`
+alongside the root Zarr metadata probes, after the `.h5ad`, Zarr, and TIFF URL
+checks and the `experiment.xenium` and `experiment.spatial` probes, so Xenium
+and Atera folders make no extra request. When it succeeds, the tiers below are
+probed next; otherwise they are probed last, after the standard Visium and
+MERSCOPE probes, with the 8 µm positions probe's answer reused. On the
+reference, detection takes 23 requests (21 `HEAD`) in 4 rounds; with the
+tiers probed last for every folder it took 33 (31 `HEAD`) in 5.
 
 - **Bin tiers.** Three `HEAD` requests for each tier in `VISIUM_HD_BINS` (2, 8,
-  16 µm), all nine sent together with the segmented-output probes below, so
-  detection takes one round of requests rather than four. A tier counts as
-  present only when all three succeed (`visiumHdRequiredBinPaths`):
+  16 µm), less the 8 µm positions file already probed, all sent together with
+  the segmented-output probes below, so the tiers take one round of requests
+  rather than four. A tier counts as present only when all three succeed
+  (`visiumHdRequiredBinPaths`):
   - `binned_outputs/square_XXXum/spatial/tissue_positions.parquet` for 8 and
     16 µm; for 2 µm, whose positions file is not read,
     `binned_outputs/square_002um/filtered_feature_bc_matrix/barcodes.tsv.gz`
