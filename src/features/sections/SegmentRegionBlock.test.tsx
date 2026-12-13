@@ -137,6 +137,8 @@ describe('SegmentRegionBlock', () => {
 
     expect(color).toHaveAttribute('type', 'color')
     expect(color).not.toHaveAttribute('aria-label')
+    // Its one label (a11y-ui review ISS-198).
+    expect((color as HTMLInputElement).labels).toHaveLength(1)
     expect(screen.getByText('Preview colour', { selector: 'label' })).toBeVisible()
   })
 

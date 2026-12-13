@@ -651,12 +651,12 @@ function SegmentPreview({
         </li>
       </ul>
       {/* Named on screen, as the fields around it are (a11y-ui review
-          ISS-191). */}
+          ISS-191), by its only label: the swatch is not one (ISS-198). */}
       <div className="ui-field">
         <label htmlFor={colorId} className="ui-field-label">
           Preview colour
         </label>
-        <label
+        <span
           className="annotation-color-picker"
           style={{ '--annotation-color': model.previewColor } as CSSProperties}
         >
@@ -671,7 +671,7 @@ function SegmentPreview({
             }}
           />
           <span className="annotation-color-swatch" aria-hidden="true" />
-        </label>
+        </span>
       </div>
       <p className="segmentation-status" role="status">
         {result.updating ? 'Computing masks...' : result.summary}
