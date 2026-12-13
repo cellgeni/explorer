@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { testSegmentRegionModel as segmentRegion } from '../../test/sectionModels'
 import { runAnnouncement } from '../segmentation/segmentRegionModel'
@@ -151,5 +151,132 @@ describe('SegmentRegionBlock', () => {
       expect(button).toHaveTextContent(/^$/)
       expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     }
+  })
+
+  // Controls that took themselves away left focus on the page (a11y-ui
+  // review ISS-185).
+  describe('hands focus on', () => {
+    function press(name: string) {
+      const button = screen.getByRole('button', { name })
+      button.focus()
+      fireEvent.click(button)
+    }
+
+    it('from Run to the question, the progress, and the preview', () => {
+      const { rerender } = render(<SegmentRegionBlock model={segmentRegion()} />)
+      const show = (changes: Partial<SegmentRegionModel>) => {
+        rerender(<SegmentRegionBlock model={segmentRegion(changes)} />)
+      }
+
+      press('Run')
+      show({ status: { kind: 'confirm-download' } })
+      expect(screen.getByRole('button', { name: 'Download' })).toHaveFocus()
+
+      press('Download')
+      show({ status: downloading(0) })
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+
+      show({ status: downloading(0.5) })
+      show({ result: RESULT })
+      expect(screen.getByRole('checkbox', { name: 'Cellpose-SAM preview' })).toHaveFocus()
+    })
+
+    it('back to Run from Cancel, the preview, the replace question and Remove Model', () => {
+      const { rerender } = render(
+        <SegmentRegionBlock model={segmentRegion({ status: downloading(0.2) })} />,
+      )
+      const show = (changes: Partial<SegmentRegionModel>) => {
+        rerender(<SegmentRegionBlock model={segmentRegion(changes)} />)
+      }
+      const run = () => screen.getAllByRole('button', { name: 'Run' })[0]
+
+      press('Cancel')
+      show({})
+      expect(run()).toHaveFocus()
+
+      show({ status: { kind: 'confirm-size', width: 3_000, height: 3_000 } })
+      press('Cancel')
+      show({})
+      expect(run()).toHaveFocus()
+
+      show({ result: RESULT })
+      press('Remove the preview')
+      show({})
+      expect(run()).toHaveFocus()
+
+      show({ result: RESULT, confirmingReplace: true })
+      press('Cancel')
+      show({ result: RESULT })
+      expect(screen.getByRole('button', { name: 'Use as Segmentation' })).toHaveFocus()
+
+      show({ result: RESULT, confirmingReplace: true })
+      press('Replace')
+      show({})
+      expect(run()).toHaveFocus()
+
+      press('Remove Model')
+      show({ modelKept: false })
+      expect(run()).toHaveFocus()
+    })
+
+    it("within an input, from an `x` to the next and to Add, and from Add to the channel's `x`", () => {
+      const { rerender } = render(
+        <SegmentRegionBlock
+          model={segmentRegion({
+            inputs: [{ channels: ['dapi', 'cd45'], merge: 'max' }],
+          })}
+        />,
+      )
+      const show = (channels: string[]) => {
+        rerender(
+          <SegmentRegionBlock
+            model={segmentRegion({ inputs: [{ channels, merge: 'max' }] })}
+          />,
+        )
+      }
+
+      press('Remove DAPI from input 1')
+      show(['cd45'])
+      expect(
+        screen.getByRole('button', { name: 'Remove CD45 from input 1' }),
+      ).toHaveFocus()
+
+      press('Remove CD45 from input 1')
+      show([])
+      const add = screen.getByRole('combobox', { name: 'Add to input 1' })
+      expect(add).toHaveFocus()
+
+      fireEvent.change(add, { target: { value: 'dapi' } })
+      show(['dapi'])
+      fireEvent.change(screen.getByRole('combobox', { name: 'Add to input 1' }), {
+        target: { value: 'cd45' },
+      })
+      show(['dapi', 'cd45'])
+      expect(
+        screen.getByRole('button', { name: 'Remove CD45 from input 1' }),
+      ).toHaveFocus()
+    })
+
+    it('from Add Input, once it has gone, to the new input', () => {
+      const two = [
+        { channels: ['dapi'], merge: 'max' as const },
+        { channels: ['cd45'], merge: 'max' as const },
+      ]
+      const { rerender } = render(
+        <SegmentRegionBlock model={segmentRegion({ inputs: two })} />,
+      )
+
+      press('Add Input')
+      rerender(
+        <SegmentRegionBlock
+          model={segmentRegion({
+            inputs: [...two, { channels: ['dapi'], merge: 'max' }],
+          })}
+        />,
+      )
+
+      expect(screen.queryByRole('button', { name: 'Add Input' })).not.toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Add to input 3' })).toHaveFocus()
+    })
   })
 })

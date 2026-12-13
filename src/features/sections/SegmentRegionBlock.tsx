@@ -1,5 +1,6 @@
-import { useId, type CSSProperties } from 'react'
+import { useId, useRef, type CSSProperties } from 'react'
 import { CloseIcon, NumberField, Select } from '../../components/ui'
+import { nthOrLast, useKeepFocus } from '../../components/ui/useKeepFocus'
 import {
   CELLPOSE_INPUT_COUNT,
   CELLPOSE_SAM_MODEL,
@@ -29,6 +30,15 @@ function side(pixels: number): string {
   return Math.sqrt(pixels).toLocaleString()
 }
 
+// Where focus goes when a control of the group takes itself away or turns
+// itself off (a11y-ui review ISS-185): what the run asks or shows, else
+// Run; the preview once a run ends; Use as Segmentation after its question;
+// the newest input once Add Input has gone.
+type FocusTarget = 'run' | 'result' | 'use' | 'input'
+type KeepFocus = (target: FocusTarget) => void
+
+const FOCUS_TARGETS: readonly FocusTarget[] = ['run', 'result', 'use', 'input']
+
 export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionModel }) {
   const { status, result } = model
   const running = status.kind === 'running'
@@ -42,9 +52,38 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
     model.regionSize === null ||
     model.sizeDecision === 'refuse' ||
     noChannels
+  const groupRef = useRef<HTMLDivElement>(null)
+  const runRef = useRef<HTMLButtonElement>(null)
+  const handOn = useKeepFocus((index) => {
+    const group = groupRef.current
+    if (group === null) return null
+    const target = FOCUS_TARGETS[index] ?? 'run'
+    const find = (selector: string) => group.querySelector<HTMLElement>(selector)
+    const newest = [...group.querySelectorAll<HTMLElement>('.segment-region-input')].at(
+      -1,
+    )
+
+    return (
+      find('.segment-region-question button') ??
+      find('.segmentation-cells-progress button') ??
+      (target === 'result' && status.kind !== 'error'
+        ? find('.segment-region-preview-toggle input')
+        : null) ??
+      (target === 'use' ? find('.segment-region-use') : null) ??
+      (target === 'input'
+        ? (newest?.querySelector<HTMLElement>('select') ??
+          nthOrLast(newest?.querySelectorAll<HTMLElement>('button'), Infinity))
+        : null) ??
+      runRef.current
+    )
+  })
+  const keepFocus: KeepFocus = (target) => {
+    handOn(FOCUS_TARGETS.indexOf(target))
+  }
 
   return (
     <div
+      ref={groupRef}
       className="segmentation-cells segment-region"
       role="group"
       aria-label="Segment Region"
@@ -74,7 +113,10 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
             className="secondary-action"
             title={`Add an input; ${CELLPOSE_SAM_MODEL.name} takes up to ${CELLPOSE_INPUT_COUNT.toString()}`}
             disabled={running}
-            onClick={model.onAddInput}
+            onClick={() => {
+              keepFocus('input')
+              model.onAddInput()
+            }}
           >
             Add Input
           </button>
@@ -216,12 +258,16 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       </div>
       <div className="roi-action-row">
         <button
+          ref={runRef}
           type="button"
           className="secondary-action"
           title={`Run ${CELLPOSE_SAM_MODEL.name} on the region`}
           disabled={runDisabled}
           aria-describedby={noChannels ? runReasonId : undefined}
-          onClick={model.onRun}
+          onClick={() => {
+            keepFocus('run')
+            model.onRun()
+          }}
         >
           Run
         </button>
@@ -232,14 +278,14 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           Add a channel to an input to run.
         </small>
       ) : null}
-      <SegmentRunStatusBlock model={model} />
+      <SegmentRunStatusBlock model={model} keepFocus={keepFocus} />
       {/* Always there, so each step is announced; only at whole steps and
           every 10%, as the line above changes with each megabyte and tile
           (a11y-ui review ISS-186). */}
       <p className="visually-hidden" role="status">
         {runAnnouncement(model.status)}
       </p>
-      {result === null ? null : <SegmentPreview model={model} />}
+      {result === null ? null : <SegmentPreview model={model} keepFocus={keepFocus} />}
       <p className="segmentation-status">
         {model.modelKept === true
           ? `${CELLPOSE_SAM_MODEL.name} (${MODEL_SIZE}) is kept in this browser.`
@@ -252,7 +298,10 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
             className="secondary-action"
             title={`Delete ${CELLPOSE_SAM_MODEL.name} from this browser; it downloads again when next run`}
             disabled={running}
-            onClick={model.onRemoveModel}
+            onClick={() => {
+              keepFocus('run')
+              model.onRemoveModel()
+            }}
           >
             Remove Model
           </button>
@@ -277,6 +326,16 @@ function SegmentInput({
   readonly disabled: boolean
 }) {
   const input = model.inputs[index]
+  const groupRef = useRef<HTMLDivElement>(null)
+  // A removed channel hands focus to the next `x`, then to Add; the last
+  // channel added, as Add goes, to its `x` (a11y-ui review ISS-185).
+  const keepFocus = useKeepFocus(
+    (at) =>
+      nthOrLast(
+        groupRef.current?.querySelectorAll<HTMLElement>('.custom-layer-remove'),
+        at,
+      ) ?? groupRef.current?.querySelector<HTMLElement>('select'),
+  )
 
   if (input === undefined) return null
 
@@ -289,6 +348,7 @@ function SegmentInput({
 
   return (
     <div
+      ref={groupRef}
       className="segment-region-input"
       role="group"
       aria-label={`Input ${(index + 1).toString()}`}
@@ -306,6 +366,7 @@ function SegmentInput({
                 title={`Remove ${label(key)} from ${name}`}
                 disabled={disabled}
                 onClick={() => {
+                  keepFocus(input.channels.indexOf(key))
                   model.onRemoveInputChannel(index, key)
                 }}
               >
@@ -326,7 +387,9 @@ function SegmentInput({
             ...addable.map((option) => ({ value: option.key, label: option.label })),
           ]}
           onChange={(key) => {
-            if (key !== '') model.onAddInputChannel(index, key)
+            if (key === '') return
+            keepFocus(input.channels.length)
+            model.onAddInputChannel(index, key)
           }}
         />
       )}
@@ -346,7 +409,13 @@ function SegmentInput({
   )
 }
 
-function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }) {
+function SegmentRunStatusBlock({
+  model,
+  keepFocus,
+}: {
+  readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
+}) {
   const { status } = model
 
   switch (status.kind) {
@@ -354,7 +423,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
       return null
     case 'confirm-size':
       return (
-        <div className="segmentation-cells-confirm" role="alert">
+        <div className="segmentation-cells-confirm segment-region-question" role="alert">
           <p>
             The region is {status.width.toLocaleString()} ×{' '}
             {status.height.toLocaleString()} px, over {side(REGION_ASK_PIXELS)} ×{' '}
@@ -362,6 +431,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
           </p>
           <ConfirmButtons
             model={model}
+            keepFocus={keepFocus}
             confirm="Run"
             confirmTitle="Run on the whole region"
           />
@@ -369,13 +439,14 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
       )
     case 'confirm-download':
       return (
-        <div className="segmentation-cells-confirm" role="alert">
+        <div className="segmentation-cells-confirm segment-region-question" role="alert">
           <p>
             {CELLPOSE_SAM_MODEL.name} downloads {MODEL_SIZE} once, from Hugging Face, and
             is kept in this browser. Download?
           </p>
           <ConfirmButtons
             model={model}
+            keepFocus={keepFocus}
             confirm="Download"
             confirmTitle={`Download ${CELLPOSE_SAM_MODEL.name} and run it on the region`}
           />
@@ -394,7 +465,14 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
             type="button"
             className="secondary-action"
             title="Stop the run"
-            onClick={model.onCancel}
+            onFocus={() => {
+              // Held while the run lasts, so its end hands focus on.
+              keepFocus('result')
+            }}
+            onClick={() => {
+              keepFocus('run')
+              model.onCancel()
+            }}
           >
             Cancel
           </button>
@@ -411,10 +489,12 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
 
 function ConfirmButtons({
   model,
+  keepFocus,
   confirm,
   confirmTitle,
 }: {
   readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
   readonly confirm: string
   readonly confirmTitle: string
 }) {
@@ -424,7 +504,10 @@ function ConfirmButtons({
         type="button"
         className="secondary-action"
         title={confirmTitle}
-        onClick={model.onConfirm}
+        onClick={() => {
+          keepFocus('run')
+          model.onConfirm()
+        }}
       >
         {confirm}
       </button>
@@ -432,7 +515,10 @@ function ConfirmButtons({
         type="button"
         className="secondary-action"
         title="Do not run"
-        onClick={model.onCancel}
+        onClick={() => {
+          keepFocus('run')
+          model.onCancel()
+        }}
       >
         Cancel
       </button>
@@ -440,7 +526,13 @@ function ConfirmButtons({
   )
 }
 
-function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
+function SegmentPreview({
+  model,
+  keepFocus,
+}: {
+  readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
+}) {
   const { result } = model
   const colorId = useId()
 
@@ -468,7 +560,10 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               className="custom-layer-remove"
               aria-label="Remove the preview"
               title="Remove the preview"
-              onClick={model.onClearPreview}
+              onClick={() => {
+                keepFocus('run')
+                model.onClearPreview()
+              }}
             >
               <CloseIcon />
             </button>
@@ -520,7 +615,10 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               type="button"
               className="secondary-action"
               title="Make the preview the image's segmentation"
-              onClick={model.onConfirmReplace}
+              onClick={() => {
+                keepFocus('run')
+                model.onConfirmReplace()
+              }}
             >
               Replace
             </button>
@@ -528,7 +626,10 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               type="button"
               className="secondary-action"
               title="Keep the imported segmentation"
-              onClick={model.onCancelReplace}
+              onClick={() => {
+                keepFocus('use')
+                model.onCancelReplace()
+              }}
             >
               Cancel
             </button>
@@ -539,7 +640,7 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
         {model.onUseAsSegmentation === null ? null : (
           <button
             type="button"
-            className="secondary-action"
+            className="secondary-action segment-region-use"
             title="Make the preview the image's segmentation, so Measure Cells can measure it"
             onClick={model.onUseAsSegmentation}
           >
