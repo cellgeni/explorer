@@ -136,6 +136,11 @@ Measured live:
       **DECISION** (2026-12-11, Claude): each plugin is a build asset
       fetched the first time a dataset needs it (6 KB to 826 KB each, 3.9 MB
       in all), not part of the worker.
-- [ ] The 10x matrix and Visium HD `feature_slice.h5` readers in the H5 file
+- [x] The 10x matrix and Visium HD `feature_slice.h5` readers in the H5 file
       worker do not check filters, so a plugin-filtered dataset there would
-      read as zeros; 10x writes them with gzip.
+      read as zeros; 10x writes them with gzip. **Not pursued.**
+      **DECISION** (2026-12-13, the user): 10x's own files need no plugin.
+      Checked that day: a Xenium `cell_feature_matrix.h5`, a Space Ranger
+      4.0.1 `segmented_outputs/filtered_feature_cell_matrix.h5` and a
+      `feature_slice.h5` (55,902 datasets) use only shuffle and gzip; only a
+      file compressed again by another tool would have a plugin filter.
