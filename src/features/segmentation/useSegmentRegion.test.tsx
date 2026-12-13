@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { micrometers, type BBox } from '../../data/coords'
 import type { MorphologyImage } from '../../data/morphologyImage'
 import type { SegmentationSource } from '../../datasets/segmentationSource'
+import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset'
 import { parseNpyHeader } from '../../numpy/npyFormat'
 import { masksToFlows } from '../../segmentation/cellposeMasks'
 import type { CellposeSegmenter } from '../../segmentation/cellposeSegmenter'
+import type { RunOutlineKind, RunSegmentation } from './segmentComparisonModel'
 import { useSegmentRegion, type UseSegmentRegionInput } from './useSegmentRegion'
 
 // A 64 x 64 image at 1 µm/px in one tile, and a stub of the network whose
@@ -208,7 +210,7 @@ describe('useSegmentRegion', () => {
 
     await runPreview(hook)
     act(() => {
-      hook.result.current.model?.onUseAsSegmentation()
+      hook.result.current.model?.onUseAsSegmentation?.()
     })
 
     const source = onUseAsSegmentation.mock.calls[0]?.[0]
@@ -280,5 +282,157 @@ describe('useSegmentRegion', () => {
     expect(
       setup({ image: null, linkSettings: 'diameter:30' }).hook.result.current.link,
     ).toBe('diameter:30')
+  })
+})
+
+// A run's outline of a box, in µm, which is the image's pixels here.
+function box(id: string, x0: number, y0: number, x1: number, y1: number): SpatialElement {
+  return {
+    id,
+    geometry: {
+      kind: 'polygon',
+      rings: [
+        [
+          { x: micrometers(x0), y: micrometers(y0) },
+          { x: micrometers(x1), y: micrometers(y0) },
+          { x: micrometers(x1), y: micrometers(y1) },
+          { x: micrometers(x0), y: micrometers(y1) },
+        ],
+      ],
+    },
+  }
+}
+
+// The run's cells: the stub's two squares, the second two pixels wider; its
+// nuclei: the first square's top half.
+function runSegmentation(
+  load?: (kind: RunOutlineKind) => Promise<ElementBatch>,
+): RunSegmentation & { readonly load: ReturnType<typeof vi.fn> } {
+  return {
+    kinds: ['cells', 'nuclei'],
+    limit: 1000,
+    load: vi.fn((kind: RunOutlineKind) =>
+      load === undefined
+        ? Promise.resolve({
+            elements:
+              kind === 'cells'
+                ? [box('a', 10, 10, 20, 20), box('b', 35, 30, 49, 42)]
+                : [box('a-nucleus', 10, 10, 20, 15)],
+          })
+        : load(kind),
+    ),
+  }
+}
+
+describe('useSegmentRegion on a run’s image (plan 45, M3)', () => {
+  it('matches the preview with the run’s cells, and again for new thresholds without reading them', async () => {
+    const run = runSegmentation()
+    const { hook } = setup({ onUseAsSegmentation: null, runSegmentation: run })
+
+    await runPreview(hook)
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.comparison).toEqual({
+        kind: 'ready',
+        agreement: {
+          previewCells: 2,
+          referenceCells: 2,
+          matched: 2,
+          f1: 1,
+          medianIou: (1 + 144 / 168) / 2,
+          split: 0,
+          merged: 0,
+        },
+      })
+    })
+    expect(run.load).toHaveBeenCalledTimes(1)
+    expect(run.load.mock.calls[0]?.slice(0, 2)).toEqual([
+      'cells',
+      { minX: 0, maxX: SIZE, minY: 0, maxY: SIZE },
+    ])
+    expect(hook.result.current.model?.onUseAsSegmentation).toBeNull()
+    expect(hook.result.current.model?.compareOptions).toEqual([
+      { value: 'cells', label: 'Cells' },
+      { value: 'nuclei', label: 'Nuclei' },
+    ])
+
+    act(() => {
+      hook.result.current.model?.onMasksChange({ minSize: 120 })
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.comparison).toMatchObject({
+        kind: 'ready',
+        agreement: { previewCells: 1, referenceCells: 2, matched: 1 },
+      })
+    })
+    expect(run.load).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the run’s nuclei under Compare with', async () => {
+    const run = runSegmentation()
+    const { hook } = setup({ onUseAsSegmentation: null, runSegmentation: run })
+
+    await runPreview(hook)
+    await waitFor(() => {
+      expect(hook.result.current.model?.comparison?.kind).toBe('ready')
+    })
+    act(() => {
+      hook.result.current.model?.onCompareChange('nuclei')
+    })
+
+    expect(hook.result.current.model?.compare).toBe('nuclei')
+    expect(hook.result.current.model?.comparison).toEqual({ kind: 'reading' })
+    await waitFor(() => {
+      // Half the first cell: an IoU of 0.5, which pairs, as compare.py's does.
+      expect(hook.result.current.model?.comparison).toMatchObject({
+        kind: 'ready',
+        agreement: { referenceCells: 1, matched: 1, medianIou: 0.5 },
+      })
+    })
+    expect(run.load.mock.calls.map(([kind]) => kind as string)).toEqual([
+      'cells',
+      'nuclei',
+    ])
+  })
+
+  it('says when the region holds more of the run’s cells than the limit, or the read fails', async () => {
+    const overLimit = setup({
+      onUseAsSegmentation: null,
+      runSegmentation: runSegmentation(() =>
+        Promise.resolve({ elements: [], overLimit: { count: 5000 } }),
+      ),
+    }).hook
+
+    await runPreview(overLimit)
+    await waitFor(() => {
+      expect(overLimit.result.current.model?.comparison).toEqual({
+        kind: 'over-limit',
+        count: 5000,
+      })
+    })
+    expect(overLimit.result.current.model?.compareLimit).toBe(1000)
+
+    const failing = setup({
+      onUseAsSegmentation: null,
+      runSegmentation: runSegmentation(() => Promise.reject(new Error('HTTP 403'))),
+    }).hook
+
+    await runPreview(failing)
+    await waitFor(() => {
+      expect(failing.result.current.model?.comparison).toEqual({
+        kind: 'error',
+        message: 'HTTP 403',
+      })
+    })
+  })
+
+  it('matches nothing on an image source', async () => {
+    const { hook } = setup()
+
+    await runPreview(hook)
+
+    expect(hook.result.current.model?.comparison).toBeNull()
+    expect(hook.result.current.model?.compareOptions).toEqual([])
   })
 })

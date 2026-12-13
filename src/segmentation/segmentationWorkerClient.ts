@@ -1,5 +1,6 @@
 import type { KeptFlows, LabelMask } from '../workers/segmentationCore'
 import type {
+  KeyedSegmentAgreement,
   PreviewOutlines,
   SegmentationWorkerRequest,
   SegmentationWorkerResponse,
@@ -9,6 +10,7 @@ import type {
   CellposeMaskSettings,
   ChannelNormalisation,
 } from './cellposeSettings'
+import type { ReferenceOutlines } from './segmentAgreement'
 
 // The segmentation worker's client (plan 45, D9): one worker while a preview
 // is open, which keeps the network's flows for the last run (D11). Where
@@ -40,6 +42,13 @@ export interface SegmentationWorkerClient {
   ): Promise<PreviewOutlines>
   // The label mask behind the last masks' outlines.
   labelMask(): Promise<LabelMask>
+  // Moves the run's outlines to the worker, which matches each later mask
+  // with them (plan 45, D21); how the last mask matches them.
+  reference(
+    key: string,
+    outlines: ReferenceOutlines,
+    shapes: readonly Float64Array[] | null,
+  ): Promise<KeyedSegmentAgreement | null>
   terminate(): void
 }
 
@@ -161,6 +170,22 @@ class WorkerClient implements SegmentationWorkerClient {
     return { mask: response.mask, width: response.width, height: response.height }
   }
 
+  async reference(
+    key: string,
+    outlines: ReferenceOutlines,
+    shapes: readonly Float64Array[] | null,
+  ): Promise<KeyedSegmentAgreement | null> {
+    const response = await this.request({ type: 'reference', key, outlines, shapes }, [
+      outlines.ringOffsets.buffer,
+      outlines.ringCells.buffer,
+      outlines.coords.buffer,
+    ])
+
+    if (response.type !== 'agreement')
+      throw new Error('The segmentation worker gave no agreement.')
+    return response.agreement
+  }
+
   terminate(): void {
     this.worker.terminate()
     this.rejectAll(new DOMException('The segmentation worker was stopped.', 'AbortError'))
@@ -227,6 +252,18 @@ class SameThreadClient implements SegmentationWorkerClient {
     }
 
     return Promise.resolve(this.kept.labelMask())
+  }
+
+  reference(
+    key: string,
+    outlines: ReferenceOutlines,
+    shapes: readonly Float64Array[] | null,
+  ) {
+    if (this.kept === null) {
+      return Promise.reject(new Error('Run the model before matching its masks.'))
+    }
+
+    return Promise.resolve(this.kept.setReference(key, outlines, shapes))
   }
 
   terminate(): void {

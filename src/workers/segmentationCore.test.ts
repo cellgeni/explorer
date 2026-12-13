@@ -75,6 +75,50 @@ describe('KeptFlows', () => {
     expect(new Set([...mask].filter((label) => label > 0))).toEqual(left)
   })
 
+  it('matches each mask with the run’s outlines once it has them', () => {
+    const kept = keptFlows()
+    const outlines = kept.masks(MASK_SETTINGS, null)
+
+    expect(outlines.agreement).toBeUndefined()
+
+    // The preview's own rings as the run's outlines: filled through the
+    // pixel centres they give the same cells back.
+    const agreement = kept.setReference(
+      'run-1:cells',
+      {
+        ringOffsets: outlines.ringOffsets.slice(),
+        ringCells: Uint32Array.from(
+          { length: outlines.count },
+          (_unused, index) => index,
+        ),
+        coords: outlines.rings.slice(),
+      },
+      null,
+    )
+
+    expect(agreement).toEqual({
+      key: 'run-1:cells',
+      agreement: {
+        previewCells: 4,
+        referenceCells: 4,
+        matched: 4,
+        f1: 1,
+        medianIou: 1,
+        split: 0,
+        merged: 0,
+      },
+    })
+    // A new threshold is matched with the same outlines.
+    expect(kept.masks({ ...MASK_SETTINGS, minSize: 400 }, null).agreement).toEqual({
+      key: 'run-1:cells',
+      agreement: expect.objectContaining({
+        previewCells: 2,
+        referenceCells: 4,
+        matched: 2,
+      }) as unknown,
+    })
+  })
+
   it('asks for masks before giving one', () => {
     expect(() => keptFlows().labelMask()).toThrow('Compute masks before asking for them.')
   })

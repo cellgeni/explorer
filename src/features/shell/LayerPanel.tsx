@@ -42,6 +42,8 @@ import {
 } from '../sections/ImageSectionBlocks'
 import type { ImageSectionModel } from '../sections/imageSectionModel'
 import { SegmentationPanel } from '../sections/SegmentationSectionBlocks'
+import { SegmentRegionBlock } from '../sections/SegmentRegionBlock'
+import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 import type { SegmentationSectionModel } from '../sections/segmentationSectionModel'
 import {
   TranscriptBudget,
@@ -78,6 +80,9 @@ interface LayerPanelProps {
   // An image's imported segmentation; its section shows where the panel
   // model lists it.
   readonly segmentation?: SegmentationSectionModel | null | undefined
+  // Segment Region on a run's image, the whole of its Segmentation section
+  // (plan 45, D20); null where `segmentation` holds it or there is none.
+  readonly segmentRegion?: SegmentRegionModel | null | undefined
   // Visium HD bin size, the Visium tissue image and off-tissue spots.
   readonly viewOptions: DatasetViewOptionsModel
   // The open sections, or null for the default (15.2-H keeps them in the
@@ -101,7 +106,8 @@ export interface LayerSheetProps {
 }
 
 // The layer panel (plan 15.2-C): Image, Cells (Spots or Bins), Segmentation
-// (an image's imported outlines), Transcripts and Annotations. Sections stay mounted while closed, and so do
+// (an image's imported outlines, or Segment Region on a run's image),
+// Transcripts and Annotations. Sections stay mounted while closed, and so do
 // they while the panel is collapsed, so a gene search survives.
 export function LayerPanel({
   panel,
@@ -112,6 +118,7 @@ export function LayerPanel({
   transcripts,
   annotations,
   segmentation = null,
+  segmentRegion = null,
   viewOptions,
   expanded: chosenExpanded,
   onExpandedChange,
@@ -136,7 +143,13 @@ export function LayerPanel({
       <CellsSection cells={cells} annotations={annotations} viewOptions={viewOptions} />
     ),
     segmentation:
-      segmentation === null ? null : <SegmentationPanel segmentation={segmentation} />,
+      segmentation !== null ? (
+        <SegmentationPanel segmentation={segmentation} />
+      ) : segmentRegion !== null ? (
+        <div className="analysis-section segmentation-section">
+          <SegmentRegionBlock model={segmentRegion} />
+        </div>
+      ) : null,
     transcripts: <TranscriptsSection transcripts={transcripts} />,
     annotations: (
       <div className="analysis-section">

@@ -85,6 +85,10 @@ export interface AppPlatformCapabilities {
   // The Segmentation section: outlines imported from a label mask or polygon
   // file onto a plain image.
   readonly segmentationImport: boolean
+  // Segment Region on the dataset's image (plan 45): an image source's, in
+  // its Segmentation section, or a Xenium or Atera run's, in a Segmentation
+  // section of its own, matched with the run's cells (D20, D21).
+  readonly segmentRegion: boolean
 }
 
 export interface PlatformMagicLensAvailability {
@@ -135,6 +139,7 @@ const XENIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: true,
     transcriptQualityScores: true,
     segmentationImport: false,
+    segmentRegion: true,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: false,
@@ -167,6 +172,7 @@ const ATERA_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: true,
     segmentationImport: false,
+    segmentRegion: true,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: false,
@@ -196,6 +202,7 @@ const VISIUM_HD_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: false,
+    segmentRegion: false,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: false,
@@ -234,6 +241,7 @@ const H5AD_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: false,
+    segmentRegion: false,
   },
   pointSizeFullViewScale: 0.5,
   trueSizePoints: false,
@@ -267,6 +275,7 @@ const VISIUM_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: false,
+    segmentRegion: false,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: true,
@@ -299,6 +308,7 @@ const MERSCOPE_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: false,
+    segmentRegion: false,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: false,
@@ -351,6 +361,7 @@ const SPATIALDATA_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: false,
+    segmentRegion: false,
   },
   pointSizeFullViewScale: 0.5,
   trueSizePoints: false,
@@ -390,6 +401,7 @@ const IMAGE_PLATFORM_ADAPTER: AppPlatformAdapter = {
     transcriptGeneOnlyFilter: false,
     transcriptQualityScores: false,
     segmentationImport: true,
+    segmentRegion: true,
   },
   pointSizeFullViewScale: 1,
   trueSizePoints: false,
@@ -417,6 +429,7 @@ const IMAGE_CELLS_PLATFORM_ADAPTER: AppPlatformAdapter = {
   capabilities: {
     ...MERSCOPE_PLATFORM_ADAPTER.capabilities,
     segmentationImport: true,
+    segmentRegion: true,
   },
 }
 

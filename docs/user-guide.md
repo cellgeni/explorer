@@ -1102,6 +1102,14 @@ shared link keeps the inputs and settings; it fills the group without
 running the model. See
 [Segment Region](./image-only-and-geojson.md#segment-region).
 
+On a Xenium or Atera run, the Segmentation section holds `Segment Region`
+alone, on the run's morphology image. After a run it reads the run's own
+cells in the region and says how well the preview agrees with them: how
+many pair up (IoU at least 0.5), the F1 and median IoU, and how many of the
+run's cells the preview splits or merges. `Compare with` switches to the
+run's nuclei. See
+[On A Xenium Or Atera Run](./ui-reference/layer-panel.md#on-a-xenium-or-atera-run).
+
 ## Diagnostics
 
 In the info drawer's Diagnostics section, `Diagnose Dataset` checks the

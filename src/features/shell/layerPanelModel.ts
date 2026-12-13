@@ -17,6 +17,7 @@ import {
   type SegmentationSectionModel,
 } from '../sections/segmentationSectionModel'
 import type { TranscriptsSectionModel } from '../sections/transcriptsSectionModel'
+import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // The layer panel (plan 15.2-C): one accordion
 // section per layer, each header with a visibility checkbox, the name and a
@@ -174,6 +175,21 @@ export function transcriptsSummary(transcripts: TranscriptsSectionModel): string
   return parts.join(' · ')
 }
 
+// Segment Region's section on a run's image (plan 45, D20): "312 cells" in
+// the preview, "Running · 40%", "Hidden" or "No preview".
+export function segmentRegionSummary(model: SegmentRegionModel): string {
+  if (model.status.kind === 'running') {
+    return model.status.progress === undefined
+      ? 'Running'
+      : `Running · ${Math.round(model.status.progress * 100).toString()}%`
+  }
+
+  if (model.result === null) return 'No preview'
+  if (!model.previewShown) return 'Hidden'
+
+  return countLabel(model.result.cellCount, 'cell')
+}
+
 // "2 selections · 1 shape", or "No shapes".
 export function annotationsSummary(
   selections: SelectionListModel,
@@ -200,7 +216,7 @@ export interface LayerPanelModelInput {
     AppPlatformCapabilities,
     'cells' | 'geometricAnnotations' | 'transcripts'
   > &
-    Partial<Pick<AppPlatformCapabilities, 'segmentationImport'>>
+    Partial<Pick<AppPlatformCapabilities, 'segmentationImport' | 'segmentRegion'>>
   readonly cells: CellsSectionModel
   // 'cells', 'spots' or 'bins', which titles the Cells section.
   readonly elementNoun: string
@@ -212,6 +228,9 @@ export interface LayerPanelModelInput {
   // An image's imported segmentation; its section shows where the platform
   // offers one.
   readonly segmentation?: SegmentationSectionModel | null
+  // Segment Region on a run's image, which has a Segmentation section of its
+  // own (plan 45, D20); null where there is no image to segment.
+  readonly segmentRegion?: SegmentRegionModel | null
   readonly setLayerVisibility: Dispatch<SetStateAction<LayerVisibility>>
   readonly transcripts: TranscriptsSectionModel
 }
@@ -227,6 +246,7 @@ export function useLayerPanelModel({
   layerVisibility,
   loadingAreas,
   segmentation = null,
+  segmentRegion = null,
   setLayerVisibility,
   transcripts,
 }: LayerPanelModelInput): LayerPanelModel {
@@ -274,6 +294,17 @@ export function useLayerPanelModel({
       visibilityDisabled: segmentation.state.status !== 'ready',
       summary: segmentationSummary(segmentation),
       loading: loadingAreas.has('segmentation'),
+    })
+  } else if (capabilities.segmentRegion === true && segmentRegion !== null) {
+    // Its header shows and hides the preview.
+    sections.push({
+      id: 'segmentation',
+      title: 'Segmentation',
+      visible: segmentRegion.previewShown,
+      onVisibleChange: segmentRegion.onPreviewShownChange,
+      visibilityDisabled: segmentRegion.result === null,
+      summary: segmentRegionSummary(segmentRegion),
+      loading: segmentRegion.status.kind === 'running',
     })
   }
 

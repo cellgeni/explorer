@@ -14,11 +14,16 @@ import {
 } from '../segmentation/cellposeSettings'
 import { pointInRing } from '../segmentation/regionGeometry'
 import {
+  matchLabelMasks,
+  referenceMask,
+  type ReferenceOutlines,
+} from '../segmentation/segmentAgreement'
+import {
   channelNormalisation,
   interleaveInputs,
   mergeInput,
 } from '../segmentation/segmentationInputs'
-import type { PreviewOutlines } from './segmentationMessages'
+import type { KeyedSegmentAgreement, PreviewOutlines } from './segmentationMessages'
 
 // The segmentation worker's work, apart from messaging so it can be tested.
 
@@ -66,10 +71,12 @@ export interface LabelMask {
   readonly height: number
 }
 
-// The network's flows for the last run and the masks computed from them.
+// The network's flows for the last run and the masks computed from them,
+// with the run's outlines each mask is matched with (plan 45, D21).
 export class KeptFlows {
   private readonly dynamics = new Map<string, DynamicsResult>()
   private lastMask: Uint32Array | null = null
+  private reference: { readonly key: string; readonly mask: Uint32Array } | null = null
 
   constructor(
     private readonly flows: Float32Array,
@@ -112,15 +119,40 @@ export class KeptFlows {
     const outlines = traceOutlines(masks, width, height, count, shapes)
     const traceDone = performance.now()
     this.lastMask = keepLabels(masks, outlines.labels, count)
+    const agreement = this.agreement()
 
     return {
       ...outlines,
+      ...(agreement === null ? {} : { agreement }),
       timings: {
         dynamicsMs: dynamicsDone - start,
         flowCheckMs: flowCheckDone - dynamicsDone,
         fillMs: fillDone - flowCheckDone,
         traceMs: traceDone - fillDone,
       },
+    }
+  }
+
+  // The run's outlines, replacing the last, and how the last mask matches
+  // them; null before any masks.
+  setReference(
+    key: string,
+    outlines: ReferenceOutlines,
+    shapes: readonly Float64Array[] | null,
+  ): KeyedSegmentAgreement | null {
+    this.reference = {
+      key,
+      mask: referenceMask(outlines, this.width, this.height, shapes),
+    }
+    return this.agreement()
+  }
+
+  private agreement(): KeyedSegmentAgreement | null {
+    if (this.reference === null || this.lastMask === null) return null
+
+    return {
+      key: this.reference.key,
+      agreement: matchLabelMasks(this.lastMask, this.reference.mask),
     }
   }
 

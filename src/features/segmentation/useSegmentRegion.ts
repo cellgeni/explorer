@@ -47,6 +47,14 @@ import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotat
 import { downloadBlob, type AppendDebugEvent } from '../app-shell/appRuntimeModel'
 import { readErrorMessage } from '../errors/loadErrorModel'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
+import {
+  referenceOutlinesFor,
+  regionDataBox,
+  RUN_OUTLINE_LABELS,
+  type RunOutlineKind,
+  type RunSegmentation,
+  type SegmentComparison,
+} from './segmentComparisonModel'
 import { resolveSegmentSettings, segmentSettingsForLink } from './segmentLinkModel'
 import {
   buildCellposeExport,
@@ -72,8 +80,8 @@ import {
 } from './segmentRegionModel'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the open image, its
-// cells drawn as a preview beside an imported segmentation, its settings
-// exported for the whole image.
+// cells drawn as a preview beside an imported segmentation or matched with a
+// run's own cells (M3), its settings exported for the whole image.
 
 export type SegmentRunStatus =
   | { readonly kind: 'idle' }
@@ -134,12 +142,27 @@ export interface SegmentRegionModel {
   readonly previewColor: string
   readonly onPreviewColorChange: (color: string) => void
   readonly onClearPreview: () => void
-  readonly onUseAsSegmentation: () => void
+  // Null where the image has no imported segmentation to replace (a run's
+  // image, plan 45, D20).
+  readonly onUseAsSegmentation: (() => void) | null
   readonly confirmingReplace: boolean
   readonly onConfirmReplace: () => void
   readonly onCancelReplace: () => void
   readonly modelKept: boolean | null
   readonly onRemoveModel: () => void
+  // What the preview can be matched with (plan 45, D21); none on an image
+  // source.
+  readonly compareOptions: readonly {
+    readonly value: RunOutlineKind
+    readonly label: string
+  }[]
+  readonly compare: RunOutlineKind | null
+  readonly onCompareChange: (kind: RunOutlineKind) => void
+  // The match for the current preview; null without a preview or anything
+  // to match it with.
+  readonly comparison: SegmentComparison | null
+  // The boundary limit, for a region holding more outlines.
+  readonly compareLimit: number
   readonly onCopyScript: () => void
   readonly onDownloadScript: () => void
   readonly onDownloadSettings: () => void
@@ -160,13 +183,19 @@ export interface SegmentRegionController {
 }
 
 export interface UseSegmentRegionInput {
-  // The open image (image sources only); null otherwise.
+  // The open image of an image source, or of a Xenium or Atera run (plan 45,
+  // D20); null otherwise.
   readonly image: MorphologyImage | null
   readonly enabledChannelIds: ReadonlySet<string>
   readonly shapes: readonly GeometricAnnotationFeature[]
   readonly viewport: BBox | null
   readonly hasImportedSegmentation: boolean
-  readonly onUseAsSegmentation: (source: SegmentationSource) => void
+  // Makes the preview the image's imported segmentation; null where the
+  // platform imports none.
+  readonly onUseAsSegmentation: ((source: SegmentationSource) => void) | null
+  // The run's own segmentation to match the preview with (D21); null on an
+  // image source.
+  readonly runSegmentation?: RunSegmentation | null
   readonly createSegmenter: CellposeSegmenterFactory
   // Why this browser cannot run the model, or null when it can.
   readonly unsupportedReason: () => string | null
@@ -185,13 +214,24 @@ const NO_BOUNDARIES: readonly CellBoundaryDatum[] = []
 const IDLE: SegmentRunStatus = { kind: 'idle' }
 const NO_NORMALISATION: Readonly<Record<string, ChannelNormalisation>> = {}
 const NO_CHANGES: Partial<CellposeMaskSettings> = {}
+const NO_KINDS: readonly RunOutlineKind[] = []
+const READING: SegmentComparison = { kind: 'reading' }
 // Thresholds settle before the masks are computed again.
 const MASK_DEBOUNCE_MS = 250
 
 interface PreviewResult {
   readonly run: SegmentRun
+  // Counts the runs, naming the run's outlines in the worker (D21).
+  readonly serial: number
   readonly outlines: PreviewOutlines
   readonly masks: CellposeMaskSettings
+}
+
+// The match of a run's preview with outlines read for it, under the key
+// `${serial}:${kind}`.
+interface KeyedComparison {
+  readonly key: string
+  readonly comparison: Exclude<SegmentComparison, { kind: 'reading' }>
 }
 
 function copyToClipboard(text: string): Promise<void> {
@@ -205,6 +245,7 @@ export function useSegmentRegion({
   viewport,
   hasImportedSegmentation,
   onUseAsSegmentation,
+  runSegmentation = null,
   createSegmenter,
   unsupportedReason,
   appendDebugEvent,
@@ -296,6 +337,14 @@ export function useSegmentRegion({
   const [sizeConfirmed, setSizeConfirmed] = useState<string | null>(null)
   const [confirmingReplace, setConfirmingReplace] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [chosenCompare, setChosenCompare] = useState<RunOutlineKind | null>(null)
+  const compareKinds = runSegmentation?.kinds ?? NO_KINDS
+  const compare =
+    chosenCompare !== null && compareKinds.includes(chosenCompare)
+      ? chosenCompare
+      : (compareKinds[0] ?? null)
+  const [keyedComparison, setKeyedComparison] = useState<KeyedComparison | null>(null)
+  const runSerialRef = useRef(0)
   const runAbortRef = useRef<AbortController | null>(null)
   const workerRef = useRef<SegmentationWorkerClient | null>(null)
   const segmenterRef = useRef<CellposeSegmenter | null>(null)
@@ -331,6 +380,8 @@ export function useSegmentRegion({
     setConfirmingReplace(false)
     setSizeConfirmed(null)
     setNotice(null)
+    setChosenCompare(null)
+    setKeyedComparison(null)
   }, [])
   const imageUrl = image?.url ?? null
   useEffect(() => reset, [reset, imageUrl])
@@ -447,6 +498,8 @@ export function useSegmentRegion({
     const client = worker()
     const model = segmenter()
     const stillCurrent = () => runAbortRef.current === controller
+    runSerialRef.current += 1
+    const serial = runSerialRef.current
 
     const run = async () => {
       let currentNormalisation = network.normalisation
@@ -567,7 +620,7 @@ export function useSegmentRegion({
 
       if (!stillCurrent()) return
       runAbortRef.current = null
-      setResult({ run: segmentRun, outlines, masks: settings })
+      setResult({ run: segmentRun, serial, outlines, masks: settings })
       setStatus(IDLE)
       setPreviewShown(true)
       appendDebugEvent(`Segment Region: ${previewSummary(outlines, segmentRun)}`, {
@@ -680,7 +733,14 @@ export function useSegmentRegion({
         (outlines) => {
           if (maskRequestRef.current !== request) return
           setUpdating(false)
-          setResult({ run: result.run, outlines, masks })
+          setResult({ run: result.run, serial: result.serial, outlines, masks })
+
+          if (outlines.agreement !== undefined) {
+            setKeyedComparison({
+              key: outlines.agreement.key,
+              comparison: { kind: 'ready', agreement: outlines.agreement.agreement },
+            })
+          }
         },
         (cause: unknown) => {
           if (maskRequestRef.current !== request || isAbortError(cause)) return
@@ -694,6 +754,75 @@ export function useSegmentRegion({
       clearTimeout(timer)
     }
   }, [masks, result, runMasks])
+
+  // The run's outlines in the run's region, read once for each run and
+  // `Compare with`; the worker matches every mask with them (D21).
+  const resultRun = result?.run ?? null
+  const resultSerial = result?.serial ?? null
+  const comparisonKey =
+    resultSerial === null || compare === null ? null : `${resultSerial}:${compare}`
+  useEffect(() => {
+    const client = workerRef.current
+
+    if (
+      resultRun === null ||
+      comparisonKey === null ||
+      compare === null ||
+      runSegmentation === null ||
+      frame === null ||
+      client === null
+    ) {
+      return
+    }
+
+    const controller = new AbortController()
+    const key = comparisonKey
+    const settle = (comparison: KeyedComparison['comparison']) => {
+      if (!controller.signal.aborted) setKeyedComparison({ key, comparison })
+    }
+
+    runSegmentation
+      .load(
+        compare,
+        regionDataBox(resultRun.rect, resultRun.level, frame),
+        controller.signal,
+      )
+      .then(async (batch) => {
+        if (controller.signal.aborted) return
+
+        if (batch.overLimit !== undefined) {
+          settle({
+            kind: 'over-limit',
+            ...(batch.overLimit.count === undefined
+              ? {}
+              : { count: batch.overLimit.count }),
+          })
+          return
+        }
+
+        const keyed = await client.reference(
+          key,
+          referenceOutlinesFor(batch.elements, resultRun.rect, resultRun.level, frame),
+          resultRun.shapes,
+        )
+
+        if (keyed !== null) settle({ kind: 'ready', agreement: keyed.agreement })
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted || isAbortError(cause)) return
+        settle({ kind: 'error', message: readErrorMessage(cause) })
+      })
+
+    return () => {
+      controller.abort()
+    }
+  }, [compare, comparisonKey, frame, resultRun, runSegmentation])
+  const comparison: SegmentComparison | null =
+    comparisonKey === null
+      ? null
+      : keyedComparison?.key === comparisonKey
+        ? keyedComparison.comparison
+        : READING
 
   const previewBoundaries = useMemo(
     () =>
@@ -717,7 +846,7 @@ export function useSegmentRegion({
   }, [])
 
   const applyPreviewAsSegmentation = useCallback(() => {
-    if (result === null) return
+    if (result === null || onUseAsSegmentation === null) return
 
     const text = previewGeoJson(result.outlines, result.run.rect, result.run.level)
     const name = 'cellpose-sam-preview.geojson'
@@ -917,13 +1046,16 @@ export function useSegmentRegion({
       previewColor,
       onPreviewColorChange: setPreviewColor,
       onClearPreview: clearPreview,
-      onUseAsSegmentation: () => {
-        if (hasImportedSegmentation) {
-          setConfirmingReplace(true)
-        } else {
-          applyPreviewAsSegmentation()
-        }
-      },
+      onUseAsSegmentation:
+        onUseAsSegmentation === null
+          ? null
+          : () => {
+              if (hasImportedSegmentation) {
+                setConfirmingReplace(true)
+              } else {
+                applyPreviewAsSegmentation()
+              }
+            },
       confirmingReplace,
       onConfirmReplace: applyPreviewAsSegmentation,
       onCancelReplace: () => {
@@ -931,6 +1063,14 @@ export function useSegmentRegion({
       },
       modelKept,
       onRemoveModel,
+      compareOptions: compareKinds.map((kind) => ({
+        value: kind,
+        label: RUN_OUTLINE_LABELS[kind],
+      })),
+      compare,
+      onCompareChange: setChosenCompare,
+      comparison,
+      compareLimit: runSegmentation?.limit ?? 0,
       onCopyScript,
       onDownloadScript,
       onDownloadSettings,
@@ -940,6 +1080,9 @@ export function useSegmentRegion({
   }, [
     channelOptions,
     clearPreview,
+    compare,
+    compareKinds,
+    comparison,
     confirmingReplace,
     diameter,
     editInputs,
@@ -956,6 +1099,7 @@ export function useSegmentRegion({
     notice,
     onCancel,
     onConfirm,
+    onUseAsSegmentation,
     onCopyScript,
     onDownloadScript,
     onDownloadMask,
@@ -969,6 +1113,7 @@ export function useSegmentRegion({
     rectKey,
     region,
     result,
+    runSegmentation,
     shapes,
     sizeDecision,
     status,

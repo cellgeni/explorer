@@ -246,7 +246,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     preview beside an imported segmentation, exported as a Python script
   - Status: M1 and M2 built 2026-12-12 (PR #675): the preview matches
     Python Cellpose on the reference crops; the link, manifests and
-    collections keep its settings
+    collections keep its settings. M3 built 2026-12-12 (PR #679): on Xenium and Atera
+    images, the preview matched with the run's cells or nuclei
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

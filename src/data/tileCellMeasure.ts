@@ -237,6 +237,82 @@ function sumOwnedPixels(
 // Kept between calls: a ring's crossings with one row of pixel centres.
 let crossings = new Float64Array(0)
 
+// Fills the ring coords[start .. end) (x and y interleaved, in the grid's
+// pixels) row by row through the pixel centres (even-odd), giving `cell`
+// each pixel of the width × height grid that no cell owns yet (owner < 0).
+export function fillRingOwners(
+  owner: Int32Array,
+  width: number,
+  height: number,
+  coords: ArrayLike<number>,
+  start: number,
+  end: number,
+  cell: number,
+): void {
+  const vertices = (end - start) >> 1
+
+  if (vertices < 3) {
+    return
+  }
+
+  let minY = Infinity
+  let maxY = -Infinity
+
+  for (let offset = start + 1; offset < end; offset += 2) {
+    const y = coords[offset] ?? 0
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+
+  if (crossings.length < vertices) {
+    crossings = new Float64Array(Math.max(vertices, crossings.length * 2))
+  }
+
+  // Rows whose centres lie in [minY, maxY).
+  const y0 = Math.max(0, Math.ceil(minY - 0.5))
+  const y1 = Math.min(height - 1, Math.ceil(maxY - 0.5) - 1)
+
+  for (let py = y0; py <= y1; py += 1) {
+    const centreY = py + 0.5
+    let found = 0
+    let previousX = coords[end - 2] ?? 0
+    let previousY = coords[end - 1] ?? 0
+
+    for (let offset = start; offset < end; offset += 2) {
+      const x = coords[offset] ?? 0
+      const y = coords[offset + 1] ?? 0
+
+      // An edge counts where it spans the row, its lower end included.
+      if (previousY <= centreY !== y <= centreY) {
+        crossings[found] =
+          previousX + ((centreY - previousY) * (x - previousX)) / (y - previousY)
+        found += 1
+      }
+
+      previousX = x
+      previousY = y
+    }
+
+    if (found < 2) {
+      continue
+    }
+
+    const row = crossings.subarray(0, found).sort()
+    const rowStart = py * width
+
+    for (let pair = 0; pair + 1 < found; pair += 2) {
+      // Pixel centres px + 0.5 in [left, right).
+      const left = Math.max(0, Math.ceil((row[pair] ?? 0) - 0.5))
+      const right = Math.min(width, Math.ceil((row[pair + 1] ?? 0) - 0.5))
+
+      for (let px = left; px < right; px += 1) {
+        const index = rowStart + px
+        if ((owner[index] ?? 0) < 0) owner[index] = cell
+      }
+    }
+  }
+}
+
 // Per-cell sums over one tile for cells given as outlines (plan 34-D3). Each
 // ring is filled row by row through the pixel centres (even-odd), and a
 // pixel goes to the first cell filling it.
@@ -291,62 +367,7 @@ export function measureTilePolygons(
       continue
     }
 
-    let minY = Infinity
-    let maxY = -Infinity
-
-    for (let offset = start + 1; offset < end; offset += 2) {
-      const y = coords[offset] ?? 0
-      if (y < minY) minY = y
-      if (y > maxY) maxY = y
-    }
-
-    if (crossings.length < vertices) {
-      crossings = new Float64Array(Math.max(vertices, crossings.length * 2))
-    }
-
-    // Rows whose centres lie in [minY, maxY).
-    const y0 = Math.max(0, Math.ceil(minY - 0.5))
-    const y1 = Math.min(height - 1, Math.ceil(maxY - 0.5) - 1)
-
-    for (let py = y0; py <= y1; py += 1) {
-      const centreY = py + 0.5
-      let found = 0
-      let previousX = coords[end - 2] ?? 0
-      let previousY = coords[end - 1] ?? 0
-
-      for (let offset = start; offset < end; offset += 2) {
-        const x = coords[offset] ?? 0
-        const y = coords[offset + 1] ?? 0
-
-        // An edge counts where it spans the row, its lower end included.
-        if (previousY <= centreY !== y <= centreY) {
-          crossings[found] =
-            previousX + ((centreY - previousY) * (x - previousX)) / (y - previousY)
-          found += 1
-        }
-
-        previousX = x
-        previousY = y
-      }
-
-      if (found < 2) {
-        continue
-      }
-
-      const row = crossings.subarray(0, found).sort()
-      const rowStart = py * width
-
-      for (let pair = 0; pair + 1 < found; pair += 2) {
-        // Pixel centres px + 0.5 in [left, right).
-        const left = Math.max(0, Math.ceil((row[pair] ?? 0) - 0.5))
-        const right = Math.min(width, Math.ceil((row[pair + 1] ?? 0) - 0.5))
-
-        for (let px = left; px < right; px += 1) {
-          const index = rowStart + px
-          if ((owner[index] ?? 0) < 0) owner[index] = cell
-        }
-      }
-    }
+    fillRingOwners(owner, width, height, coords, start, end, cell)
   }
 
   sumOwnedPixels(pixels, decodedWidth, width, height, options.threshold, {

@@ -754,7 +754,7 @@ Display settings applied each time the dataset loads.
   - Value: Per set name: a list of channel names (case-insensitive) or IDs.
     See below
 - `segment`
-  - Control: Segmentation `Segment Region` (image sources)
+  - Control: Segmentation `Segment Region` (image sources, Xenium and Atera)
   - Value: `inputs`, `level`, `diameter`, `normalisation`,
     `flowThreshold`, `cellprobThreshold`, `minSize`, `niter`. See below
 - `imageOpacity`

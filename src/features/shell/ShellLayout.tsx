@@ -15,6 +15,7 @@ import type { CardStackModel } from '../cards/cardModels'
 import type { AnnotationsSectionModel } from '../sections/annotationsSectionModel'
 import type { CellsSectionModel } from '../sections/cellsSectionModel'
 import type { SegmentationSectionModel } from '../sections/segmentationSectionModel'
+import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 import type { DatasetInfoModel } from '../sections/datasetInfoModel'
 import type { EmbeddingModel } from '../sections/embeddingModel'
 import type { ImageSectionModel } from '../sections/imageSectionModel'
@@ -62,6 +63,9 @@ interface ShellLayoutProps {
   readonly annotations: AnnotationsSectionModel
   // An image's imported segmentation (plan 25); null elsewhere.
   readonly segmentation?: SegmentationSectionModel | null
+  // Segment Region on a Xenium or Atera run's image, alone in its section
+  // (plan 45, D20); null elsewhere.
+  readonly segmentRegion?: SegmentRegionModel | null
   readonly cards: CardStackModel
   // Null where the platform has no cells (images).
   readonly embedding: EmbeddingModel | null
@@ -120,6 +124,7 @@ export function ShellLayout({
   transcripts,
   annotations,
   segmentation = null,
+  segmentRegion = null,
   cards,
   embedding,
   plots = null,
@@ -384,6 +389,7 @@ export function ShellLayout({
       transcripts={transcripts}
       annotations={annotations}
       segmentation={segmentation}
+      segmentRegion={segmentRegion}
       viewOptions={info.viewOptions}
       expanded={panels.expanded}
       onExpandedChange={(expanded) => {

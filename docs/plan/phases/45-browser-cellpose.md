@@ -218,6 +218,50 @@ The model and the library, as checked on 2026-12-12:
   where yellow (15) and lime (12) do not. The colour is not picked from the
   image's pixels, a guess that would change from region to region, nor from
   its type, which gains nothing once one colour suits both.
+- **D20 — Segment Region on Xenium and Atera images.** DECISION (user,
+  2026-12-12): Segment Region runs on the morphology image of a Xenium or
+  Atera run too, so a preview can be compared with the run's own
+  segmentation (D21). This revises, for those two platforms, the same day's
+  decision to offer it on image sources only (Not In This Phase).
+  DECISION (Claude, 2026-12-12): on those platforms, which import no
+  segmentation (plan 25), the group is a Segmentation section of its own,
+  whose header shows and hides the preview. A region is the view, a
+  selection (Box and Lasso select cells on a run rather than draw shapes) or
+  an imported GeoJSON shape, newest first. `Use as Segmentation` is not
+  offered there: a run's cells, genes and transcripts come from its own
+  segmentation, which an outline layer cannot replace. Why a section rather
+  than a group in Cells: it is where an image source has it, and Cells
+  already holds the run's outline controls.
+- **D21 — The preview matched with the run's cells.** DECISION (Claude,
+  2026-12-12): after a run, the run's cell outlines in the region's box, or
+  its nucleus outlines under `Compare with`, are read through the reads the
+  view uses. They are filled onto the region's pixels at the run's level
+  through pixel centres, as Measure Cells fills outlines (plan 34-D3), and
+  those whose centre lies outside a shape region are left out, as the
+  preview's are (D8). Cells cut by the region's edge are cut in both masks,
+  as Cellpose sees only the region. The two masks are matched as
+  `compare.py` matches the browser's with Python's (D14): cells pair when
+  their IoU is at least 0.5, with the F1 and the median IoU of the pairs. A
+  run's cell holding half or more of each of two preview cells or more is
+  counted as split, and a preview cell holding half or more of each of two
+  of the run's cells or more as merged. The segmentation worker matches each
+  new mask, so a threshold change updates the numbers without another read;
+  the outlines are read again only for a new run or `Compare with`.
+  `Compare with` starts at Cells, whatever the inputs are named (D6), and
+  offers Nuclei where the run has them. A box holding more outlines than the
+  boundary limit is not matched, and the group says so. Why numbers as well
+  as outlines: two outline layers over thousands of cells show where they
+  differ, not how much, and `compare.py`'s numbers read the same everywhere.
+- **D22 — The script stops on a channel in another file.** DECISION
+  (Claude, 2026-12-12): newer Xenium runs (XOA 2 and later) and Atera keep
+  each stain in an OME-TIFF of its own, which the first file's OME-XML
+  lists. `tifffile` reads those files from a local copy of the folder, but
+  over HTTP it fills their channels with zeros and only logs a warning
+  (checked with `tifffile` on a two-file OME-TIFF, 2026-12-12). The script
+  therefore lists the other files a picked channel is in and stops, saying
+  so, when `IMAGE` is an address; set to a local copy, it runs. The same
+  holds on an image source opened from such a file. Reading each file over
+  HTTP is left for later (Known Gaps).
 
 ## M1. Preview With Cellpose-SAM
 
@@ -347,6 +391,56 @@ Built 2026-12-12 in PR #675 (Claude).
       schemas and [Dataset manifest](../../dataset-manifest.md)
       (`defaults.segment`; a collection's replaces the manifest's, D18).
 
+## M3. Xenium And Atera Images, Matched With The Run's Cells
+
+Requested 2026-12-12 by the user: segment the images that come with a
+Xenium or Atera run, and compare the preview with the segmentation the run
+draws. Built 2026-12-12 in PR #679 (Claude).
+
+- [x] N. Segment Region on a Xenium or Atera run's morphology image: a
+      `segmentRegion` platform capability apart from `segmentationImport`,
+      the Segmentation section holding the group alone, regions from the
+      run's selections and GeoJSON shapes, and no `Use as Segmentation`
+      (D20).
+- [x] O. Agreement (`src/segmentation/segmentAgreement.ts`): the run's
+      outlines filled onto the region's pixels (the fill Measure Cells uses,
+      `fillRingOwners`), the shape filter, and the match (D21), in the
+      segmentation worker; the hook reads the outlines for each run and
+      `Compare with` (`src/features/segmentation/useRunSegmentation.ts`,
+      `segmentComparisonModel.ts`), and the group shows `Compare with` and
+      the agreement line ("2,049 run cells · 1,439 matched at IoU ≥ 0.5 · F1
+      0.72 · median IoU 0.71 · 127 split, 109 merged").
+- [x] P. The script lists a picked channel's other file and stops over
+      HTTP (D22).
+- [x] Q. Tests: the fill and the match against hand-made masks, the worker
+      core, the hook with a stub segmenter and stub outlines (a run, a
+      threshold change, `Compare with`, over the limit), the script's stop,
+      and a smoke test that a Xenium run offers the group without
+      fetching the model.
+- [x] R. Docs and records: the Segmentation section in
+      [Layer panel](../../ui-reference/layer-panel.md#segmentation),
+      [Platform Availability](../../ui-reference/platform-availability.md),
+      the Xenium and Atera pages, the user guide and Status At A Glance.
+
+### M3 Validation
+
+Measured 2026-12-12 in the Browser pane on an M-series Mac, DAPI alone as
+the input, the view at level 0 as the region. The Xenium numbers were
+checked by rasterising the run's outlines from its Parquet files in Python
+(`matplotlib` through the pixel centres) and matching them with the
+browser's `Download Mask` by `compare.py --against`: the cells gave the
+same counts and pairs (F1 0.7211, median IoU 0.7149); the nuclei 882 pairs
+against the browser's 886, from pixels on an outline's edge.
+
+| Run                                            | Preview                       | Against the run's cells                              | Against its nuclei                                  |
+| ---------------------------------------------- | ----------------------------- | ---------------------------------------------------- | --------------------------------------------------- |
+| Xenium demo (brain), 1,106 × 1,199 px          | 1,942 cells, 24.4 s, 36 tiles | 2,049 cells, 1,439 matched, F1 0.72, median IoU 0.71 | 2,026 nuclei, 886 matched, F1 0.45, median IoU 0.59 |
+| Atera breast cancer (zipped), 1,106 × 1,199 px | 631 cells, 23.7 s, 36 tiles   | 697 cells, 480 matched, F1 0.72, median IoU 0.73     | —                                                   |
+
+On the Xenium region Cellpose-SAM outlines the DAPI-stained cells, which
+fill the run's cell outlines (the same area within 0.4%); the run's nuclei
+cover 60% of it (median 342 against 612 pixels), so they pair less often.
+
 ## Known Gaps
 
 - [ ] Segment Region has not been checked against Python on CZI, LIF or
@@ -356,8 +450,12 @@ Built 2026-12-12 in PR #675 (Claude).
       and it keeps 5% more small cells (F1 0.966; Validation). Level 0 of
       the same slide matches (0.998). Trace it in the network, as D16 traced
       the neck: another float16 overflow is a candidate.
-- [ ] Memory and time on an 8 GB laptop, and timings on the Xenium demo's
-      morphology image, are not measured yet (Risks).
+- [ ] Memory and time on an 8 GB laptop are not measured yet (Risks).
+- [ ] The exported script reads a multi-file OME-TIFF's other files (a
+      Xenium or Atera image's stains) only from a local copy (D22), and
+      cannot read an image inside a run zipped whole (Atera's `outs.zip`).
+      Once it reads both, check Segment Region against Python on the Xenium
+      demo's and the Atera run's images.
 
 ## Closed Open Items
 
@@ -368,6 +466,8 @@ Built 2026-12-12 in PR #675 (Claude).
 - [x] The preview's default colour, pink (`#f472b6`), was close to eosin:
       on both H&E slides its outlines could not be told from the tissue.
       It is cyan (`#22d3ee`) since 2026-12-12 (D19).
+- [x] Timings on the Xenium demo's morphology image: 24.4 s for a 1,106 ×
+      1,199 px region at level 0, 36 tiles (2026-12-12, M3 Validation).
 
 ## Reference Datasets
 
@@ -391,6 +491,9 @@ Built 2026-12-12 in PR #675 (Claude).
   a local crop of the colony written in it.
 - Timings on the Xenium demo's morphology image opened as an OME-TIFF
   (PLAN.md, Reference Datasets).
+- M3: the Xenium demo run and the Atera breast cancer run (PLAN.md,
+  Reference Datasets), each preview matched with the run's cells and
+  nuclei.
 
 ## Risks
 
@@ -412,7 +515,9 @@ Built 2026-12-12 in PR #675 (Claude).
 
 Whole-image segmentation in the browser (D1); 3D segmentation; StarDist
 (D15); InstanSeg; micro-sam's click-to-segment; classifiers trained on Save
-As Class; segmentation on the morphology images of Xenium, SpatialData and
-other platforms (DECISION, user, 2026-12-12: image sources only, the
-platform whose Segmentation section this is); Cellpose 3's models (`cyto3`,
+As Class; segmentation on the images of SpatialData, MERSCOPE, CosMx,
+Visium and the other platforms (DECISION, user, 2026-12-12: image sources
+only, the platform whose Segmentation section this is; widened the same day
+to Xenium and Atera by D20); treating a preview's cells as a run's cells,
+with transcripts assigned to them; Cellpose 3's models (`cyto3`,
 `nuclei`); a QuPath script.
