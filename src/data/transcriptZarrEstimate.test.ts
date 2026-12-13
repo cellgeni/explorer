@@ -5,6 +5,7 @@ import {
   estimateTranscriptZarrViewportCount,
   loadTranscriptZarrAggregates,
   loadTranscriptZarrGridCounts,
+  transcriptTileWeights,
   transcriptZarrExactGridLevel,
 } from './transcriptZarr'
 import type { TranscriptGridLevelMetadata } from './transcriptOverlay'
@@ -43,6 +44,71 @@ describe('transcript estimate from transcripts.zarr.zip grid counts', () => {
     expect(estimateTranscriptZarrViewportCount(LEVEL_0, bbox(125, 0, 375, 250))).toBe(
       1_500,
     )
+  })
+
+  it("weights a partial tile by the share of its points' weight in view", () => {
+    // Tile 0,0 holds two points, weighing 3 and 1; tile 1,0 none.
+    const points = [
+      { x: 50, y: 50, weight: 3 },
+      { x: 200, y: 200, weight: 1 },
+    ]
+    const weights = transcriptTileWeights(
+      {
+        length: points.length,
+        x: (index) => points[index]?.x ?? Number.NaN,
+        y: (index) => points[index]?.y ?? Number.NaN,
+        weight: (index) => points[index]?.weight ?? 0,
+      },
+      250,
+    )
+
+    // Three quarters of tile 0,0 by weight, a quarter by area.
+    expect(
+      estimateTranscriptZarrViewportCount(LEVEL_0, bbox(0, 0, 125, 125), 1, weights),
+    ).toBe(750)
+    // Tile 0,0's right half holds the point weighing 1; tile 1,0 has no
+    // points, so its half counts by area.
+    expect(
+      estimateTranscriptZarrViewportCount(LEVEL_0, bbox(125, 0, 375, 250), 1, weights),
+    ).toBe(250 + 1_000)
+    // A whole tile counts whole, and the filters' share still applies.
+    expect(
+      estimateTranscriptZarrViewportCount(LEVEL_0, bbox(0, 0, 250, 250), 0.5, weights),
+    ).toBe(500)
+    // Weights of another tile size are not used.
+    expect(
+      estimateTranscriptZarrViewportCount(
+        { ...LEVEL_0, tileSizeMicrometers: 500 },
+        bbox(0, 0, 125, 125),
+        1,
+        weights,
+      ),
+    ).toBe(63)
+  })
+
+  it('indexes weighted points by tile, leaving out unusable ones', () => {
+    const points = [
+      { x: -10, y: 30, weight: 2 },
+      { x: 260, y: -1, weight: 4 },
+      { x: 270, y: -2, weight: 1 },
+      { x: 10, y: 10, weight: 0 },
+      { x: Number.NaN, y: 10, weight: 5 },
+      { x: 10, y: 10, weight: Number.POSITIVE_INFINITY },
+    ]
+    const weights = transcriptTileWeights(
+      {
+        length: points.length,
+        x: (index) => points[index]?.x ?? Number.NaN,
+        y: (index) => points[index]?.y ?? Number.NaN,
+        weight: (index) => points[index]?.weight ?? 0,
+      },
+      250,
+    )
+
+    expect([...weights.tiles.keys()].sort()).toEqual(['-1,0', '1,-1'])
+    expect(weights.tiles.get('1,-1')).toMatchObject({ total: 5 })
+    const tile = weights.tiles.get('1,-1')
+    expect([...weights.order.slice(tile?.start, tile?.end)]).toEqual([1, 2])
   })
 
   it('scales the count by the share the transcript filters keep', () => {

@@ -242,8 +242,9 @@ describe('useViewerLayerData', () => {
       />,
     )
 
-    // The 10 µm view is 4% of the 50 µm tile; its cell holds 4 transcripts.
-    expect(result.visibleTranscriptEstimate).toBe(1_000)
+    // The 10 µm view is 4% of the 50 µm tile, but holds the tile's only cell,
+    // so the tile's transcripts count as in view.
+    expect(result.visibleTranscriptEstimate).toBe(25_000)
   })
 
   it('activates metadata coloring when a selected metadata track exists', () => {

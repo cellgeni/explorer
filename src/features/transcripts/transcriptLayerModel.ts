@@ -1,7 +1,9 @@
 import { micrometers, type BBox } from '../../data/coords'
 import {
   estimateTranscriptZarrViewportCount,
+  transcriptTileWeights,
   transcriptZarrPassShare,
+  type TranscriptTileWeights,
 } from '../../data/transcriptZarr'
 import type {
   TranscriptAggregateBin,
@@ -560,8 +562,10 @@ export function normalizeTranscriptPointSize(value: number): number {
 // it counts the transcripts in the level-0 tiles in view, which is what a
 // Xenium exact read scans, times the share of them `Min QV` and `Gene-only
 // calls` keep once exact reads have scanned enough tiles to say (every one
-// until then). Without them, and until the check ends, it sums the
-// transcript counts of the cells in view (cells.parquet on Xenium).
+// until then). A tile at the view's edge counts the share of its cells'
+// transcript counts in view. Without grid counts, and until the check ends,
+// it sums the transcript counts of the cells in view (cells.parquet on
+// Xenium).
 export function estimateVisibleTranscripts<ErrorType extends TranscriptLoadErrorSummary>(
   capabilityState: TranscriptCapabilityState<ErrorType>,
   cells: readonly OverviewCellDatum[],
@@ -579,7 +583,36 @@ export function estimateVisibleTranscripts<ErrorType extends TranscriptLoadError
         gridCounts,
         bbox,
         transcriptZarrPassShare(gridCounts, filters) ?? 1,
+        cellTranscriptTileWeights(cells, gridCounts.tileSizeMicrometers),
       )
+}
+
+// The cells' transcript counts by tile, kept for each cell list, as the view
+// changes far more often than the cells do.
+const cellTileWeights = new WeakMap<readonly OverviewCellDatum[], TranscriptTileWeights>()
+
+function cellTranscriptTileWeights(
+  cells: readonly OverviewCellDatum[],
+  tileSizeMicrometers: number,
+): TranscriptTileWeights {
+  const cached = cellTileWeights.get(cells)
+
+  if (cached?.tileSizeMicrometers === tileSizeMicrometers) {
+    return cached
+  }
+
+  const weights = transcriptTileWeights(
+    {
+      length: cells.length,
+      x: (index) => cells[index]?.position[0] ?? Number.NaN,
+      // Cells are placed with y negated for deck.gl.
+      y: (index) => -(cells[index]?.position[1] ?? Number.NaN),
+      weight: (index) => cells[index]?.transcriptCount ?? 0,
+    },
+    tileSizeMicrometers,
+  )
+  cellTileWeights.set(cells, weights)
+  return weights
 }
 
 export function estimateVisibleTranscriptsFromCells(
