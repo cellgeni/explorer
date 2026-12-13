@@ -242,6 +242,9 @@ export interface ShareableState {
   // The 3D view reads every so many planes of the stack (`Planes`):
   // `planeStride=`, 1 (every plane) by default.
   readonly imagePlaneStride?: number
+  // That view's `Rendering`, `mip` (Max intensity, the default) or
+  // `translucent`: `imageRendering=`.
+  readonly imageRendering?: string
   // `3d` when cells placed in 3D (a third spatial coordinate) are shown in
   // the 3D view: `cellView=`.
   readonly cellView?: string
@@ -410,6 +413,7 @@ export function parseShareableState(hash: string): ShareableState {
   const imageView = readString(params, 'imageView')
   const imageCamera = readString(params, 'imageCamera')
   const imagePlaneStride = parsePositiveInteger(params.get('planeStride'))
+  const imageRendering = readString(params, 'imageRendering')
   const cellView = readString(params, 'cellView')
   const roiView = readString(params, 'roiView')
   const roiCamera = readString(params, 'roiCamera')
@@ -783,6 +787,10 @@ export function parseShareableState(hash: string): ShareableState {
 
   if (imagePlaneStride !== undefined) {
     state.imagePlaneStride = imagePlaneStride
+  }
+
+  if (imageRendering !== undefined) {
+    state.imageRendering = imageRendering
   }
 
   if (cellView !== undefined) {
@@ -1242,6 +1250,7 @@ export function formatShareableState(state: ShareableState): string {
   ) {
     params.set('planeStride', state.imagePlaneStride.toString())
   }
+  setOptionalString(params, 'imageRendering', state.imageRendering)
   setOptionalString(params, 'cellView', state.cellView)
   setOptionalString(params, 'roiView', state.roiView)
   setOptionalString(params, 'roiCamera', state.roiCamera)

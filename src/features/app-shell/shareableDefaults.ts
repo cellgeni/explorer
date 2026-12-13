@@ -11,6 +11,7 @@ import {
   DEFAULT_CELL_BOUNDARY_OPACITY,
   DEFAULT_CELL_FILL_OPACITY,
 } from '../../rendering/layerOpacity'
+import { DEFAULT_VOLUME_RENDER_MODE } from '../../components/volumeViewerModel'
 import { AUTO_GENE_SCALE_RANGE, formatGeneScaleRange } from '../genes/geneScaleRange'
 
 // The value of each shareable setting when neither the link nor the dataset
@@ -36,6 +37,7 @@ export const DEFAULT_SHAREABLE_STATE = {
   imageOpacity: 1,
   imageView: '2d',
   imagePlaneStride: 1,
+  imageRendering: DEFAULT_VOLUME_RENDER_MODE,
   cellView: '2d',
   provisionalContrast: false,
   cellFillOpacity: DEFAULT_CELL_FILL_OPACITY,

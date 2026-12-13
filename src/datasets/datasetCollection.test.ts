@@ -100,6 +100,7 @@ describe('parseDatasetCollection', () => {
         geneColorScale: 'plasma',
         geneRange: [0, 25],
         cellPointScale: 12,
+        imageRendering: 'translucent',
         annotationSet: ' Cell state ',
       },
     })
@@ -115,6 +116,7 @@ describe('parseDatasetCollection', () => {
       geneColorScale: 'plasma',
       geneRange: [0, 25],
       cellPointScale: 12,
+      imageRendering: 'translucent',
       annotationSet: 'Cell state',
     })
   })

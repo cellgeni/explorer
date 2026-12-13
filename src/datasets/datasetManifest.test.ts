@@ -971,6 +971,7 @@ describe('parseDatasetManifest', () => {
           provisionalContrast: true,
           geneRange: [null, 40],
           imageView: '3d',
+          imageRendering: ' translucent ',
           cellView: '3d',
           annotationSet: 'Cell type',
           view: { center: [1200, 850.5], zoom: -1.5 },
@@ -989,6 +990,7 @@ describe('parseDatasetManifest', () => {
       provisionalContrast: true,
       geneRange: [null, 40],
       imageView: '3d',
+      imageRendering: 'translucent',
       cellView: '3d',
     })
 

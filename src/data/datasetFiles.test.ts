@@ -4,6 +4,7 @@ import { parseDatasetManifest } from '../datasets/datasetManifest'
 import {
   clearCollectionDatasets,
   collectionChannelSetsFor,
+  collectionImageRenderingFor,
   collectionSegmentFor,
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
@@ -137,5 +138,21 @@ describe('collection channel settings', () => {
     registerCollectionDatasets(collection())
 
     expect(collectionSegmentFor('https://example.test/study/a.zarr')).toBe(undefined)
+  })
+
+  it('gives every dataset of the collection its 3D Rendering', () => {
+    registerCollectionDatasets(collection({ imageRendering: 'translucent' }))
+
+    for (const dataset of ['a.zarr', 'b.zarr']) {
+      expect(collectionImageRenderingFor(`https://example.test/study/${dataset}`)).toBe(
+        'translucent',
+      )
+    }
+
+    registerCollectionDatasets(collection())
+
+    expect(collectionImageRenderingFor('https://example.test/study/a.zarr')).toBe(
+      undefined,
+    )
   })
 })

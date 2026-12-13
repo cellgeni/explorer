@@ -29,6 +29,7 @@ describe('manifestDefaultsToShareableState', () => {
         transcripts: true,
         provisionalContrast: true,
         imageView: '3d',
+        imageRendering: 'translucent',
         cellView: '3d',
       }),
     ).toEqual({
@@ -49,6 +50,7 @@ describe('manifestDefaultsToShareableState', () => {
         cellPointScale: 12,
         transcriptOverlay: true,
         imageView: '3d',
+        imageRendering: 'translucent',
         cellView: '3d',
         provisionalContrast: true,
       },
@@ -106,6 +108,7 @@ describe('manifestDefaultsToShareableState', () => {
         colorCellsBy: 'cluster',
         geneScoreMode: 'median',
         imageView: '4d',
+        imageRendering: 'iso',
         cellView: 'volume',
         cellBoundaries: true,
       }),
@@ -115,6 +118,7 @@ describe('manifestDefaultsToShareableState', () => {
         'defaults.colorCellsBy "cluster" is not a known value',
         'defaults.geneScoreMode "median" is not a known value',
         'defaults.imageView "4d" is not a known value',
+        'defaults.imageRendering "iso" is not a known value',
         'defaults.cellView "volume" is not a known value',
       ],
     })

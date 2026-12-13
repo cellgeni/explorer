@@ -55,6 +55,16 @@ Known gaps:
       stack's `sectionCamera=` (`src/components/orbitCamera.ts`), told by
       the view once it rests for 180 ms; the view opens at it, and Fit
       leaves it out again.
+- [x] The 3D view's `Rendering` was in no link, manifest or collection, and
+      went back to `Max intensity` each time the view opened. Since
+      2026-12-13 it is kept for the dataset across 2D and 3D and in the
+      link as `imageRendering=translucent` (`mip` only to undo a default),
+      and `defaults.imageRendering` sets it in a manifest or a collection.
+      **DECISION** (2026-12-13, Claude): a collection's applies to every
+      dataset opened from it and replaces the manifest's, as its `segment`
+      does, because sections imaged alike are drawn alike; a link value
+      that cannot be read leaves the default. `Opacity` and `Depth` still
+      start at 50% and ×1 each time the view opens.
 - [x] The 3D view showed OME-Zarr images only. The link has kept the view
       itself as `imageView=3d` since 2026-11-18, and cells placed in 3D have
       a 3D view of their own, `cellView=3d` (Phase 24, 2026-11-20). Since

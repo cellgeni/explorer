@@ -49,6 +49,10 @@ the canvas lists these keys in place of the pointer ones.
 | Reset (fit) | Icon button                           |               | Back to the first, tilted view of the whole volume                      |
 | `2D View`   | Button                                |               | Returns to the 2D view, which kept its place                            |
 
+`Rendering` is kept for the dataset across 2D and 3D and in the link
+(`imageRendering=`); a [manifest or
+collection](../dataset-manifest.md#defaults) can open it on `Translucent`.
+
 The status at the bottom left gives the level read ("Level 4 of 7, 1,097 ×
 281 × 41 voxels"), planes read while loading, why nothing is drawn (no
 channel on, or no level small enough), or a channel that could not be read.

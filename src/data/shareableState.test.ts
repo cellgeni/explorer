@@ -759,6 +759,17 @@ describe('shareableState', () => {
     }
   })
 
+  it('round-trips the Rendering of the 3D view', () => {
+    const hash = formatShareableState({ imageView: '3d', imageRendering: 'translucent' })
+
+    expect(hash).toContain('imageRendering=translucent')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      imageView: '3d',
+      imageRendering: 'translucent',
+    })
+  })
+
   it('round-trips the 3D view of cells placed in 3D', () => {
     const hash = formatShareableState({ cellView: '3d' })
 

@@ -89,7 +89,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
   - Status: Done (2026-07-09)
 - [Phase 9](docs/plan/phases/09-ome-zarr.md)
   - Scope: OME-Zarr image pyramids
-  - Status: Done (2026-07-10); z planes and bioformats2raw 2026-11-14
+  - Status: Done (2026-07-10); z planes and bioformats2raw 2026-11-14; 3D
+    `Rendering` from links, manifests and collections 2026-12-13
 - [Phase 10](docs/plan/phases/10-spatialdata.md)
   - Scope: SpatialData stores
   - Status: Done (2026-11-06); image no longer waits for shapes 2026-11-18;

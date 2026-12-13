@@ -61,6 +61,8 @@ const datasetChannelSettings = new Map<
 const datasetChannelSets = new Map<string, readonly DatasetManifestChannelSet[]>()
 // Segment Region's settings the collection gives them (plan 45, M2).
 const datasetSegments = new Map<string, DatasetManifestSegment>()
+// The 3D view's `Rendering` the collection gives them.
+const datasetImageRenderings = new Map<string, string>()
 // The SpatialData coordinate system a collection opens each store in.
 const datasetStoreCoordinateSystems = new Map<string, string>()
 
@@ -68,6 +70,7 @@ export function registerCollectionDatasets(collection: DatasetCollection): void 
   const channelSettings = collection.defaults?.channelSettings
   const channelSets = collection.defaults?.channelSets
   const segment = collection.defaults?.segment
+  const imageRendering = collection.defaults?.imageRendering
 
   for (const entry of collection.datasets) {
     const key = datasetUrlKey(entry.url)
@@ -100,6 +103,12 @@ export function registerCollectionDatasets(collection: DatasetCollection): void 
       datasetSegments.delete(key)
     } else {
       datasetSegments.set(key, segment)
+    }
+
+    if (imageRendering === undefined) {
+      datasetImageRenderings.delete(key)
+    } else {
+      datasetImageRenderings.set(key, imageRendering)
     }
 
     if (entry.storeCoordinateSystem === undefined) {
@@ -160,6 +169,12 @@ export function collectionSegmentFor(
   return datasetSegments.get(datasetUrlKey(baseUrl))
 }
 
+// The 3D view's `Rendering` a collection gives the dataset, which replaces its
+// manifest's.
+export function collectionImageRenderingFor(baseUrl: string): string | undefined {
+  return datasetImageRenderings.get(datasetUrlKey(baseUrl))
+}
+
 // For tests.
 export function clearCollectionDatasets(): void {
   datasetImages.clear()
@@ -167,6 +182,7 @@ export function clearCollectionDatasets(): void {
   datasetChannelSettings.clear()
   datasetChannelSets.clear()
   datasetSegments.clear()
+  datasetImageRenderings.clear()
   datasetStoreCoordinateSystems.clear()
 }
 

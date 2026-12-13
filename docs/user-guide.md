@@ -486,7 +486,8 @@ Contrast stays the same at every time point. For an OME-Zarr z-stack, `View` ›
 whole stack as a volume you can rotate, with axes at the top right showing
 which way x, y and z run (click one to look along it), `Max intensity` and
 `Translucent` rendering and a `Depth` stretch for stacks whose plane spacing
-is unknown; `2D View` returns to the plane. It draws the first six enabled
+is unknown; `2D View` returns to the plane. The rendering stays as you left
+it when you come back to 3D, and a link keeps it. It draws the first six enabled
 channels and says so when more are on. In 3D, `Time point` loads that time
 point's volume and keeps showing the last one until it is ready; `Play` is
 2D only. `Planes` reads every 2nd, 4th… plane instead of every one, which is

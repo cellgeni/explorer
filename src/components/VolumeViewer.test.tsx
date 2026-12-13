@@ -357,6 +357,22 @@ describe('VolumeViewer', () => {
     expect(volumeLayer().props).toMatchObject({ renderMode: 'translucent', density: 0.8 })
   })
 
+  it('opens with the Rendering it is given, and tells of another', () => {
+    const onRenderModeChange = vi.fn()
+    const { view } = renderViewer({
+      initialRenderMode: 'translucent',
+      onRenderModeChange,
+    })
+
+    expect(volumeLayer().props).toMatchObject({ renderMode: 'translucent', density: 0.5 })
+    expect(within(view).getByRole('slider', { name: 'Opacity' })).toBeTruthy()
+    expect(onRenderModeChange).not.toHaveBeenCalled()
+
+    fireEvent.click(within(view).getByRole('button', { name: 'Max intensity' }))
+    expect(onRenderModeChange).toHaveBeenCalledWith('mip')
+    expect(volumeLayer().props.renderMode).toBe('mip')
+  })
+
   it('stretches depth', () => {
     const { view } = renderViewer()
 

@@ -87,6 +87,10 @@ custom image layers (2026-11-30).
   `Translucent` composites front to back; a voxel's opacity grows with the
   square of its windowed value, so faint background does not fog the volume,
   and `Opacity` sets how many full-intensity voxels hide what is behind.
+  The mode is kept for the dataset across 2D and 3D and in the link
+  (`imageRendering=`, 2026-12-13). A dataset opens with its link's, else its
+  collection's, else its manifest's `defaults.imageRendering`, else
+  `Max intensity`.
 - **Depth.** Planes are spaced by the z scale when `z` has a length unit, or
   when no spatial axis has a unit (the store's own units). Otherwise the
   spacing is unknown, and a plane is drawn as thick as a voxel of the level
