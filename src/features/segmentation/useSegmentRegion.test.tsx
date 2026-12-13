@@ -91,6 +91,7 @@ function stubSegmenter(): CellposeSegmenter & {
 } {
   return {
     unsupportedReason: () => null,
+    adapterProblem: () => Promise.resolve(null),
     isModelKept: () => Promise.resolve(false),
     removeModel: vi.fn(() => Promise.resolve()),
     predictFlows: vi.fn((_input: Float32Array, width: number, height: number) =>
@@ -162,6 +163,28 @@ describe('useSegmentRegion', () => {
       '2 cells · 64 × 64 px at level 0 · Cellpose-SAM 0.0 s, 1 tile',
     )
     expect(hook.result.current.model?.normalisation[0]).toMatchObject({ key: 'c0' })
+  })
+
+  // a11y-ui review ISS-194: Firefox offers WebGPU with no adapter, and was
+  // offered the 617 MB download that could not run.
+  it('says so and offers no download where WebGPU has no adapter', async () => {
+    const segmenter = stubSegmenter()
+    const noAdapter = 'Cellpose-SAM needs WebGPU, and this browser found no adapter.'
+    const { hook } = setup({
+      createSegmenter: () => ({
+        ...segmenter,
+        adapterProblem: () => Promise.resolve(noAdapter),
+      }),
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.unsupported).toBe(noAdapter)
+    })
+    act(() => {
+      hook.result.current.model?.onRun()
+    })
+    expect(hook.result.current.model?.status.kind).toBe('idle')
+    expect(segmenter.predictFlows).not.toHaveBeenCalled()
   })
 
   it('recomputes the masks for a new minimum size without the network', async () => {

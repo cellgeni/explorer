@@ -333,6 +333,8 @@ export function useSegmentRegion({
   const [previewShown, setPreviewShown] = useState(true)
   const [previewColor, setPreviewColor] = useState(DEFAULT_PREVIEW_COLOR)
   const [modelKept, setModelKept] = useState<boolean | null>(null)
+  // WebGPU without an adapter, found before the download is offered.
+  const [adapterProblem, setAdapterProblem] = useState<string | null>(null)
   const [downloadConfirmed, setDownloadConfirmed] = useState(false)
   const [sizeConfirmed, setSizeConfirmed] = useState<string | null>(null)
   const [confirmingReplace, setConfirmingReplace] = useState(false)
@@ -387,15 +389,27 @@ export function useSegmentRegion({
   useEffect(() => reset, [reset, imageUrl])
 
   const unsupported = useMemo(
-    () => (image === null ? null : (levelsError ?? unsupportedReason())),
-    [image, levelsError, unsupportedReason],
+    () =>
+      image === null ? null : (levelsError ?? unsupportedReason() ?? adapterProblem),
+    [adapterProblem, image, levelsError, unsupportedReason],
   )
 
-  // Whether the model is kept, once there is an image to segment.
+  // Whether the model is kept and WebGPU has an adapter, once there is an
+  // image to segment.
   useEffect(() => {
     if (image === null || unsupported !== null) return
 
     let current = true
+    segmenter()
+      .adapterProblem()
+      .then(
+        (problem) => {
+          if (current && problem !== null) setAdapterProblem(problem)
+        },
+        (cause: unknown) => {
+          if (current) setAdapterProblem(readErrorMessage(cause))
+        },
+      )
     segmenter()
       .isModelKept()
       .then(
@@ -697,6 +711,11 @@ export function useSegmentRegion({
   ])
 
   const onConfirm = useCallback(() => {
+    if (unsupported !== null) {
+      setStatus(IDLE)
+      return
+    }
+
     if (status.kind === 'confirm-size') {
       setSizeConfirmed(rectKey)
 
@@ -709,7 +728,7 @@ export function useSegmentRegion({
     }
 
     startRun()
-  }, [downloadConfirmed, modelKept, rectKey, startRun, status.kind])
+  }, [downloadConfirmed, modelKept, rectKey, startRun, status.kind, unsupported])
 
   const onCancel = useCallback(() => {
     runAbortRef.current?.abort()
