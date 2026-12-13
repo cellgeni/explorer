@@ -197,4 +197,17 @@ describe('SegmentRegionBlock', () => {
     expect(color).not.toHaveAttribute('aria-label')
     expect(screen.getByText('Preview colour', { selector: 'label' })).toBeVisible()
   })
+
+  it('draws its remove buttons as a cross, not the letter x', () => {
+    render(<SegmentRegionBlock model={segmentRegion({ result: RESULT })} />)
+    const buttons = [
+      screen.getByRole('button', { name: 'Remove DAPI from input 1' }),
+      screen.getByRole('button', { name: 'Remove the preview' }),
+    ]
+
+    for (const button of buttons) {
+      expect(button).toHaveTextContent(/^$/)
+      expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    }
+  })
 })

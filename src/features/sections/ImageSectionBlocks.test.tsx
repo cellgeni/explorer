@@ -94,6 +94,11 @@ describe('CustomImageLayers z planes', () => {
 
     fireEvent.change(slider, { target: { value: '4' } })
     expect(onZPlaneChange).toHaveBeenCalledWith('custom-layer:2', 4)
+    // A drawn cross, not the letter x missing from the name (a11y-ui review
+    // ISS-197).
+    const remove = screen.getByRole('button', { name: 'Remove stack.ome.tif' })
+    expect(remove).toHaveTextContent(/^$/)
+    expect(remove.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
   })
 
   it('shows the plane being opened, and the depth where the file gives one', async () => {

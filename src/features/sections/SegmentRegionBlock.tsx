@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react'
-import { NumberField, Select } from '../../components/ui'
+import { CloseIcon, NumberField, Select } from '../../components/ui'
 import {
   CELLPOSE_INPUT_COUNT,
   CELLPOSE_SAM_MODEL,
@@ -309,7 +309,7 @@ function SegmentInput({
                   model.onRemoveInputChannel(index, key)
                 }}
               >
-                x
+                <CloseIcon />
               </button>
             </div>
           </li>
@@ -470,7 +470,7 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               title="Remove the preview"
               onClick={model.onClearPreview}
             >
-              x
+              <CloseIcon />
             </button>
           </div>
         </li>

@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
-import { Select } from '../../components/ui'
+import { CloseIcon, Select } from '../../components/ui'
 import {
   isLabelSegmentationFormat,
   SEGMENTATION_FILE_ACCEPT,
@@ -439,7 +439,7 @@ function SegmentationLayer({
               title={`Remove ${imported.name}`}
               onClick={segmentation.onRemove}
             >
-              x
+              <CloseIcon />
             </button>
           </div>
         </li>

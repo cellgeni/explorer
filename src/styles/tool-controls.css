@@ -581,17 +581,24 @@
   white-space: normal;
 }
 
+/* A drawn cross rather than the letter x, visible text that the buttons'
+   names did not hold (a11y-ui review ISS-197). */
 .custom-layer-remove {
+  display: inline-grid;
   width: 20px;
   height: 20px;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface-3);
   color: var(--text-3);
   cursor: pointer;
-  font-size: var(--font-control);
-  font-weight: 800;
-  line-height: 1;
+  place-items: center;
+}
+
+.custom-layer-remove .ui-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .custom-layer-remove:hover {
