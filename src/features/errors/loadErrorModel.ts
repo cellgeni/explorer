@@ -121,7 +121,7 @@ export function createStructuredLoadError(
   // What is shown, and what is classified: the message without the credentials
   // of any address in it (a signature, a token), which shows on screen. The
   // wording is the error's own, and the scheme and host stay.
-  const message = textWithoutCredentials(readErrorMessage(error))
+  const message = withoutQueryText(textWithoutCredentials(readErrorMessage(error)))
   const normalizedMessage = message.toLowerCase()
   const names = errorNames(error)
   const detail = readErrorDetail(error)
@@ -1006,6 +1006,17 @@ function isNetworkErrorMessage(normalizedMessage: string): boolean {
 
 function currentPageUrl(): string | undefined {
   return typeof location === 'undefined' ? undefined : location.href
+}
+
+// DuckDB's generic "Invalid Error: " and the lines of the query it appends
+// ("LINE 13: FROM read_parquet( ? ) AS b" and a caret under it) say nothing
+// to the reader, and a screen reader reads them out (a11y-ui review
+// ISS-199). The file and the cause stay.
+export function withoutQueryText(message: string): string {
+  return message
+    .replace(/\s*\bLINE \d+:[^\n]*(?:\n[ \t]*\^[ \t]*)?/g, '')
+    .replace(/\bInvalid Error: /g, '')
+    .trim()
 }
 
 export function readErrorMessage(error: unknown): string {
