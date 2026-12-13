@@ -91,6 +91,7 @@ function stubSegmenter(): CellposeSegmenter & {
 } {
   return {
     unsupportedReason: () => null,
+    adapterProblem: () => Promise.resolve(null),
     isModelKept: () => Promise.resolve(false),
     removeModel: vi.fn(() => Promise.resolve()),
     predictFlows: vi.fn((_input: Float32Array, width: number, height: number) =>
@@ -162,6 +163,53 @@ describe('useSegmentRegion', () => {
       '2 cells · 64 × 64 px at level 0 · Cellpose-SAM 0.0 s, 1 tile',
     )
     expect(hook.result.current.model?.normalisation[0]).toMatchObject({ key: 'c0' })
+  })
+
+  // a11y-ui review ISS-194: Firefox offers WebGPU with no adapter, and was
+  // offered the 617 MB download that could not run.
+  it('says so and offers no download where WebGPU has no adapter', async () => {
+    const segmenter = stubSegmenter()
+    const noAdapter = 'Cellpose-SAM needs WebGPU, and this browser found no adapter.'
+    const { hook } = setup({
+      createSegmenter: () => ({
+        ...segmenter,
+        adapterProblem: () => Promise.resolve(noAdapter),
+      }),
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.unsupported).toBe(noAdapter)
+    })
+    act(() => {
+      hook.result.current.model?.onRun()
+    })
+    expect(hook.result.current.model?.status.kind).toBe('idle')
+    expect(segmenter.predictFlows).not.toHaveBeenCalled()
+  })
+
+  // a11y-ui review ISS-189: a blocked download said only "Failed to fetch".
+  it('says where the model comes from when its download fails', async () => {
+    const segmenter = stubSegmenter()
+    segmenter.predictFlows.mockRejectedValue(new TypeError('Failed to fetch'))
+    const { hook } = setup({ createSegmenter: () => segmenter })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.modelKept).toBe(false)
+    })
+    act(() => {
+      hook.result.current.model?.onRun()
+    })
+    act(() => {
+      hook.result.current.model?.onConfirm()
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.status).toEqual({
+        kind: 'error',
+        message:
+          'Cellpose-SAM could not be downloaded from Hugging Face (Failed to fetch). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.',
+      })
+    })
   })
 
   it('recomputes the masks for a new minimum size without the network', async () => {
@@ -238,6 +286,7 @@ describe('useSegmentRegion', () => {
     ])
     expect(model?.status.kind).toBe('idle')
     expect(model?.notice).toBeNull()
+    expect(model?.linkNotice).toBeNull()
     expect(segmenter.predictFlows).not.toHaveBeenCalled()
     // Kept as it came until a setting changes.
     expect(hook.result.current.link).toBe(linkSettings)
@@ -263,9 +312,10 @@ describe('useSegmentRegion', () => {
       { channels: ['c0'], merge: 'max' },
     ])
     expect(hook.result.current.model?.level).toBe(0)
-    expect(hook.result.current.model?.notice).toBe(
+    expect(hook.result.current.model?.linkNotice).toBe(
       'The link or manifest names what this image does not have: CD8, level 2.',
     )
+    expect(hook.result.current.model?.notice).toBeNull()
   })
 
   it('writes the group’s settings for the link, nothing at its defaults', async () => {
@@ -420,9 +470,29 @@ describe('useSegmentRegion on a run’s image (plan 45, M3)', () => {
 
     await runPreview(failing)
     await waitFor(() => {
-      expect(failing.result.current.model?.comparison).toEqual({
+      expect(failing.result.current.model?.comparison).toMatchObject({
         kind: 'error',
-        message: 'HTTP 403',
+        message: expect.stringContaining('HTTP 403') as unknown,
+      })
+    })
+  })
+
+  // a11y-ui review ISS-189: the raw error, without what to check.
+  it('says what to check when the run’s outlines cannot be read', async () => {
+    const extension = Object.assign(new Error('parquet extension: Failed to fetch'), {
+      name: 'DuckDbExtensionLoadError',
+    })
+    const { hook } = setup({
+      onUseAsSegmentation: null,
+      runSegmentation: runSegmentation(() => Promise.reject(extension)),
+    })
+
+    await runPreview(hook)
+    await waitFor(() => {
+      expect(hook.result.current.model?.comparison).toMatchObject({
+        kind: 'error',
+        message: 'DuckDB extension did not load: parquet extension: Failed to fetch',
+        action: expect.stringContaining('extensions.duckdb.org') as unknown,
       })
     })
   })

@@ -260,8 +260,27 @@ export function segmentationViewStatus({
     : { kind: 'drawn', count: 0 }
 }
 
-// The header's one line: "312,456 outlines", "Label mask", "Reading 40%".
+// The header's one line: "312,456 outlines", "Label mask", "Reading 40%",
+// with a Segment Region preview "Preview · 25 cells" or "312,456 outlines ·
+// preview 25 cells". The header's checkbox is the imported segmentation's;
+// the preview, drawn too, has its own (a11y-ui review ISS-192).
 export function segmentationSummary(model: SegmentationSectionModel): string {
+  const imported = importedSummary(model)
+  const region = model.cells?.kind === 'cells' ? null : model.segmentRegion
+  const result = region?.result ?? null
+
+  if (region === null || result === null) return imported
+
+  const preview = region.previewShown
+    ? `${result.cellCount.toLocaleString()} ${result.cellCount === 1 ? 'cell' : 'cells'}`
+    : 'hidden'
+
+  return imported === 'None'
+    ? `Preview · ${preview.charAt(0).toUpperCase()}${preview.slice(1)}`
+    : `${imported} · preview ${preview}`
+}
+
+function importedSummary(model: SegmentationSectionModel): string {
   const { state, cells } = model
 
   if (cells?.kind === 'cells') {

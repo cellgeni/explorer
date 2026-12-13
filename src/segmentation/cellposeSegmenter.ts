@@ -34,6 +34,10 @@ export interface CellposePredictOptions {
 export interface CellposeSegmenter {
   // Why this browser cannot run the model, or null when it can.
   unsupportedReason(): string | null
+  // Why WebGPU cannot run the model in a browser that offers it: no graphics
+  // adapter (Firefox, or Chromium without a GPU); null when it has one. Asked
+  // before the download is offered (a11y-ui review ISS-194).
+  adapterProblem(): Promise<string | null>
   // Whether the model is kept in this browser, without reading it.
   isModelKept(): Promise<boolean>
   removeModel(): Promise<void>
@@ -61,6 +65,28 @@ export function cellposeUnsupportedReason(
   }
 
   return null
+}
+
+const NO_ADAPTER =
+  'Cellpose-SAM needs WebGPU, and this browser found no graphics adapter for it. Turn on hardware acceleration in its settings, or use Chrome, Edge or Safari 26 on a computer with a GPU.'
+
+// A browser can offer WebGPU and still find no adapter, where the model would
+// download and then fail (plan 45, D9).
+export async function cellposeAdapterProblem(
+  scope: { readonly navigator?: object } = globalThis,
+): Promise<string | null> {
+  const gpu = (
+    scope.navigator as
+      { readonly gpu?: { requestAdapter(): Promise<unknown> } } | undefined
+  )?.gpu
+
+  if (gpu === undefined) return null
+
+  try {
+    return (await gpu.requestAdapter()) === null ? NO_ADAPTER : null
+  } catch (cause) {
+    return `${NO_ADAPTER} (${cause instanceof Error ? cause.message : String(cause)})`
+  }
 }
 
 // The model's bytes as the network runs them (CELLPOSE_SAM_NECK_SCALE).
@@ -91,6 +117,7 @@ export const createCellposeSegmenter: CellposeSegmenterFactory = () => {
 
   return {
     unsupportedReason: () => cellposeUnsupportedReason(),
+    adapterProblem: () => cellposeAdapterProblem(),
     isModelKept: async () => {
       const { isModelCached } = await import('cellpose-js')
       return isModelCached(CELLPOSE_SAM_MODEL.url, { sha256: CELLPOSE_SAM_MODEL.sha256 })

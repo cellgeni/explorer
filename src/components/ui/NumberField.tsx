@@ -79,6 +79,9 @@ export function NumberField({
   const escapedRef = useRef(false)
   // A step key or a press on the stepper buttons, whose change applies at once.
   const steppingRef = useRef<'key' | 'pointer' | null>(null)
+  // The draft is text the browser cannot read as a number, such as "1e",
+  // which it reports as an empty value (a11y-ui review ISS-196).
+  const unreadableRef = useRef(false)
   const [notice, setNotice] = useState<FieldNotice | null>(null)
   const range = rangeCopy(min, max, unit)
   // The browser counts steps from min: 0.1 would make 20 a step mismatch and
@@ -96,7 +99,9 @@ export function NumberField({
 
   function commitText(text: string) {
     const parsed = Number(text)
-    if (text.trim() === '' && emptyValue !== undefined) {
+    const unreadable = unreadableRef.current
+    unreadableRef.current = false
+    if (text.trim() === '' && emptyValue !== undefined && !unreadable) {
       setDraft(null)
       setNotice(null)
       if (!Object.is(emptyValue, value)) onChange(emptyValue)
@@ -193,10 +198,12 @@ export function NumberField({
               (steppingRef.current === 'pointer' && !typed)
             if (steppingRef.current === 'key') steppingRef.current = null
             if (stepped && text.trim() !== '') {
+              unreadableRef.current = false
               setDraft(text)
               commitText(text)
               return
             }
+            unreadableRef.current = text === '' && event.currentTarget.validity.badInput
             setDraft(text)
             setNotice(null)
           }}
@@ -223,6 +230,7 @@ export function NumberField({
             }
             if (event.key === 'Escape') {
               escapedRef.current = true
+              unreadableRef.current = false
               setDraft(null)
               setNotice(null)
             }

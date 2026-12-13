@@ -13,8 +13,11 @@ import {
   previewSummary,
   regionSizeDecision,
   sameNetworkSettings,
+  scaleSummary,
   scriptImageReader,
   segmentChannelOptions,
+  segmentRunErrorMessage,
+  thresholdsSummary,
   type SegmentRun,
 } from './segmentRegionModel'
 
@@ -270,5 +273,57 @@ describe('buildCellposeExport and previewSummary', () => {
     expect(previewSummary(OUTLINES, RUN)).toBe(
       '1 cell · 20 × 30 px at level 1 · Cellpose-SAM 6.4 s, 4 tiles',
     )
+  })
+})
+
+// a11y-ui review ISS-189.
+describe('segmentRunErrorMessage', () => {
+  const offline = new TypeError('Failed to fetch')
+
+  it('names the download, or the image, for a request that got no answer', () => {
+    expect(segmentRunErrorMessage('model', offline, true)).toMatch(
+      /^Cellpose-SAM could not be downloaded from Hugging Face \(Failed to fetch\)\. Check/,
+    )
+    expect(segmentRunErrorMessage('image', offline, false)).toMatch(
+      /^The image could not be read \(Failed to fetch\)\. Check the network connection/,
+    )
+  })
+
+  it('keeps any other failure as it is', () => {
+    expect(segmentRunErrorMessage('model', offline, false)).toBe('Failed to fetch')
+    expect(
+      segmentRunErrorMessage(
+        'model',
+        new Error('The weights do not match their SHA-256.'),
+        true,
+      ),
+    ).toBe('The weights do not match their SHA-256.')
+  })
+})
+
+// What the closed parts hold, beside their names (a11y-ui review ISS-195).
+describe('scaleSummary and thresholdsSummary', () => {
+  it('say Defaults, or name the values set', () => {
+    expect(scaleSummary(null, 0)).toBe('Defaults')
+    expect(scaleSummary(24, 0)).toBe('Diameter 24 px')
+    expect(scaleSummary(null, 1)).toBe('Normalisation of 1 channel')
+    expect(scaleSummary(17.5, 2)).toBe('Diameter 17.5 px · normalisation of 2 channels')
+
+    expect(thresholdsSummary(DEFAULT_CELLPOSE_MASK_SETTINGS)).toBe('Defaults')
+    expect(
+      thresholdsSummary({
+        ...DEFAULT_CELLPOSE_MASK_SETTINGS,
+        flowThreshold: 0.6,
+        minSize: 30,
+      }),
+    ).toBe('Flow 0.6 · minimum size 30 px')
+    expect(
+      thresholdsSummary({
+        flowThreshold: 0.4,
+        cellprobThreshold: -1,
+        minSize: 15,
+        niter: 300,
+      }),
+    ).toBe('Cell probability -1 · 300 iterations')
   })
 })

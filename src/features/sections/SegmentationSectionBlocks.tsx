@@ -1,5 +1,5 @@
 import { useId, useState, type CSSProperties, type FormEvent } from 'react'
-import { Select } from '../../components/ui'
+import { CloseIcon, Select } from '../../components/ui'
 import {
   isLabelSegmentationFormat,
   SEGMENTATION_FILE_ACCEPT,
@@ -409,6 +409,7 @@ function SegmentationLayer({
   readonly segmentation: SegmentationSectionModel
 }) {
   const opacityInputId = useId()
+  const colorInputId = useId()
   const { state } = segmentation
 
   if (state.status !== 'ready') {
@@ -438,7 +439,7 @@ function SegmentationLayer({
               title={`Remove ${imported.name}`}
               onClick={segmentation.onRemove}
             >
-              x
+              <CloseIcon />
             </button>
           </div>
         </li>
@@ -464,26 +465,33 @@ function SegmentationLayer({
         </ul>
       )}
       <div className="segmentation-outline-row">
-        <label
-          className="annotation-color-picker"
-          style={{ '--annotation-color': segmentation.outlineColor } as CSSProperties}
-        >
-          <input
-            className="annotation-color-input"
-            type="color"
-            aria-label="Outline colour"
-            title={
-              imported.classes === undefined
-                ? 'Outline colour'
-                : 'Outline colour of the outlines without a class'
-            }
-            value={segmentation.outlineColor}
-            onChange={(event) => {
-              segmentation.onOutlineColorChange(event.currentTarget.value)
-            }}
-          />
-          <span className="annotation-color-swatch" aria-hidden="true" />
-        </label>
+        {/* Named on screen, as the opacity beside it is (a11y-ui review
+            ISS-191). */}
+        <div className="ui-field">
+          <label htmlFor={colorInputId} className="ui-field-label">
+            Outline colour
+          </label>
+          <label
+            className="annotation-color-picker"
+            style={{ '--annotation-color': segmentation.outlineColor } as CSSProperties}
+          >
+            <input
+              id={colorInputId}
+              className="annotation-color-input"
+              type="color"
+              title={
+                imported.classes === undefined
+                  ? 'Outline colour'
+                  : 'Outline colour of the outlines without a class'
+              }
+              value={segmentation.outlineColor}
+              onChange={(event) => {
+                segmentation.onOutlineColorChange(event.currentTarget.value)
+              }}
+            />
+            <span className="annotation-color-swatch" aria-hidden="true" />
+          </label>
+        </div>
         <div className="layer-opacity-control">
           <div className="layer-opacity-header">
             <label htmlFor={opacityInputId}>Outline opacity</label>

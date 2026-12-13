@@ -48,6 +48,7 @@ import { downloadBlob, type AppendDebugEvent } from '../app-shell/appRuntimeMode
 import { readErrorMessage } from '../errors/loadErrorModel'
 import { morphologyImagePlane } from '../morphology/morphologyFrame'
 import {
+  comparisonError,
   referenceOutlinesFor,
   regionDataBox,
   RUN_OUTLINE_LABELS,
@@ -68,6 +69,7 @@ import {
   regionShapeRings,
   regionSizeDecision,
   segmentChannelOptions,
+  segmentRunErrorMessage,
   segmentLevelOptions,
   segmentRegionArea,
   segmentRegionOptions,
@@ -77,6 +79,7 @@ import {
   type RegionSizeDecision,
   type SegmentChannelOption,
   type SegmentRun,
+  type SegmentRunStage,
 } from './segmentRegionModel'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the open image, its
@@ -87,7 +90,15 @@ export type SegmentRunStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'confirm-download' }
   | { readonly kind: 'confirm-size'; readonly width: number; readonly height: number }
-  | { readonly kind: 'running'; readonly detail: string; readonly progress?: number }
+  | {
+      readonly kind: 'running'
+      // What is being done, for the announcement ("Reading the region"); the
+      // detail adds the counts, which change too often to announce
+      // (a11y-ui review ISS-186).
+      readonly step: string
+      readonly detail: string
+      readonly progress?: number
+    }
   | { readonly kind: 'error'; readonly message: string }
 
 export interface SegmentRegionResult {
@@ -170,6 +181,9 @@ export interface SegmentRegionModel {
   readonly onDownloadMask: () => void
   // A word on the last export, a kept model, or a cache failure.
   readonly notice: string | null
+  // What the link or manifest names that the image lacks, shown at the top of
+  // the group by the inputs it names (a11y-ui review ISS-188).
+  readonly linkNotice: string | null
 }
 
 export interface SegmentRegionController {
@@ -333,6 +347,8 @@ export function useSegmentRegion({
   const [previewShown, setPreviewShown] = useState(true)
   const [previewColor, setPreviewColor] = useState(DEFAULT_PREVIEW_COLOR)
   const [modelKept, setModelKept] = useState<boolean | null>(null)
+  // WebGPU without an adapter, found before the download is offered.
+  const [adapterProblem, setAdapterProblem] = useState<string | null>(null)
   const [downloadConfirmed, setDownloadConfirmed] = useState(false)
   const [sizeConfirmed, setSizeConfirmed] = useState<string | null>(null)
   const [confirmingReplace, setConfirmingReplace] = useState(false)
@@ -387,15 +403,27 @@ export function useSegmentRegion({
   useEffect(() => reset, [reset, imageUrl])
 
   const unsupported = useMemo(
-    () => (image === null ? null : (levelsError ?? unsupportedReason())),
-    [image, levelsError, unsupportedReason],
+    () =>
+      image === null ? null : (levelsError ?? unsupportedReason() ?? adapterProblem),
+    [adapterProblem, image, levelsError, unsupportedReason],
   )
 
-  // Whether the model is kept, once there is an image to segment.
+  // Whether the model is kept and WebGPU has an adapter, once there is an
+  // image to segment.
   useEffect(() => {
     if (image === null || unsupported !== null) return
 
     let current = true
+    segmenter()
+      .adapterProblem()
+      .then(
+        (problem) => {
+          if (current && problem !== null) setAdapterProblem(problem)
+        },
+        (cause: unknown) => {
+          if (current) setAdapterProblem(readErrorMessage(cause))
+        },
+      )
     segmenter()
       .isModelKept()
       .then(
@@ -500,6 +528,10 @@ export function useSegmentRegion({
     const stillCurrent = () => runAbortRef.current === controller
     runSerialRef.current += 1
     const serial = runSerialRef.current
+    // Where the run is, and whether it downloads the model, for what a
+    // failure says (a11y-ui review ISS-189).
+    let stage: SegmentRunStage = 'image'
+    const downloading = modelKept !== true
 
     const run = async () => {
       let currentNormalisation = network.normalisation
@@ -508,6 +540,7 @@ export function useSegmentRegion({
       if (missing.length > 0) {
         setStatus({
           kind: 'running',
+          step: 'Reading the whole image for normalisation',
           detail: 'Reading the whole image for normalisation',
         })
         const { readLevelSamples } = await import('../../segmentation/regionPixels')
@@ -543,7 +576,12 @@ export function useSegmentRegion({
         setChosenNormalisation((current) => ({ ...current, ...found }))
       }
 
-      setStatus({ kind: 'running', detail: 'Reading the region', progress: 0 })
+      setStatus({
+        kind: 'running',
+        step: 'Reading the region',
+        detail: 'Reading the region',
+        progress: 0,
+      })
       const { readRegionPixels } = await import('../../segmentation/regionPixels')
       const pixels = await readRegionPixels(
         regionChannelsFor(channelOptions, pickedKeys),
@@ -555,6 +593,7 @@ export function useSegmentRegion({
             if (stillCurrent()) {
               setStatus({
                 kind: 'running',
+                step: 'Reading the region',
                 detail: 'Reading the region',
                 progress: done / total,
               })
@@ -573,7 +612,12 @@ export function useSegmentRegion({
         normalisation: currentNormalisation,
         diameter,
       }
-      setStatus({ kind: 'running', detail: `Loading ${CELLPOSE_SAM_MODEL.name}` })
+      setStatus({
+        kind: 'running',
+        step: `Loading ${CELLPOSE_SAM_MODEL.name}`,
+        detail: `Loading ${CELLPOSE_SAM_MODEL.name}`,
+      })
+      stage = 'model'
       const flows = await model.predictFlows(input, width, height, {
         diameter,
         signal,
@@ -581,6 +625,7 @@ export function useSegmentRegion({
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
+              step: `Downloading ${CELLPOSE_SAM_MODEL.name}`,
               detail: `Downloading ${CELLPOSE_SAM_MODEL.name}: ${formatMegabytes(loaded)} of ${formatMegabytes(total ?? CELLPOSE_SAM_MODEL.bytes)}`,
               progress: loaded / (total ?? CELLPOSE_SAM_MODEL.bytes),
             })
@@ -590,6 +635,7 @@ export function useSegmentRegion({
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
+              step: `Running ${CELLPOSE_SAM_MODEL.name}`,
               detail: `Running ${CELLPOSE_SAM_MODEL.name}: tile ${done.toLocaleString()} of ${total.toLocaleString()}`,
               progress: done / total,
             })
@@ -603,8 +649,9 @@ export function useSegmentRegion({
       })
 
       if (!stillCurrent()) return
+      stage = 'masks'
       setModelKept(true)
-      setStatus({ kind: 'running', detail: 'Computing masks' })
+      setStatus({ kind: 'running', step: 'Computing masks', detail: 'Computing masks' })
       await client.keepFlows(flows.flows, flows.width, flows.height, flows.niter)
       const segmentRun: SegmentRun = {
         network: runNetwork,
@@ -632,7 +679,7 @@ export function useSegmentRegion({
       if (!stillCurrent() || isAbortError(cause)) return
 
       runAbortRef.current = null
-      const message = readErrorMessage(cause)
+      const message = segmentRunErrorMessage(stage, cause, downloading)
       setStatus({ kind: 'error', message })
       appendDebugEvent(`Segment Region failed: ${message}`, {
         coalesceKey: 'segment-region',
@@ -649,6 +696,7 @@ export function useSegmentRegion({
     levelInfo,
     levels,
     masks,
+    modelKept,
     network,
     pickedKeys,
     plane,
@@ -697,6 +745,11 @@ export function useSegmentRegion({
   ])
 
   const onConfirm = useCallback(() => {
+    if (unsupported !== null) {
+      setStatus(IDLE)
+      return
+    }
+
     if (status.kind === 'confirm-size') {
       setSizeConfirmed(rectKey)
 
@@ -709,7 +762,7 @@ export function useSegmentRegion({
     }
 
     startRun()
-  }, [downloadConfirmed, modelKept, rectKey, startRun, status.kind])
+  }, [downloadConfirmed, modelKept, rectKey, startRun, status.kind, unsupported])
 
   const onCancel = useCallback(() => {
     runAbortRef.current?.abort()
@@ -810,7 +863,7 @@ export function useSegmentRegion({
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted || isAbortError(cause)) return
-        settle({ kind: 'error', message: readErrorMessage(cause) })
+        settle({ kind: 'error', ...comparisonError(compare, cause) })
       })
 
     return () => {
@@ -1075,7 +1128,8 @@ export function useSegmentRegion({
       onDownloadScript,
       onDownloadSettings,
       onDownloadMask,
-      notice: notice ?? linkNotice,
+      notice,
+      linkNotice,
     }
   }, [
     channelOptions,

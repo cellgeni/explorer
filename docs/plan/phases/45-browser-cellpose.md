@@ -115,7 +115,11 @@ The model and the library, as checked on 2026-12-12:
   resulting mask (D12). Cellpose-SAM needs WebGPU and `Float16Array`;
   without them the group says why and `Run` is disabled. ONNX Runtime's
   `.wasm` and `.mjs` files ship with the build, same-origin, never from a
-  CDN.
+  CDN. 2026-12-13 (Claude): WebGPU here means an adapter too. The check was
+  only that `navigator.gpu` exists, so a browser with hardware acceleration
+  off, or headless Chromium, offered the 617 MB download and then failed;
+  the group now asks `navigator.gpu.requestAdapter()` first (a11y-ui review
+  ISS-194).
 - **D10 — Weights downloaded on request and kept.** DECISION (Claude,
   2026-12-12): the weights are fetched the first time Cellpose-SAM runs,
   after a question that gives their size ("Cellpose-SAM downloads 617 MB
@@ -470,6 +474,17 @@ cover 60% of it (median 342 against 612 pixels), so they pair less often.
       It is cyan (`#22d3ee`) since 2026-12-12 (D19).
 - [x] Timings on the Xenium demo's morphology image: 24.4 s for a 1,106 ×
       1,199 px region at level 0, 36 tiles (2026-12-12, M3 Validation).
+- [x] Accessibility journey J9 on the group (2026-12-13): 13 issues
+      (ISS-185 to ISS-197), fixed in one PR. Focus is handed on as controls
+      go; progress is announced per step and every 10%; the stale and
+      over-limit notices are announced; a link's notice is at the top; Run
+      says why it is off with no channel; the preview's checkbox and label
+      fit and both colour swatches are labelled on screen; the run's
+      header is ticked only with a preview, and an image's header counts
+      it; remove buttons draw a cross; a missing adapter is caught before
+      the download (D9); a failed fetch says what to check; a number field
+      keeps its value for text it cannot read. Diameter and normalisation,
+      Thresholds and Export fold into parts, so Run follows the region.
 
 ## Reference Datasets
 

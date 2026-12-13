@@ -4,6 +4,7 @@ import {
   testAnnotationsSectionModel,
   testCellsSectionModel,
   testImageSectionModel,
+  testSegmentRegionModel,
   testTranscriptsSectionModel,
 } from '../../test/sectionModels'
 import {
@@ -280,5 +281,39 @@ describe('useLayerPanelModel', () => {
       loading: true,
     })
     expect(transcripts.onShowChange).toHaveBeenCalledWith(false)
+  })
+
+  // A run's header was ticked with no preview to show (a11y-ui review
+  // ISS-192).
+  it("ticks a run's Segmentation header only while its preview shows", () => {
+    const header = (segmentRegion: ReturnType<typeof testSegmentRegionModel>) =>
+      renderHook(() =>
+        useLayerPanelModel(
+          input({
+            capabilities: {
+              cells: true,
+              geometricAnnotations: true,
+              transcripts: true,
+              segmentRegion: true,
+            },
+            segmentRegion,
+          }),
+        ),
+      ).result.current.sections.find((section) => section.id === 'segmentation')
+    const result = { cellCount: 25, summary: '', stale: false, updating: false }
+
+    expect(header(testSegmentRegionModel())).toMatchObject({
+      visible: false,
+      visibilityDisabled: true,
+      summary: 'No preview',
+    })
+    expect(header(testSegmentRegionModel({ result }))).toMatchObject({
+      visible: true,
+      visibilityDisabled: false,
+      summary: '25 cells',
+    })
+    expect(header(testSegmentRegionModel({ result, previewShown: false }))).toMatchObject(
+      { visible: false, summary: 'Hidden' },
+    )
   })
 })

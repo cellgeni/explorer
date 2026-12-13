@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
-import { Button, Segmented, Select, SideBySideIcon } from '../../components/ui'
+import { Button, CloseIcon, Segmented, Select, SideBySideIcon } from '../../components/ui'
 import { opacityToPercent } from '../../rendering/layerOpacity'
 import { MorphologyChannelControls } from '../morphology/MorphologyChannelControls'
 import { MorphologyPositionControl } from '../morphology/MorphologyPositionControl'
@@ -312,7 +312,7 @@ export function CustomImageLayers({
                       model.onRemove(layer.id)
                     }}
                   >
-                    x
+                    <CloseIcon />
                   </button>
                 </div>
                 <div className="layer-opacity-control custom-layer-opacity-control">

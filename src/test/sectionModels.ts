@@ -37,6 +37,8 @@ import type { PlotsModel } from '../features/plots/usePlotsModel'
 import type { CellQueryModel } from '../features/query/useCellQueryModel'
 import type { DatasetLibraryModel } from '../features/start/datasetLibraryModel'
 import { DEFAULT_EXAMPLES_INDEX_URL } from '../features/start/examplesIndex'
+import type { SegmentRegionModel } from '../features/segmentation/useSegmentRegion'
+import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../segmentation/cellposeSettings'
 import type { ToolGroupModel, TopBarModel } from '../features/shell/topBarModel'
 import { toolOptions } from '../features/shell/topBarModel'
 
@@ -643,5 +645,66 @@ export function testDatasetLibraryModel(
     onOpen: vi.fn(),
     onOpenCollection: vi.fn(),
     ...overrides,
+  }
+}
+
+// Segment Region (plan 45): an image's group with one channel picked, ready
+// to run.
+export function testSegmentRegionModel(
+  changes: Partial<SegmentRegionModel> = {},
+): SegmentRegionModel {
+  return {
+    unsupported: null,
+    channelOptions: [
+      { key: 'dapi', label: 'DAPI' },
+      { key: 'cd45', label: 'CD45' },
+    ],
+    inputs: [{ channels: ['dapi'], merge: 'max' }],
+    onAddInputChannel: vi.fn(),
+    onRemoveInputChannel: vi.fn(),
+    onInputMergeChange: vi.fn(),
+    onAddInput: vi.fn(),
+    regionOptions: [{ value: 'viewport', label: 'Viewport' }],
+    region: 'viewport',
+    onRegionChange: vi.fn(),
+    levelOptions: [{ value: 0, label: 'Full (0.21 µm/px)' }],
+    level: 0,
+    onLevelChange: vi.fn(),
+    regionSize: { width: 800, height: 600 },
+    sizeDecision: 'run',
+    normalisation: [],
+    onNormalisationChange: vi.fn(),
+    diameter: null,
+    onDiameterChange: vi.fn(),
+    masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
+    onMasksChange: vi.fn(),
+    status: { kind: 'idle' },
+    onRun: vi.fn(),
+    onConfirm: vi.fn(),
+    onCancel: vi.fn(),
+    result: null,
+    previewShown: true,
+    onPreviewShownChange: vi.fn(),
+    previewColor: '#22d3ee',
+    onPreviewColorChange: vi.fn(),
+    onClearPreview: vi.fn(),
+    onUseAsSegmentation: vi.fn(),
+    confirmingReplace: false,
+    onConfirmReplace: vi.fn(),
+    onCancelReplace: vi.fn(),
+    modelKept: true,
+    onRemoveModel: vi.fn(),
+    compareOptions: [],
+    compare: null,
+    onCompareChange: vi.fn(),
+    comparison: null,
+    compareLimit: 100_000,
+    onCopyScript: vi.fn(),
+    onDownloadScript: vi.fn(),
+    onDownloadSettings: vi.fn(),
+    onDownloadMask: vi.fn(),
+    notice: null,
+    linkNotice: null,
+    ...changes,
   }
 }

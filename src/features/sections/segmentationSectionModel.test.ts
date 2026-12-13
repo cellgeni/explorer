@@ -2,9 +2,12 @@ import { renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { micrometers } from '../../data/coords'
 import type { ImportedSegmentation } from '../../datasets/importedSegmentation'
+import { testSegmentRegionModel } from '../../test/sectionModels'
 import {
+  segmentationSummary,
   segmentationViewStatus,
   useSegmentationSectionModel,
+  type SegmentationSectionModel,
 } from './segmentationSectionModel'
 
 const source = { url: 'cells.wkt', format: 'wkt', coordinates: 'pixels' } as const
@@ -88,6 +91,37 @@ describe('segmentationViewStatus', () => {
         showOutlines: true,
       }),
     ).toEqual({ kind: 'over-limit', count: 80, estimated: true, limit: 50 })
+  })
+})
+
+describe('segmentationSummary', () => {
+  // An image's header said "None" while a Segment Region preview was drawn
+  // (a11y-ui review ISS-192).
+  it('counts a Segment Region preview with the imported segmentation', () => {
+    const preview = { cellCount: 25, summary: '', stale: false, updating: false }
+    const header = (
+      state: SegmentationSectionModel['state'],
+      region: Parameters<typeof testSegmentRegionModel>[0] | null,
+    ) =>
+      segmentationSummary({
+        state,
+        show: true,
+        cells: null,
+        segmentRegion: region === null ? null : testSegmentRegionModel(region),
+      } as unknown as SegmentationSectionModel)
+    const ready = {
+      status: 'ready',
+      source,
+      segmentation: { source, name: 'cells.wkt', shapeCount: 1_501 },
+    } as unknown as SegmentationSectionModel['state']
+
+    expect(header({ status: 'idle' }, null)).toBe('None')
+    expect(header({ status: 'idle' }, {})).toBe('None')
+    expect(header({ status: 'idle' }, { result: preview })).toBe('Preview · 25 cells')
+    expect(header({ status: 'idle' }, { result: preview, previewShown: false })).toBe(
+      'Preview · Hidden',
+    )
+    expect(header(ready, { result: preview })).toBe('1,501 outlines · preview 25 cells')
   })
 })
 

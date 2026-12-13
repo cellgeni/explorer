@@ -296,11 +296,12 @@ export function useLayerPanelModel({
       loading: loadingAreas.has('segmentation'),
     })
   } else if (capabilities.segmentRegion === true && segmentRegion !== null) {
-    // Its header shows and hides the preview.
+    // Its header shows and hides the preview, and is not ticked until there
+    // is one (a11y-ui review ISS-192).
     sections.push({
       id: 'segmentation',
       title: 'Segmentation',
-      visible: segmentRegion.previewShown,
+      visible: segmentRegion.result !== null && segmentRegion.previewShown,
       onVisibleChange: segmentRegion.onPreviewShownChange,
       visibilityDisabled: segmentRegion.result === null,
       summary: segmentRegionSummary(segmentRegion),

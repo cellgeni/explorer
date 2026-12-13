@@ -115,6 +115,15 @@ describe('SegmentationPanel', () => {
       'title',
       'Outline colour of the outlines without a class',
     )
+    // A drawn cross, not the letter x missing from the name (a11y-ui review
+    // ISS-197).
+    const remove = screen.getByRole('button', { name: /^Remove/ })
+    expect(remove).toHaveTextContent(/^$/)
+    expect(remove.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+    // Named by text on screen, not only for screen readers (a11y-ui review
+    // ISS-191).
+    expect(screen.getByText('Outline colour', { selector: 'label' })).toBeVisible()
+    expect(screen.getByLabelText('Outline colour')).not.toHaveAttribute('aria-label')
   })
 
   describe('cells (plan 34)', () => {

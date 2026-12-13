@@ -10,6 +10,7 @@ import type { CellposeExport, ScriptImageReader } from '../../segmentation/cellp
 import {
   CELLPOSE_INPUT_COUNT,
   CELLPOSE_SAM_MODEL,
+  DEFAULT_CELLPOSE_MASK_SETTINGS,
   REGION_ASK_PIXELS,
   REGION_MAX_PIXELS,
   type CellposeInputSpec,
@@ -29,7 +30,9 @@ import {
 import type { RegionChannel } from '../../segmentation/regionPixels'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
 import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotationModel'
+import { isNetworkFailure, readErrorMessage } from '../errors/loadErrorModel'
 import { formatMicrometersPerPixel } from '../query/cellQueryModel'
+import type { SegmentRunStatus } from './useSegmentRegion'
 
 // Segment Region (plan 45): what the group offers and shows, apart from its
 // state, so it can be tested.
@@ -434,6 +437,88 @@ function urlFileName(url: string): string {
 }
 
 // "312 cells · 1,024 × 1,024 px at level 0 · Cellpose-SAM 6.4 s, 16 tiles".
+// Where a run was when it failed.
+export type SegmentRunStage = 'image' | 'model' | 'masks'
+
+// What a failed run says (a11y-ui review ISS-189): a request that got no
+// answer names what was being fetched and what to check.
+export function segmentRunErrorMessage(
+  stage: SegmentRunStage,
+  cause: unknown,
+  downloading: boolean,
+): string {
+  if (!isNetworkFailure(cause)) return readErrorMessage(cause)
+
+  const message = readErrorMessage(cause).replace(/\.$/, '')
+
+  if (stage === 'model' && downloading) {
+    return `${CELLPOSE_SAM_MODEL.name} could not be downloaded from Hugging Face (${message}). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.`
+  }
+
+  if (stage === 'image') {
+    return `The image could not be read (${message}). Check the network connection and that the image's host answers, then press Run again.`
+  }
+
+  return message
+}
+
+// What a closed part of the group holds, beside its name (a11y-ui review
+// ISS-195): "Defaults", or the values set, "Diameter 24 px · normalisation
+// of 2 channels".
+export function scaleSummary(
+  diameter: number | null,
+  normalisedChannels: number,
+): string {
+  const parts = [
+    ...(diameter === null ? [] : [`diameter ${diameter.toLocaleString()} px`]),
+    ...(normalisedChannels === 0
+      ? []
+      : [
+          `normalisation of ${normalisedChannels.toLocaleString()} ${normalisedChannels === 1 ? 'channel' : 'channels'}`,
+        ]),
+  ]
+
+  return sentence(parts)
+}
+
+// "Defaults", or the thresholds changed from them, "Flow 0.6 · minimum size
+// 30 px".
+export function thresholdsSummary(masks: CellposeMaskSettings): string {
+  const defaults = DEFAULT_CELLPOSE_MASK_SETTINGS
+  const parts = [
+    ...(masks.flowThreshold === defaults.flowThreshold
+      ? []
+      : [`flow ${masks.flowThreshold.toString()}`]),
+    ...(masks.cellprobThreshold === defaults.cellprobThreshold
+      ? []
+      : [`cell probability ${masks.cellprobThreshold.toString()}`]),
+    ...(masks.minSize === defaults.minSize
+      ? []
+      : [`minimum size ${masks.minSize.toLocaleString()} px`]),
+    ...(masks.niter === defaults.niter || masks.niter === null
+      ? []
+      : [`${masks.niter.toLocaleString()} iterations`]),
+  ]
+
+  return sentence(parts)
+}
+
+function sentence(parts: readonly string[]): string {
+  const text = parts.join(' · ')
+
+  return text === '' ? 'Defaults' : `${text.charAt(0).toUpperCase()}${text.slice(1)}`
+}
+
+// "Running Cellpose-SAM, 40%": a run's step and its progress in tens, for
+// the announcement (a11y-ui review ISS-186); empty when nothing runs.
+export function runAnnouncement(status: SegmentRunStatus): string {
+  if (status.kind !== 'running') return ''
+
+  return status.progress === undefined
+    ? status.step
+    : `${status.step}, ${(Math.floor(status.progress * 10) * 10).toString()}%`
+}
+
 export function previewSummary(outlines: PreviewOutlines, run: SegmentRun): string {
   const cells = `${outlines.count.toLocaleString()} ${outlines.count === 1 ? 'cell' : 'cells'}`
   const size = `${rectWidth(run.rect).toLocaleString()} × ${rectHeight(run.rect).toLocaleString()} px at level ${run.level.level.toString()}`

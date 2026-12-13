@@ -499,6 +499,10 @@
   margin-bottom: 2px;
 }
 
+.segmentation-outline-row .ui-field-label {
+  font-weight: 700;
+}
+
 /* A GeoJSON's classes, each in its colour, with its outline count. */
 .segmentation-class-list {
   display: grid;
@@ -546,6 +550,19 @@
   gap: 6px;
 }
 
+/* Diameter and normalisation, Thresholds and Export fold away, each naming
+   what it holds while closed (a11y-ui review ISS-195). */
+.segment-region-part > summary {
+  flex-wrap: wrap;
+  font-size: var(--font-control);
+}
+
+.segment-region-part-note {
+  color: var(--text-3);
+  font-size: var(--font-caption);
+  font-weight: 600;
+}
+
 .segment-region-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -560,23 +577,41 @@
   align-items: center;
 }
 
-.segment-region-preview-toggle span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* The checkbox at its own size, and the label whole on as many lines as it
+   takes (a11y-ui review ISS-190). */
+.segment-region-preview-toggle input {
+  flex: none;
+  width: 13px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0;
+  accent-color: var(--accent);
 }
 
+.segment-region-preview-toggle span {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A drawn cross rather than the letter x, visible text that the buttons'
+   names did not hold (a11y-ui review ISS-197). */
 .custom-layer-remove {
+  display: inline-grid;
   width: 20px;
   height: 20px;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface-3);
   color: var(--text-3);
   cursor: pointer;
-  font-size: var(--font-control);
-  font-weight: 800;
-  line-height: 1;
+  place-items: center;
+}
+
+.custom-layer-remove .ui-icon {
+  width: 12px;
+  height: 12px;
 }
 
 .custom-layer-remove:hover {

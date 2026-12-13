@@ -140,7 +140,10 @@ the field's clamp only, not the input's, since the browser counts steps from it:
 for a select. Its range is in its description for screen readers ("Range 1 to
 100 px"). A value past the range is clamped, and the field says so under it
 ("Set to 100 px, the highest allowed"). An empty field, or text that is not a
-number, puts the last value back and says so ("Not a number; kept 10"). A value
+number, puts the last value back and says so ("Not a number; kept 10"). A field
+that may be left empty, such as Segment Region's `Diameter`, takes empty text
+as empty, but not text the browser cannot read as a number (`1e`), which it
+keeps the last value for and says so. A value
 the field refuses, such as a Gene scale bottom not below its top, stays typed,
 marked invalid with a red border, with the reason under it. Two fields that
 cross, such as Cell Query's `From` above `To`, are kept, so either can be set

@@ -1,5 +1,6 @@
-import type { CSSProperties } from 'react'
-import { NumberField, Select } from '../../components/ui'
+import { useId, useRef, useState, type CSSProperties } from 'react'
+import { CloseIcon, Disclosure, NumberField, Select } from '../../components/ui'
+import { nthOrLast, useKeepFocus } from '../../components/ui/useKeepFocus'
 import {
   CELLPOSE_INPUT_COUNT,
   CELLPOSE_SAM_MODEL,
@@ -12,6 +13,11 @@ import {
   overLimitMessage,
   type RunOutlineKind,
 } from '../segmentation/segmentComparisonModel'
+import {
+  runAnnouncement,
+  scaleSummary,
+  thresholdsSummary,
+} from '../segmentation/segmentRegionModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
 // Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
@@ -28,11 +34,21 @@ function side(pixels: number): string {
   return Math.sqrt(pixels).toLocaleString()
 }
 
+// Where focus goes when a control of the group takes itself away or turns
+// itself off (a11y-ui review ISS-185): what the run asks or shows, else
+// Run; the preview once a run ends; Use as Segmentation after its question;
+// the newest input once Add Input has gone.
+type FocusTarget = 'run' | 'result' | 'use' | 'input'
+type KeepFocus = (target: FocusTarget) => void
+
+const FOCUS_TARGETS: readonly FocusTarget[] = ['run', 'result', 'use', 'input']
+
 export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionModel }) {
   const { status, result } = model
   const running = status.kind === 'running'
   const asking = status.kind === 'confirm-download' || status.kind === 'confirm-size'
   const noChannels = model.inputs.every((input) => input.channels.length === 0)
+  const runReasonId = useId()
   const runDisabled =
     running ||
     asking ||
@@ -40,9 +56,40 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
     model.regionSize === null ||
     model.sizeDecision === 'refuse' ||
     noChannels
+  // Null until the user opens or closes Thresholds.
+  const [thresholdsOpen, setThresholdsOpen] = useState<boolean | null>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  const runRef = useRef<HTMLButtonElement>(null)
+  const handOn = useKeepFocus((index) => {
+    const group = groupRef.current
+    if (group === null) return null
+    const target = FOCUS_TARGETS[index] ?? 'run'
+    const find = (selector: string) => group.querySelector<HTMLElement>(selector)
+    const newest = [...group.querySelectorAll<HTMLElement>('.segment-region-input')].at(
+      -1,
+    )
+
+    return (
+      find('.segment-region-question button') ??
+      find('.segmentation-cells-progress button') ??
+      (target === 'result' && status.kind !== 'error'
+        ? find('.segment-region-preview-toggle input')
+        : null) ??
+      (target === 'use' ? find('.segment-region-use') : null) ??
+      (target === 'input'
+        ? (newest?.querySelector<HTMLElement>('select') ??
+          nthOrLast(newest?.querySelectorAll<HTMLElement>('button'), Infinity))
+        : null) ??
+      runRef.current
+    )
+  })
+  const keepFocus: KeepFocus = (target) => {
+    handOn(FOCUS_TARGETS.indexOf(target))
+  }
 
   return (
     <div
+      ref={groupRef}
       className="segmentation-cells segment-region"
       role="group"
       aria-label="Segment Region"
@@ -57,6 +104,11 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           {model.unsupported}
         </p>
       )}
+      {model.linkNotice === null ? null : (
+        <p className="annotation-import-notice" role="status">
+          {model.linkNotice}
+        </p>
+      )}
       {model.inputs.map((_input, index) => (
         <SegmentInput key={index} model={model} index={index} disabled={running} />
       ))}
@@ -67,7 +119,10 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
             className="secondary-action"
             title={`Add an input; ${CELLPOSE_SAM_MODEL.name} takes up to ${CELLPOSE_INPUT_COUNT.toString()}`}
             disabled={running}
-            onClick={model.onAddInput}
+            onClick={() => {
+              keepFocus('input')
+              model.onAddInput()
+            }}
           >
             Add Input
           </button>
@@ -107,119 +162,194 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           Draw a smaller shape, zoom in, or choose a coarser level.
         </p>
       ) : null}
-      {model.normalisation.length === 0 ? (
-        <small className="segmentation-hint">
-          Each channel is normalised by its 1st and 99th percentiles over the whole image,
-          read when Run starts.
-        </small>
-      ) : (
-        <div
-          className="segment-region-normalisation"
-          role="group"
-          aria-label="Normalisation"
-        >
-          <p className="segmentation-cells-title">Normalisation</p>
-          {model.normalisation.map((channel) => (
-            <div className="segment-region-row" key={channel.key}>
-              <NumberField
-                label={`${channel.label} low`}
-                title={`The value of ${channel.label} that becomes 0`}
-                value={channel.low}
-                step="any"
-                disabled={running}
-                onChange={(value) => {
-                  model.onNormalisationChange(channel.key, 'low', value)
-                }}
-              />
-              <NumberField
-                label={`${channel.label} high`}
-                title={`The value of ${channel.label} that becomes 1`}
-                value={channel.high}
-                step="any"
-                disabled={running}
-                onChange={(value) => {
-                  model.onNormalisationChange(channel.key, 'high', value)
-                }}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      <NumberField
-        label="Diameter"
-        title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
-        value={model.diameter ?? Number.NaN}
-        emptyValue={Number.NaN}
-        placeholder="None"
-        min={1}
-        step="any"
-        unit="px"
-        disabled={running}
-        onChange={(value) => {
-          model.onDiameterChange(Number.isFinite(value) ? value : null)
-        }}
-      />
-      <div className="segment-region-row" role="group" aria-label="Thresholds">
+      {/* Closed until wanted, so Run stays near the inputs (a11y-ui review
+          ISS-195). */}
+      <Disclosure
+        title="The cell diameter and each channel's normalisation"
+        summary={
+          <DisclosureSummary
+            name="Diameter and normalisation"
+            note={scaleSummary(model.diameter, model.normalisation.length)}
+          />
+        }
+        className="segment-region-part"
+      >
+        {model.normalisation.length === 0 ? (
+          <small className="segmentation-hint">
+            Each channel is normalised by its 1st and 99th percentiles over the whole
+            image, read when Run starts.
+          </small>
+        ) : (
+          <div
+            className="segment-region-normalisation"
+            role="group"
+            aria-label="Normalisation"
+          >
+            <p className="segmentation-cells-title">Normalisation</p>
+            {model.normalisation.map((channel) => (
+              <div className="segment-region-row" key={channel.key}>
+                <NumberField
+                  label={`${channel.label} low`}
+                  title={`The value of ${channel.label} that becomes 0`}
+                  value={channel.low}
+                  step="any"
+                  disabled={running}
+                  onChange={(value) => {
+                    model.onNormalisationChange(channel.key, 'low', value)
+                  }}
+                />
+                <NumberField
+                  label={`${channel.label} high`}
+                  title={`The value of ${channel.label} that becomes 1`}
+                  value={channel.high}
+                  step="any"
+                  disabled={running}
+                  onChange={(value) => {
+                    model.onNormalisationChange(channel.key, 'high', value)
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
         <NumberField
-          label="Flow threshold"
-          title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
-          value={model.masks.flowThreshold}
-          min={0}
-          step={0.05}
-          onChange={(flowThreshold) => {
-            model.onMasksChange({ flowThreshold })
-          }}
-        />
-        <NumberField
-          label="Cell probability threshold"
-          title="Pixels above this cell probability can be part of a cell"
-          value={model.masks.cellprobThreshold}
-          min={-6}
-          max={6}
-          step={0.5}
-          onChange={(cellprobThreshold) => {
-            model.onMasksChange({ cellprobThreshold })
-          }}
-        />
-        <NumberField
-          label="Minimum size"
-          title="Cells with fewer pixels are dropped"
-          value={model.masks.minSize}
-          min={0}
-          step={1}
-          unit="px"
-          onChange={(minSize) => {
-            model.onMasksChange({ minSize: Math.round(minSize) })
-          }}
-        />
-        <NumberField
-          label="Iterations"
-          title="Steps along the flows; empty for Cellpose's default"
-          value={model.masks.niter ?? Number.NaN}
+          label="Diameter"
+          title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
+          value={model.diameter ?? Number.NaN}
           emptyValue={Number.NaN}
-          placeholder="Default"
+          placeholder="None"
           min={1}
-          step={1}
+          step="any"
+          unit="px"
+          disabled={running}
           onChange={(value) => {
-            model.onMasksChange({
-              niter: Number.isFinite(value) ? Math.round(value) : null,
-            })
+            model.onDiameterChange(Number.isFinite(value) ? value : null)
           }}
         />
-      </div>
+      </Disclosure>
       <div className="roi-action-row">
         <button
+          ref={runRef}
           type="button"
           className="secondary-action"
           title={`Run ${CELLPOSE_SAM_MODEL.name} on the region`}
           disabled={runDisabled}
-          onClick={model.onRun}
+          aria-describedby={noChannels ? runReasonId : undefined}
+          onClick={() => {
+            keepFocus('run')
+            model.onRun()
+          }}
         >
           Run
         </button>
       </div>
-      <SegmentRunStatusBlock model={model} />
-      {result === null ? null : <SegmentPreview model={model} />}
+      {/* Why Run is off, where nothing else says (a11y-ui review ISS-193). */}
+      {noChannels ? (
+        <small className="segmentation-hint" id={runReasonId}>
+          Add a channel to an input to run.
+        </small>
+      ) : null}
+      <SegmentRunStatusBlock model={model} keepFocus={keepFocus} />
+      {/* Always there, so each step is announced; only at whole steps and
+          every 10%, as the line above changes with each megabyte and tile
+          (a11y-ui review ISS-186). */}
+      <p className="visually-hidden" role="status">
+        {runAnnouncement(model.status)}
+      </p>
+      {result === null ? null : <SegmentPreview model={model} keepFocus={keepFocus} />}
+      {/* Open once there is a preview to tune, unless closed (ISS-195). */}
+      <Disclosure
+        title="The thresholds the masks are computed with; they apply to the preview at once"
+        summary={
+          <DisclosureSummary name="Thresholds" note={thresholdsSummary(model.masks)} />
+        }
+        open={thresholdsOpen ?? result !== null}
+        onOpenChange={setThresholdsOpen}
+        className="segment-region-part"
+      >
+        <div className="segment-region-row">
+          <NumberField
+            label="Flow threshold"
+            title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
+            value={model.masks.flowThreshold}
+            min={0}
+            step={0.05}
+            onChange={(flowThreshold) => {
+              model.onMasksChange({ flowThreshold })
+            }}
+          />
+          <NumberField
+            label="Cell probability threshold"
+            title="Pixels above this cell probability can be part of a cell"
+            value={model.masks.cellprobThreshold}
+            min={-6}
+            max={6}
+            step={0.5}
+            onChange={(cellprobThreshold) => {
+              model.onMasksChange({ cellprobThreshold })
+            }}
+          />
+          <NumberField
+            label="Minimum size"
+            title="Cells with fewer pixels are dropped"
+            value={model.masks.minSize}
+            min={0}
+            step={1}
+            unit="px"
+            onChange={(minSize) => {
+              model.onMasksChange({ minSize: Math.round(minSize) })
+            }}
+          />
+          <NumberField
+            label="Iterations"
+            title="Steps along the flows; empty for Cellpose's default"
+            value={model.masks.niter ?? Number.NaN}
+            emptyValue={Number.NaN}
+            placeholder="Default"
+            min={1}
+            step={1}
+            onChange={(value) => {
+              model.onMasksChange({
+                niter: Number.isFinite(value) ? Math.round(value) : null,
+              })
+            }}
+          />
+        </div>
+      </Disclosure>
+      {result === null ? null : (
+        <Disclosure
+          title="A Python script that segments the whole image with these settings, or the settings as JSON"
+          summary="Export"
+          className="segment-region-part"
+        >
+          <div className="roi-action-row">
+            <button
+              type="button"
+              className="secondary-action"
+              title="Copy a Python script that segments the whole image with these settings"
+              onClick={model.onCopyScript}
+            >
+              Copy Script
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Save a Python script that segments the whole image with these settings"
+              onClick={model.onDownloadScript}
+            >
+              Download Script
+            </button>
+            <button
+              type="button"
+              className="secondary-action"
+              title="Save these settings as JSON"
+              onClick={model.onDownloadSettings}
+            >
+              Download Settings
+            </button>
+          </div>
+        </Disclosure>
+      )}
       <p className="segmentation-status">
         {model.modelKept === true
           ? `${CELLPOSE_SAM_MODEL.name} (${MODEL_SIZE}) is kept in this browser.`
@@ -232,7 +362,10 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
             className="secondary-action"
             title={`Delete ${CELLPOSE_SAM_MODEL.name} from this browser; it downloads again when next run`}
             disabled={running}
-            onClick={model.onRemoveModel}
+            onClick={() => {
+              keepFocus('run')
+              model.onRemoveModel()
+            }}
           >
             Remove Model
           </button>
@@ -247,6 +380,22 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
   )
 }
 
+// A part's name, and what it holds while closed.
+function DisclosureSummary({
+  name,
+  note,
+}: {
+  readonly name: string
+  readonly note: string
+}) {
+  return (
+    <>
+      <span>{name}</span>
+      <small className="segment-region-part-note">{note}</small>
+    </>
+  )
+}
+
 function SegmentInput({
   model,
   index,
@@ -257,6 +406,16 @@ function SegmentInput({
   readonly disabled: boolean
 }) {
   const input = model.inputs[index]
+  const groupRef = useRef<HTMLDivElement>(null)
+  // A removed channel hands focus to the next `x`, then to Add; the last
+  // channel added, as Add goes, to its `x` (a11y-ui review ISS-185).
+  const keepFocus = useKeepFocus(
+    (at) =>
+      nthOrLast(
+        groupRef.current?.querySelectorAll<HTMLElement>('.custom-layer-remove'),
+        at,
+      ) ?? groupRef.current?.querySelector<HTMLElement>('select'),
+  )
 
   if (input === undefined) return null
 
@@ -269,6 +428,7 @@ function SegmentInput({
 
   return (
     <div
+      ref={groupRef}
       className="segment-region-input"
       role="group"
       aria-label={`Input ${(index + 1).toString()}`}
@@ -286,10 +446,11 @@ function SegmentInput({
                 title={`Remove ${label(key)} from ${name}`}
                 disabled={disabled}
                 onClick={() => {
+                  keepFocus(input.channels.indexOf(key))
                   model.onRemoveInputChannel(index, key)
                 }}
               >
-                x
+                <CloseIcon />
               </button>
             </div>
           </li>
@@ -306,7 +467,9 @@ function SegmentInput({
             ...addable.map((option) => ({ value: option.key, label: option.label })),
           ]}
           onChange={(key) => {
-            if (key !== '') model.onAddInputChannel(index, key)
+            if (key === '') return
+            keepFocus(input.channels.length)
+            model.onAddInputChannel(index, key)
           }}
         />
       )}
@@ -326,7 +489,13 @@ function SegmentInput({
   )
 }
 
-function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }) {
+function SegmentRunStatusBlock({
+  model,
+  keepFocus,
+}: {
+  readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
+}) {
   const { status } = model
 
   switch (status.kind) {
@@ -334,7 +503,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
       return null
     case 'confirm-size':
       return (
-        <div className="segmentation-cells-confirm" role="alert">
+        <div className="segmentation-cells-confirm segment-region-question" role="alert">
           <p>
             The region is {status.width.toLocaleString()} ×{' '}
             {status.height.toLocaleString()} px, over {side(REGION_ASK_PIXELS)} ×{' '}
@@ -342,6 +511,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
           </p>
           <ConfirmButtons
             model={model}
+            keepFocus={keepFocus}
             confirm="Run"
             confirmTitle="Run on the whole region"
           />
@@ -349,13 +519,14 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
       )
     case 'confirm-download':
       return (
-        <div className="segmentation-cells-confirm" role="alert">
+        <div className="segmentation-cells-confirm segment-region-question" role="alert">
           <p>
             {CELLPOSE_SAM_MODEL.name} downloads {MODEL_SIZE} once, from Hugging Face, and
             is kept in this browser. Download?
           </p>
           <ConfirmButtons
             model={model}
+            keepFocus={keepFocus}
             confirm="Download"
             confirmTitle={`Download ${CELLPOSE_SAM_MODEL.name} and run it on the region`}
           />
@@ -364,7 +535,7 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
     case 'running':
       return (
         <div className="segmentation-cells-progress">
-          <p className="segmentation-status" role="status">
+          <p className="segmentation-status">
             {status.detail}
             {status.progress === undefined
               ? '...'
@@ -374,7 +545,14 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
             type="button"
             className="secondary-action"
             title="Stop the run"
-            onClick={model.onCancel}
+            onFocus={() => {
+              // Held while the run lasts, so its end hands focus on.
+              keepFocus('result')
+            }}
+            onClick={() => {
+              keepFocus('run')
+              model.onCancel()
+            }}
           >
             Cancel
           </button>
@@ -391,10 +569,12 @@ function SegmentRunStatusBlock({ model }: { readonly model: SegmentRegionModel }
 
 function ConfirmButtons({
   model,
+  keepFocus,
   confirm,
   confirmTitle,
 }: {
   readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
   readonly confirm: string
   readonly confirmTitle: string
 }) {
@@ -404,7 +584,10 @@ function ConfirmButtons({
         type="button"
         className="secondary-action"
         title={confirmTitle}
-        onClick={model.onConfirm}
+        onClick={() => {
+          keepFocus('run')
+          model.onConfirm()
+        }}
       >
         {confirm}
       </button>
@@ -412,7 +595,10 @@ function ConfirmButtons({
         type="button"
         className="secondary-action"
         title="Do not run"
-        onClick={model.onCancel}
+        onClick={() => {
+          keepFocus('run')
+          model.onCancel()
+        }}
       >
         Cancel
       </button>
@@ -420,8 +606,15 @@ function ConfirmButtons({
   )
 }
 
-function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
+function SegmentPreview({
+  model,
+  keepFocus,
+}: {
+  readonly model: SegmentRegionModel
+  readonly keepFocus: KeepFocus
+}) {
   const { result } = model
+  const colorId = useId()
 
   if (result === null) return null
 
@@ -447,38 +640,52 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               className="custom-layer-remove"
               aria-label="Remove the preview"
               title="Remove the preview"
-              onClick={model.onClearPreview}
+              onClick={() => {
+                keepFocus('run')
+                model.onClearPreview()
+              }}
             >
-              x
+              <CloseIcon />
             </button>
           </div>
         </li>
       </ul>
-      <label
-        className="annotation-color-picker"
-        style={{ '--annotation-color': model.previewColor } as CSSProperties}
-      >
-        <input
-          className="annotation-color-input"
-          type="color"
-          aria-label="Preview colour"
-          title="Preview colour"
-          value={model.previewColor}
-          onChange={(event) => {
-            model.onPreviewColorChange(event.currentTarget.value)
-          }}
-        />
-        <span className="annotation-color-swatch" aria-hidden="true" />
-      </label>
+      {/* Named on screen, as the fields around it are (a11y-ui review
+          ISS-191). */}
+      <div className="ui-field">
+        <label htmlFor={colorId} className="ui-field-label">
+          Preview colour
+        </label>
+        <label
+          className="annotation-color-picker"
+          style={{ '--annotation-color': model.previewColor } as CSSProperties}
+        >
+          <input
+            id={colorId}
+            className="annotation-color-input"
+            type="color"
+            title="Preview colour"
+            value={model.previewColor}
+            onChange={(event) => {
+              model.onPreviewColorChange(event.currentTarget.value)
+            }}
+          />
+          <span className="annotation-color-swatch" aria-hidden="true" />
+        </label>
+      </div>
       <p className="segmentation-status" role="status">
         {result.updating ? 'Computing masks...' : result.summary}
       </p>
-      {result.stale ? (
-        <p className="annotation-import-notice">
-          The inputs, region, level, normalisation or diameter changed since this run. Run
-          again to see them; the thresholds apply now.
-        </p>
-      ) : null}
+      {/* Always there, so the notice is announced when it appears
+          (a11y-ui review ISS-187). */}
+      <div role="status">
+        {result.stale ? (
+          <p className="annotation-import-notice">
+            The inputs, region, level, normalisation or diameter changed since this run.
+            Run again to see them; the thresholds apply now.
+          </p>
+        ) : null}
+      </div>
       <SegmentComparisonBlock model={model} />
       {model.confirmingReplace ? (
         <div className="segmentation-cells-confirm" role="alert">
@@ -488,7 +695,10 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               type="button"
               className="secondary-action"
               title="Make the preview the image's segmentation"
-              onClick={model.onConfirmReplace}
+              onClick={() => {
+                keepFocus('run')
+                model.onConfirmReplace()
+              }}
             >
               Replace
             </button>
@@ -496,7 +706,10 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
               type="button"
               className="secondary-action"
               title="Keep the imported segmentation"
-              onClick={model.onCancelReplace}
+              onClick={() => {
+                keepFocus('use')
+                model.onCancelReplace()
+              }}
             >
               Cancel
             </button>
@@ -507,7 +720,7 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
         {model.onUseAsSegmentation === null ? null : (
           <button
             type="button"
-            className="secondary-action"
+            className="secondary-action segment-region-use"
             title="Make the preview the image's segmentation, so Measure Cells can measure it"
             onClick={model.onUseAsSegmentation}
           >
@@ -522,32 +735,6 @@ function SegmentPreview({ model }: { readonly model: SegmentRegionModel }) {
           onClick={model.onDownloadMask}
         >
           Download Mask
-        </button>
-      </div>
-      <div className="roi-action-row">
-        <button
-          type="button"
-          className="secondary-action"
-          title="Copy a Python script that segments the whole image with these settings"
-          onClick={model.onCopyScript}
-        >
-          Copy Script
-        </button>
-        <button
-          type="button"
-          className="secondary-action"
-          title="Save a Python script that segments the whole image with these settings"
-          onClick={model.onDownloadScript}
-        >
-          Download Script
-        </button>
-        <button
-          type="button"
-          className="secondary-action"
-          title="Save these settings as JSON"
-          onClick={model.onDownloadSettings}
-        >
-          Download Settings
         </button>
       </div>
     </div>
@@ -590,36 +777,36 @@ function ComparisonLine({
   const { comparison } = model
   const noun = compare === 'cells' ? 'cells' : 'nuclei'
 
-  switch (comparison?.kind) {
-    case undefined:
-      return null
-    case 'reading':
-      return (
-        <p className="segmentation-status" role="status">
+  if (comparison === null) return null
+
+  if (comparison.kind === 'error') {
+    return (
+      <p className="annotation-import-error" role="alert">
+        Could not read the run&apos;s {noun}: {comparison.message}. {comparison.action}
+      </p>
+    )
+  }
+
+  // One live region from reading to the numbers or the over-limit message,
+  // so each is announced as it replaces the last (a11y-ui review ISS-187).
+  return (
+    <div role="status">
+      {comparison.kind === 'reading' ? (
+        <p className="segmentation-status">
           Reading the run&apos;s {noun} in the region...
         </p>
-      )
-    case 'ready':
-      return (
+      ) : comparison.kind === 'ready' ? (
         <p
           className="segmentation-status"
-          role="status"
           title={`Cells pair when their intersection over union (IoU) is at least 0.5. Split: run ${noun} that each hold half or more of two preview cells or more. Merged: preview cells that each hold half or more of two run ${noun} or more.`}
         >
           {agreementSummary(comparison.agreement, compare)}
         </p>
-      )
-    case 'over-limit':
-      return (
+      ) : (
         <p className="annotation-import-notice">
           {overLimitMessage(comparison.count, model.compareLimit, compare)}
         </p>
-      )
-    case 'error':
-      return (
-        <p className="annotation-import-error" role="alert">
-          Could not read the run&apos;s {noun}: {comparison.message}
-        </p>
-      )
-  }
+      )}
+    </div>
+  )
 }
