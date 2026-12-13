@@ -181,6 +181,9 @@ export interface SegmentRegionModel {
   readonly onDownloadMask: () => void
   // A word on the last export, a kept model, or a cache failure.
   readonly notice: string | null
+  // What the link or manifest names that the image lacks, shown at the top of
+  // the group by the inputs it names (a11y-ui review ISS-188).
+  readonly linkNotice: string | null
 }
 
 export interface SegmentRegionController {
@@ -1125,7 +1128,8 @@ export function useSegmentRegion({
       onDownloadScript,
       onDownloadSettings,
       onDownloadMask,
-      notice: notice ?? linkNotice,
+      notice,
+      linkNotice,
     }
   }, [
     channelOptions,

@@ -58,6 +58,11 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           {model.unsupported}
         </p>
       )}
+      {model.linkNotice === null ? null : (
+        <p className="annotation-import-notice" role="status">
+          {model.linkNotice}
+        </p>
+      )}
       {model.inputs.map((_input, index) => (
         <SegmentInput key={index} model={model} index={index} disabled={running} />
       ))}

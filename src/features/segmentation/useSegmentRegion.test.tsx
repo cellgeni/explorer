@@ -286,6 +286,7 @@ describe('useSegmentRegion', () => {
     ])
     expect(model?.status.kind).toBe('idle')
     expect(model?.notice).toBeNull()
+    expect(model?.linkNotice).toBeNull()
     expect(segmenter.predictFlows).not.toHaveBeenCalled()
     // Kept as it came until a setting changes.
     expect(hook.result.current.link).toBe(linkSettings)
@@ -311,9 +312,10 @@ describe('useSegmentRegion', () => {
       { channels: ['c0'], merge: 'max' },
     ])
     expect(hook.result.current.model?.level).toBe(0)
-    expect(hook.result.current.model?.notice).toBe(
+    expect(hook.result.current.model?.linkNotice).toBe(
       'The link or manifest names what this image does not have: CD8, level 2.',
     )
+    expect(hook.result.current.model?.notice).toBeNull()
   })
 
   it('writes the group’s settings for the link, nothing at its defaults', async () => {

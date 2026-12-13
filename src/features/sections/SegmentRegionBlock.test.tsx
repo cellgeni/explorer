@@ -58,6 +58,7 @@ function segmentRegion(changes: Partial<SegmentRegionModel> = {}): SegmentRegion
     onDownloadSettings: vi.fn(),
     onDownloadMask: vi.fn(),
     notice: null,
+    linkNotice: null,
     ...changes,
   }
 }
@@ -152,5 +153,22 @@ describe('SegmentRegionBlock', () => {
     )
 
     expect(liveRegion(screen.getByText(/over the boundary limit/))).toBe(region)
+  })
+
+  it('names what a link lacks above the inputs it names', () => {
+    render(
+      <SegmentRegionBlock
+        model={segmentRegion({
+          linkNotice: 'The link or manifest names what this image does not have: CD8.',
+        })}
+      />,
+    )
+    const notice = screen.getByText(/does not have: CD8/)
+    const input = screen.getByRole('group', { name: 'Input 1' })
+
+    expect(notice).toHaveAttribute('role', 'status')
+    expect(
+      notice.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 })
