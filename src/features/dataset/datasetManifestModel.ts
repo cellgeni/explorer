@@ -32,6 +32,7 @@ import {
 } from '../genes/geneScaleRange'
 import { parseCellView } from '../sections/cellsSectionModel'
 import { parseImageView } from '../sections/imageSectionModel'
+import { parseVolumeRenderMode } from '../../components/volumeViewerModel'
 
 // What the info drawer shows about a dataset described by a manifest.
 export type DatasetManifestAbout = Pick<
@@ -120,6 +121,11 @@ export function manifestDefaultsToShareableState(
     parseGeneExpressionScoreMode,
   )
   const imageView = enumValue('imageView', defaults.imageView, parseImageView)
+  const imageRendering = enumValue(
+    'imageRendering',
+    defaults.imageRendering,
+    parseVolumeRenderMode,
+  )
   const cellView = enumValue('cellView', defaults.cellView, parseCellView)
   const customImages = manifestCustomImages(defaults.customImages, ignored)
 
@@ -154,6 +160,7 @@ export function manifestDefaultsToShareableState(
         : normalizeCellPointScale(defaults.cellPointScale),
     transcriptOverlay: defaults.transcripts,
     imageView,
+    imageRendering,
     cellView,
     provisionalContrast: defaults.provisionalContrast,
     ...customImages,

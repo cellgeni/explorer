@@ -1,7 +1,17 @@
 import type { OrbitViewState } from '@deck.gl/core'
 import type { ImagePyramidVolumeLevel } from '../data/imagePyramid'
 import { MAX_VOLUME_CHANNELS, type VolumeLeftOut } from '../data/imageVolume'
-import type { VolumeLayerChannel } from '../rendering/volumeLayer'
+import type { VolumeLayerChannel, VolumeRenderMode } from '../rendering/volumeLayer'
+
+// The 3D view's `Rendering` unless a link, manifest or collection names one
+// (imageRendering=).
+export const DEFAULT_VOLUME_RENDER_MODE: VolumeRenderMode = 'mip'
+
+export function parseVolumeRenderMode(
+  value: string | undefined,
+): VolumeRenderMode | undefined {
+  return value === 'mip' || value === 'translucent' ? value : undefined
+}
 
 // Tilted, so that the first view shows depth.
 const INITIAL_ROTATION_X = 30

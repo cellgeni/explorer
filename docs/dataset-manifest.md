@@ -780,6 +780,10 @@ Display settings applied each time the dataset loads.
   - Control: Image `View`
   - Value: `2d` / `3d`: `3d` opens a z-stack (OME-Zarr, OME-TIFF,
     BigDataViewer, CZI, LIF or ND2) in the 3D view
+- `imageRendering`
+  - Control: The 3D view's `Rendering`
+  - Value: `mip` (Max intensity, the default) / `translucent`; applies
+    whenever the 3D view opens, with or without `imageView`
 - `cellView`
   - Control: Cells `View`
   - Value: `2d` / `3d`: `3d` opens cells placed in 3D in the 3D view

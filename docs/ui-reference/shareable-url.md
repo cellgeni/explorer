@@ -278,6 +278,11 @@ anchor, reloads nothing: the address the page wrote is put back.
 - `planeStride`: The 3D view's `Planes` for the dataset image's stack: `4`
   reads every 4th plane. Left out at every plane; a stride the stack is too
   shallow for reads every plane
+- `imageRendering`: The 3D view's `Rendering`: `translucent`, or `mip` (Max
+  intensity) only to undo a [manifest's or
+  collection's](../dataset-manifest.md#defaults) `translucent`. Kept for the
+  dataset across 2D and 3D, and written while its image can be shown in 3D;
+  another dataset opens with its own. A value that is neither is ignored
 - `cellView`: `3d` while the [3D cell view](canvas.md#3d-cell-view) is open;
   `2d` only to undo a manifest's `3d`
 - `roiView`: `3d` while the [3D selection view](canvas.md#3d-selection-view) of

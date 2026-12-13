@@ -223,7 +223,7 @@
     },
     "defaults": {
       "type": "object",
-      "description": "Display settings for the first dataset opened from the collection, except channelSettings, channelSets and segment, which every dataset's image takes (a collection's channel set replaces the dataset manifest's of the same name, and its segment replaces the manifest's). A shared link's own values take precedence; after that, switching datasets keeps the current genes and colouring.",
+      "description": "Display settings for the first dataset opened from the collection, except channelSettings, channelSets, segment and imageRendering, which every dataset's image takes (a collection's channel set replaces the dataset manifest's of the same name, and its segment and imageRendering replace the manifest's). A shared link's own values take precedence; after that, switching datasets keeps the current genes and colouring.",
       "properties": {
         "genes": {
           "type": "array",
@@ -399,6 +399,13 @@
           },
           "additionalProperties": false,
           "description": "Segment Region's settings, which fill the group when the image opens; nothing is downloaded or run until Run. Channels are named as channelSets names them."
+        },
+        "imageRendering": {
+          "anyOf": [
+            { "enum": ["mip", "translucent"] },
+            { "type": "string", "pattern": "^\\s*(?:mip|translucent)\\s*$" }
+          ],
+          "description": "The 3D view's Rendering whenever it opens: mip (Max intensity, the default) shows the brightest value along each line of sight; translucent shows bright structures as translucent, nearer ones in front."
         },
         "annotationSet": {
           "type": "string",

@@ -954,6 +954,13 @@
           ],
           "description": "The Image section's View: 3d opens an OME-Zarr z-stack in the 3D view."
         },
+        "imageRendering": {
+          "anyOf": [
+            { "enum": ["mip", "translucent"] },
+            { "type": "string", "pattern": "^\\s*(?:mip|translucent)\\s*$" }
+          ],
+          "description": "The 3D view's Rendering whenever it opens: mip (Max intensity, the default) shows the brightest value along each line of sight; translucent shows bright structures as translucent, nearer ones in front."
+        },
         "cellView": {
           "anyOf": [
             { "enum": ["2d", "3d"] },

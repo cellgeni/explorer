@@ -36,6 +36,7 @@ import {
 import { Button, FitIcon, IconButton, Segmented, Select, Slider } from './ui'
 import { useEscapeHiddenTip } from './ui/useEscapeHidesTip'
 import {
+  DEFAULT_VOLUME_RENDER_MODE,
   fittedVolumeViewState,
   volumeLayerStatus,
   volumePlaneStrideLabel,
@@ -87,6 +88,10 @@ export interface VolumeViewerProps {
   // plan 9).
   readonly initialCamera?: OrbitCamera | null
   readonly onCameraChange?: (camera: OrbitCamera | null) => void
+  // The `Rendering` it opens with, and where it tells of another
+  // (imageRendering=).
+  readonly initialRenderMode?: VolumeRenderMode
+  readonly onRenderModeChange?: (mode: VolumeRenderMode) => void
   readonly onClose: () => void
 }
 
@@ -144,6 +149,8 @@ export function VolumeViewer({
   screenshot = null,
   initialCamera = null,
   onCameraChange,
+  initialRenderMode = DEFAULT_VOLUME_RENDER_MODE,
+  onRenderModeChange,
   onClose,
 }: VolumeViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -151,7 +158,14 @@ export function VolumeViewer({
     readonly width: number
     readonly height: number
   } | null>(null)
-  const [renderMode, setRenderMode] = useState<VolumeRenderMode>('mip')
+  const [renderMode, setRenderMode] = useState<VolumeRenderMode>(initialRenderMode)
+  const changeRenderMode = useCallback(
+    (mode: VolumeRenderMode) => {
+      setRenderMode(mode)
+      onRenderModeChange?.(mode)
+    },
+    [onRenderModeChange],
+  )
   const [depthScaleLog2, setDepthScaleLog2] = useState(0)
   const [densityPercent, setDensityPercent] = useState(50)
   const [viewState, setViewState] = useState<OrbitViewState | null>(() =>
@@ -467,7 +481,7 @@ export function VolumeViewer({
           label="Rendering"
           value={renderMode}
           options={RENDER_MODE_OPTIONS}
-          onChange={setRenderMode}
+          onChange={changeRenderMode}
         />
         <Slider
           className="volume-viewer-depth"

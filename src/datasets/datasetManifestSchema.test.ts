@@ -419,8 +419,8 @@ describe('dataset manifest JSON Schema rules', () => {
     }
     walk(schema)
 
-    // segmentationFormat, segmentationCoordinates and five defaults.
-    expect(trimmed).toHaveLength(7)
+    // segmentationFormat, segmentationCoordinates and six defaults.
+    expect(trimmed).toHaveLength(8)
     for (const node of trimmed) {
       const values = enumValues(node) ?? []
       const padded = new RegExp(

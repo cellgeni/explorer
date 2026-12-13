@@ -23,6 +23,7 @@ import {
   collectionChannelSettingsFor,
   collectionCustomImagesFor,
   collectionImageFor,
+  collectionImageRenderingFor,
   collectionSegmentFor,
   datasetImageFor,
 } from '../../data/datasetFiles'
@@ -164,6 +165,8 @@ import {
   type DebugLogAppendOptions,
 } from './appRuntimeModel'
 import { orbitCameraFromLink, type OrbitCamera } from '../../components/orbitCamera'
+import { parseVolumeRenderMode } from '../../components/volumeViewerModel'
+import type { VolumeRenderMode } from '../../rendering/volumeLayer'
 import { regionViewFromLink, type RegionView } from '../region3d/regionViewLink'
 import { parseObservationColorMode, sharedObservationColorMode } from './appShellModel'
 import {
@@ -278,6 +281,12 @@ export interface DatasetRegionView {
 export interface DatasetVolumeCamera {
   readonly datasetUrl: string | null
   readonly camera: OrbitCamera
+}
+
+// The image's 3D view's `Rendering`, for the dataset it was chosen on.
+export interface DatasetVolumeRenderMode {
+  readonly datasetUrl: string | null
+  readonly mode: VolumeRenderMode
 }
 
 interface MutableRef<T> {
@@ -438,6 +447,7 @@ export interface UseDatasetLifecycleSetters {
   // The plane stride its 3D view reads the stack at (`Planes`).
   readonly setVolumePlaneStride?: Setter<DatasetPlaneStride | null>
   readonly setVolumeCamera?: Setter<DatasetVolumeCamera | null>
+  readonly setVolumeRenderMode?: Setter<DatasetVolumeRenderMode | null>
   readonly setRegionView?: Setter<DatasetRegionView | null>
   // The dataset the 3D view of cells is open for, which shows it once its
   // cells are placed in 3D.
@@ -675,6 +685,7 @@ export function useDatasetLifecycle(
       setVolumeViewDatasetUrl,
       setVolumePlaneStride,
       setVolumeCamera,
+      setVolumeRenderMode,
       setRegionView,
       setCellViewDatasetUrl,
       setRegionViewDatasetUrl,
@@ -1546,16 +1557,19 @@ export function useDatasetLifecycle(
         const manifest = detection.platform === 'unknown' ? undefined : detection.manifest
         const collectionCustomImages = collectionCustomImagesFor(detection.baseUrl)
         // A collection's channel sets join the manifest's (plan 44); its
-        // Segment Region settings replace the manifest's (plan 45, M2).
+        // Segment Region settings (plan 45, M2) and 3D Rendering replace the
+        // manifest's.
         const channelSets = mergeChannelSetDefaults(
           manifest?.defaults?.channelSets,
           collectionChannelSetsFor(detection.baseUrl),
         )
         const collectionSegment = collectionSegmentFor(detection.baseUrl)
+        const collectionImageRendering = collectionImageRenderingFor(detection.baseUrl)
         const manifestDefaults = manifestDefaultsToShareableState(
           collectionCustomImages === undefined &&
             channelSets === manifest?.defaults?.channelSets &&
-            collectionSegment === undefined
+            collectionSegment === undefined &&
+            collectionImageRendering === undefined
             ? manifest?.defaults
             : {
                 ...manifest?.defaults,
@@ -1566,6 +1580,9 @@ export function useDatasetLifecycle(
                 ...(collectionSegment === undefined
                   ? {}
                   : { segment: collectionSegment }),
+                ...(collectionImageRendering === undefined
+                  ? {}
+                  : { imageRendering: collectionImageRendering }),
               },
         )
         whenCommitted(() => {
@@ -1646,6 +1663,20 @@ export function useDatasetLifecycle(
             restoredCamera === null
               ? null
               : { datasetUrl: requestedUrl, camera: restoredCamera },
+          )
+        })
+
+        // The 3D view's Rendering, Max intensity unless the link, manifest or
+        // collection names another; a link value it cannot read is ignored.
+        const restoredRenderMode =
+          parseVolumeRenderMode(restoreState.imageRendering) ??
+          parseVolumeRenderMode(manifestDefaults.state.imageRendering)
+
+        whenCommitted(() => {
+          setVolumeRenderMode?.(
+            restoredRenderMode === undefined
+              ? null
+              : { datasetUrl: requestedUrl, mode: restoredRenderMode },
           )
         })
 

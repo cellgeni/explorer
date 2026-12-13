@@ -153,6 +153,9 @@ interface ShareableLayerHashOptions {
   readonly imageCamera?: string | undefined
   // `Planes` in the image's 3D view (planeStride=), while it can be shown in 3D.
   readonly imagePlaneStride?: number | undefined
+  // `Rendering` in the image's 3D view (imageRendering=), while it can be shown
+  // in 3D.
+  readonly imageRendering?: string | undefined
   readonly cellView: string | undefined
   readonly roiView: string | undefined
   // The selection's 3D view's camera and settings (roiCamera=, roi3d=).
@@ -382,6 +385,7 @@ export function useShareableUrlHash({
     imageView,
     imageCamera,
     imagePlaneStride,
+    imageRendering,
     cellView,
     roiView,
     roiCamera,
@@ -611,6 +615,7 @@ export function useShareableUrlHash({
           ...(imageView === undefined ? {} : { imageView }),
           ...(imageCamera === undefined ? {} : { imageCamera }),
           ...(imagePlaneStride === undefined ? {} : { imagePlaneStride }),
+          ...(imageRendering === undefined ? {} : { imageRendering }),
           ...(cellView === undefined ? {} : { cellView }),
           ...(roiView === undefined ? {} : { roiView }),
           ...(roiCamera === undefined ? {} : { roiCamera }),
@@ -744,6 +749,7 @@ export function useShareableUrlHash({
     imageView,
     imageCamera,
     imagePlaneStride,
+    imageRendering,
     cellView,
     roiView,
     roiCamera,

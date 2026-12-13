@@ -197,6 +197,8 @@ export interface DatasetManifestDefaults {
   readonly provisionalContrast?: boolean
   // `3d` opens an OME-Zarr z-stack in the 3D view.
   readonly imageView?: string
+  // The 3D view's `Rendering`: `mip` (Max intensity) or `translucent`.
+  readonly imageRendering?: string
   // `3d` opens cells placed in 3D in the 3D view.
   readonly cellView?: string
   // The annotation set to load and select: its ID as a link's `groups=`
@@ -1212,6 +1214,7 @@ const DEFAULT_STRING_KEYS = [
   'geneColorScale',
   'geneScoreMode',
   'imageView',
+  'imageRendering',
   'cellView',
   'annotationSet',
 ] as const

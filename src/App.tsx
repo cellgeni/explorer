@@ -323,9 +323,12 @@ import {
   type DatasetOpeningState,
   type DatasetPlaneStride,
   type DatasetVolumeCamera,
+  type DatasetVolumeRenderMode,
   type DatasetRegionView,
   type StartDatasetLoad,
 } from './features/app-shell/useDatasetLifecycle'
+import { DEFAULT_VOLUME_RENDER_MODE } from './components/volumeViewerModel'
+import type { VolumeRenderMode } from './rendering/volumeLayer'
 import { useAppDomainState } from './features/app-shell/useAppDomainState'
 import { useVisiumControlsWorkflow } from './features/app-shell/useVisiumControlsWorkflow'
 import { useLabelRaster } from './features/app-shell/useLabelRaster'
@@ -3455,6 +3458,21 @@ export function App({ dependencies }: AppProps = {}) {
     },
     [loadedDatasetUrl],
   )
+  // The 3D view's `Rendering`, kept for the dataset it was chosen on across
+  // 2D and 3D, and in the link (imageRendering=): another dataset opens with
+  // its link's, collection's or manifest's, else Max intensity.
+  const [volumeRenderMode, setVolumeRenderMode] =
+    useState<DatasetVolumeRenderMode | null>(null)
+  const shownVolumeRenderMode =
+    volumeRenderMode !== null && volumeRenderMode.datasetUrl === loadedDatasetUrl
+      ? volumeRenderMode.mode
+      : DEFAULT_VOLUME_RENDER_MODE
+  const changeVolumeRenderMode = useCallback(
+    (mode: VolumeRenderMode) => {
+      setVolumeRenderMode({ datasetUrl: loadedDatasetUrl, mode })
+    },
+    [loadedDatasetUrl],
+  )
   // The dataset image's plane, and the plane the canvas shows while the next
   // one loads (plan 28-D6).
   const morphologyFrame = useMemo(
@@ -4884,6 +4902,16 @@ export function App({ dependencies }: AppProps = {}) {
           volumePlaneStride.datasetUrl === datasetUrl
         ? volumePlaneStride.stride
         : undefined
+  // In the link while the image can be shown in 3D; while the image opens,
+  // the Rendering the link or manifest asked for stays in it.
+  const shareableImageRendering = volumeViewAvailable
+    ? shownVolumeRenderMode
+    : morphologyImage === null &&
+        morphologyState.status === 'loading' &&
+        volumeRenderMode !== null &&
+        volumeRenderMode.datasetUrl === datasetUrl
+      ? volumeRenderMode.mode
+      : undefined
   // A layer naming another image of the open store opens placed by the
   // store's transformations (SpatialData).
   const loadCustomLayerImage = useCallback<CustomMorphologyLayerLoader>(
@@ -5165,6 +5193,7 @@ export function App({ dependencies }: AppProps = {}) {
       setVolumeViewDatasetUrl,
       setVolumePlaneStride,
       setVolumeCamera,
+      setVolumeRenderMode,
       setRegionView,
       setCellViewDatasetUrl,
       setRegionViewDatasetUrl,
@@ -5933,6 +5962,7 @@ export function App({ dependencies }: AppProps = {}) {
               : orbitCameraLink(shownVolumeCamera)
             : initialShareableState.imageCamera,
       imagePlaneStride: shareableImagePlaneStride,
+      imageRendering: shareableImageRendering,
       cellView: shareableCellView,
       roiView: shareableRoiView,
       provisionalContrast,
@@ -7798,6 +7828,8 @@ export function App({ dependencies }: AppProps = {}) {
               onPlaneStrideChange={changeVolumePlaneStride}
               camera={shownVolumeCamera}
               onCameraChange={changeVolumeCamera}
+              renderMode={shownVolumeRenderMode}
+              onRenderModeChange={changeVolumeRenderMode}
               screenshot={screenshotRunner}
               onClose={() => {
                 setVolumeViewOpen(false)

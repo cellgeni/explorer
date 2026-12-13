@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
+import { parseVolumeRenderMode } from '../../components/volumeViewerModel'
 import { detectPerformanceBudget } from '../../data/performanceBudget'
 import {
   formatShareableState,
@@ -32,6 +33,8 @@ function initialSettings(initialShareableState: ShareableState = {}) {
     imageView: parseImageView(initialShareableState.imageView) ?? '2d',
     // So does the 3D view's plane stride.
     imagePlaneStride: initialShareableState.imagePlaneStride ?? 1,
+    // And the 3D view's Rendering.
+    imageRendering: parseVolumeRenderMode(initialShareableState.imageRendering) ?? 'mip',
     cellView: parseCellView(initialShareableState.cellView) ?? '2d',
     hiddenLayers: (['image', 'cells', 'annotations'] as const).filter(
       (layer) => !layers.layerVisibility[layer],
@@ -278,6 +281,25 @@ describe('DEFAULT_SHAREABLE_STATE', () => {
     expect(withoutShareableDefaults({ imagePlaneStride: 8 })).toEqual({
       imagePlaneStride: 8,
     })
+  })
+
+  it('writes Max intensity rendering only to undo the manifest’s Translucent', () => {
+    expect(withoutShareableDefaults({ imageRendering: 'mip' })).toEqual({})
+    expect(withoutShareableDefaults({ imageRendering: 'translucent' })).toEqual({
+      imageRendering: 'translucent',
+    })
+    expect(
+      withoutShareableDefaults(
+        { imageRendering: 'translucent' },
+        { imageRendering: 'translucent' },
+      ),
+    ).toEqual({})
+    expect(
+      withoutShareableDefaults(
+        { imageRendering: 'mip' },
+        { imageRendering: 'translucent' },
+      ),
+    ).toEqual({ imageRendering: 'mip' })
   })
 
   it('writes an Auto gene range only to undo the manifest’s range', () => {

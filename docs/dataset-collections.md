@@ -139,8 +139,9 @@ after `Stack in 3D` (34 MB more).
     an address reads its own S3 addresses with them, unless it has its own
 - `defaults`
   - Required: No
-  - Value: Display settings for the first dataset opened, and channel colours
-    and windows for every one. See [Defaults](#defaults)
+  - Value: Display settings for the first dataset opened, and channel
+    colours and windows, channel sets, Segment Region settings and the 3D
+    view's rendering for every one. See [Defaults](#defaults)
 - `$schema`
   - Required: No
   - Value: Schema URL for editor completion and checking; the viewer ignores it
@@ -464,7 +465,8 @@ micrometres while the cells are in image pixels:
 
 The dataset manifest's cross-dataset display settings: `genes`,
 `colorCellsBy`, `geneColorScale`, `geneRange`, `geneScoreMode`,
-`cellPointScale`, `channelSettings`, `channelSets`, `segment` and `annotationSet`, with the
+`cellPointScale`, `channelSettings`, `channelSets`, `segment`,
+`imageRendering` and `annotationSet`, with the
 [same values](./dataset-manifest.md#defaults). `geneRange` puts every
 section's colours and previews on one fixed scale. With a percentile top,
 such as `[null, "p95"]`, each section, open or previewed, tops out at that
@@ -503,6 +505,10 @@ manifest.
 - `segment` applies to every dataset opened from the collection, filling
   Segment Region on each section's image, and replaces the dataset
   manifest's `segment` whole.
+- `imageRendering` applies to every dataset opened from the collection, so
+  each section's z-stack opens in the 3D view with the same `Rendering`,
+  such as `"translucent"`, and replaces the dataset manifest's. A link keeps
+  a rendering changed from it.
 - A link that names a dataset as well as the collection is a shared view, so
   the link's settings apply instead.
 - A value that is not one of the listed options is ignored, with a line in

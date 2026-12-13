@@ -6,6 +6,7 @@ import { clearCollectionDatasets, setDatasetManifest } from '../../data/datasetF
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImage } from '../../data/morphologyImage'
 import type { VolumeLayer } from '../../rendering/volumeLayer'
+import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import {
   parseDatasetManifest,
   type DatasetManifest,
@@ -178,6 +179,20 @@ async function waitForLink(check: (link: URLSearchParams) => void): Promise<void
   )
 }
 
+// The Rendering the 3D view draws the image's volume with.
+function drawnRenderMode(): string | undefined {
+  const [image] = deckGl.volumeLayers as readonly VolumeLayer[]
+  return image?.props.renderMode
+}
+
+// The 3D view's Rendering buttons, by their labels.
+function renderingButton(view: HTMLElement, name: 'Max intensity' | 'Translucent') {
+  return within(within(view).getByRole('group', { name: 'Rendering' })).getByRole(
+    'button',
+    { name },
+  )
+}
+
 describe('App with a z-stack image', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
@@ -331,6 +346,153 @@ describe('App with a z-stack image', () => {
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: '3D view' })).not.toBeInTheDocument()
     })
+  })
+
+  it('renders translucent as its link says, and keeps Rendering in the link across 2D', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageView=3d&imageRendering=translucent`,
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage()}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+    expect(renderingButton(view, 'Translucent')).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => {
+      expect(drawnRenderMode()).toBe('translucent')
+    })
+    await waitForLink((link) => {
+      expect(link.get('imageRendering')).toBe('translucent')
+    })
+
+    fireEvent.click(renderingButton(view, 'Max intensity'))
+    await waitForLink((link) => {
+      expect(link.get('imageView')).toBe('3d')
+      expect(link.has('imageRendering')).toBe(false)
+    })
+
+    // Kept in 2D, for the next 3D view.
+    fireEvent.click(renderingButton(view, 'Translucent'))
+    fireEvent.click(within(view).getByRole('button', { name: '2D View' }))
+    await waitForLink((link) => {
+      expect(link.has('imageView')).toBe(false)
+      expect(link.get('imageRendering')).toBe('translucent')
+    })
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Image view' })).getByRole('button', {
+        name: '3D',
+      }),
+    )
+    const reopened = await screen.findByRole('region', { name: '3D view' })
+    expect(renderingButton(reopened, 'Translucent')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it("renders as a manifest's default says, over a link value it cannot read, and writes Max intensity to undo it", async () => {
+    window.history.replaceState(
+      null,
+      '',
+      `/#xv=2&dataset=${encodeURIComponent(IMAGE_URL)}&imageRendering=flat`,
+    )
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'image',
+        files: { image: IMAGE_URL },
+        defaults: { imageView: '3d', imageRendering: 'translucent' },
+      },
+      'https://example.test/images/embryo.json',
+    )
+
+    render(
+      <TestApp
+        detectSpatialDataset={detectImage(manifest)}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+    expect(renderingButton(view, 'Translucent')).toHaveAttribute('aria-pressed', 'true')
+    // The manifest's Rendering, so the link leaves it out.
+    await waitForLink((link) => {
+      expect(link.has('imageRendering')).toBe(false)
+    })
+
+    fireEvent.click(renderingButton(view, 'Max intensity'))
+    await waitForLink((link) => {
+      expect(link.get('imageRendering')).toBe('mip')
+    })
+  })
+
+  it("renders every dataset of a collection as the collection's default says", async () => {
+    const otherUrl = 'https://example.test/images/other.ome.zarr'
+    const collectionUrl = 'https://example.test/images/collection.json'
+    window.history.replaceState(null, '', `/?collection=${collectionUrl}`)
+    const collection = parseDatasetCollection(
+      {
+        version: 1,
+        datasets: [
+          { dataset: 'embryo.ome.zarr', name: 'Embryo' },
+          { dataset: 'other.ome.zarr', name: 'Other' },
+        ],
+        defaults: { imageRendering: 'translucent' },
+      },
+      collectionUrl,
+    )
+    // The datasets' manifests open them in 3D, at Max intensity, which the
+    // collection's Rendering replaces.
+    const manifest = parseDatasetManifest(
+      {
+        version: 1,
+        platform: 'image',
+        files: { image: IMAGE_URL },
+        defaults: { imageView: '3d', imageRendering: 'mip' },
+      },
+      'https://example.test/images/embryo.json',
+    )
+
+    render(
+      <TestApp
+        loadCollection={vi.fn(async () => collection)}
+        detectSpatialDataset={async (baseUrl) => ({
+          ...(await detectImage(manifest)(baseUrl)),
+          baseUrl,
+        })}
+        getSpatialDataset={createSpatialDatasetLoaderMock(imageDataset())}
+      />,
+    )
+
+    const view = await screen.findByRole('region', { name: '3D view' })
+    expect(renderingButton(view, 'Translucent')).toHaveAttribute('aria-pressed', 'true')
+    await waitForLink((link) => {
+      expect(link.get('dataset')).toBe(IMAGE_URL)
+      expect(link.has('imageRendering')).toBe(false)
+    })
+
+    // Max intensity in the first; the next opens with the collection's.
+    fireEvent.click(renderingButton(view, 'Max intensity'))
+    await waitForLink((link) => {
+      expect(link.get('imageRendering')).toBe('mip')
+    })
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Other' }))
+
+    await waitForLink((link) => {
+      expect(link.get('dataset')).toBe(otherUrl)
+      expect(link.get('imageView')).toBe(null)
+      expect(link.has('imageRendering')).toBe(false)
+    })
+    const next = await screen.findByRole('region', { name: '3D view' })
+    expect(renderingButton(next, 'Translucent')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('draws a custom layer’s z-stack with the image, placed and at its own opacity', async () => {
