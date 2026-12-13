@@ -560,10 +560,21 @@
   align-items: center;
 }
 
+/* The checkbox at its own size, and the label whole on as many lines as it
+   takes (a11y-ui review ISS-190). */
+.segment-region-preview-toggle input {
+  flex: none;
+  width: 13px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
 .segment-region-preview-toggle span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .custom-layer-remove {
