@@ -269,6 +269,103 @@ describe('DuckDB-WASM bootstrap', () => {
     }
   })
 
+  it('starts the next client once the one before has loaded its extensions', async () => {
+    const events: string[] = []
+    const parquetLoaded: (() => void)[] = []
+    let instantiated = 0
+    let connected = 0
+
+    class GatedConnection extends RecordingConnection {
+      constructor(private readonly client: number) {
+        super()
+      }
+
+      override async query(sql: string): Promise<unknown> {
+        events.push(`${this.client.toString()}: ${sql}`)
+
+        if (sql === 'LOAD parquet') {
+          await new Promise<void>((resolve) => parquetLoaded.push(resolve))
+        }
+
+        return super.query(sql)
+      }
+
+      async close(): Promise<void> {}
+    }
+
+    duckDbWasm.connect.mockImplementation(async () => {
+      connected += 1
+      return new GatedConnection(connected)
+    })
+    duckDbWasm.terminate.mockResolvedValue(undefined)
+    duckDbWasm.onInstantiate = async () => {
+      instantiated += 1
+      events.push(`${instantiated.toString()}: instantiate`)
+    }
+    vi.stubGlobal(
+      'Worker',
+      class {
+        terminate() {}
+      },
+    )
+
+    try {
+      const first = createDuckDbClient()
+      const second = createDuckDbClient()
+      await vi.waitFor(() => {
+        expect(parquetLoaded).toHaveLength(1)
+      })
+      // The second neither starts nor fetches while the first loads parquet.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(events).toEqual([
+        '1: instantiate',
+        '1: LOAD httpfs',
+        '1: SET enable_http_metadata_cache=true',
+        '1: LOAD parquet',
+      ])
+
+      parquetLoaded[0]?.()
+      await (await first).close()
+      await vi.waitFor(() => {
+        expect(parquetLoaded).toHaveLength(2)
+      })
+      parquetLoaded[1]?.()
+      const client = await second
+
+      // Nor does a client's spatial extension while another client starts.
+      const next = createDuckDbClient()
+      await vi.waitFor(() => {
+        expect(parquetLoaded).toHaveLength(3)
+      })
+      const spatial = client.loadSpatial()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(events).not.toContain('2: LOAD spatial')
+
+      parquetLoaded[2]?.()
+      await spatial
+      await (await next).close()
+      await client.close()
+
+      expect(events.slice(4)).toEqual([
+        '2: instantiate',
+        '2: LOAD httpfs',
+        '2: SET enable_http_metadata_cache=true',
+        '2: LOAD parquet',
+        '3: instantiate',
+        '3: LOAD httpfs',
+        '3: SET enable_http_metadata_cache=true',
+        '3: LOAD parquet',
+        '2: LOAD spatial',
+      ])
+    } finally {
+      // A failure part way leaves no turn held for the tests after.
+      for (const release of parquetLoaded) release()
+      duckDbWasm.onInstantiate = null
+      duckDbWasm.connect.mockReset()
+      vi.unstubAllGlobals()
+    }
+  })
+
   describe('when a client fails to start', () => {
     const workers: { terminated: number }[] = []
 

@@ -101,6 +101,12 @@ commit, and sets `E2E_S3_REQUIRED=1` so a store that is not there fails the
 tests instead of skipping them. It reports without blocking until it has
 passed on the runner.
 
+On CI's Linux runner a WebAssembly trap, such as a read out of bounds, kills
+Chromium's renderer instead of throwing, so a failure inside DuckDB, h5wasm
+or a codec shows as Playwright's "Target crashed", up to a minute after the
+step that caused it while the renderer dumps core. `DEBUG=pw:browser`
+prints the renderer's output, with its stack and registers.
+
 One smoke test runs the axe accessibility rules (WCAG 2.2 A and AA) on the
 layer sections, the info drawer, the dataset menu, Help, Settings and the
 Embedding panel, empty and with a fixture loaded. Known violations are
