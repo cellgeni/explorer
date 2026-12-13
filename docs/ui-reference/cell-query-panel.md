@@ -50,11 +50,17 @@ with cells or spots but Visium HD, whose bins are not listed one by one.
   measures again. The condition starts at `At most` 20 µm, "within 20 µm of",
   and is left out until a class is ticked. `About Distance to a class`, beside
   the condition's name, says what is measured: from each cell's centre to the
-  centre of the nearest other cell in the ticked classes
+  centre of the nearest other cell in the ticked classes, or between their
+  edges
+- `Measure from`: A distance condition's, where the dataset's lengths are
+  micrometres and its cells have areas: `Centres`, the default, or `Edges`,
+  each cell taken as a disc of its area (below). The label then reads "Edge
+  distance to Cluster 14 (graphclust)"
 - `Colour Cells`: A distance condition's: adds every cell's distance as a
   metadata track, "Distance to Cluster 14 (graphclust), µm", and colours the
   cells by it. Saving the same distance again replaces the track; Annotations ›
-  Metadata tracks removes it
+  Metadata tracks removes it. The track keeps the distances by cell, as the
+  worker gave them, and colours the cells by their place in the overview
 - `Remove the condition on …`: The × beside a condition
 - `Clear conditions`: Under `Add condition`, shown with a condition: removes
   them all and the sort, and offers [Undo](canvas.md#undo) ("Cleared 2
@@ -172,13 +178,22 @@ How distances work ([plan 33](../plan/phases/33-neighbourhood-analysis.md)):
   nearest other cell in any of them, in the dataset's length unit. A cell in
   one of the classes measures to the next cell of them, never to itself. A
   cell with no such other cell gets no value and never matches.
+- Under `Measure from` › `Edges`, each cell is a disc of its area, and the
+  distance is the gap between the discs: the centres' distance less both
+  radii, and 0 where the discs overlap. A cell with no area gets no value,
+  and is not a target. Outlines themselves are not read.
 - The distances are worked out in the panel's worker from the overview's
   positions, sent once per dataset with the first distance: every cell of
   the Xenium demo to Cluster 14's 54,939 cells in about 0.4 s. The range
-  under the bounds is the distances' lowest to highest.
+  under the bounds is the distances' lowest to highest. Between edges they
+  took 0.4 s too.
 - A distance column needs cells placed in space: datasets drawn by a UMAP or
   other embedding do not list it. The link keeps the set and classes in the
-  condition's column (`near:{set}:{classes}`).
+  condition's column (`near:{set}:{classes}`, or `nearEdges:` between
+  edges).
+- `Colour Cells` on the demo's 1.4 million cells colours them in about 60 ms
+  of the page's thread, where a list of an object per cell took 360 to
+  730 ms.
 
 How image columns work ([plan 26](../plan/phases/26-image-channel-conditions.md)):
 

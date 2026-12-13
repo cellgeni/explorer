@@ -1180,7 +1180,9 @@ test('applies number field steps at once and asks for Enter after typing @smoke 
   await radius.press('ArrowUp')
   await expect(radius).toHaveValue('21')
   await expect(
-    plots.getByRole('img', { name: /^Neighbourhood enrichment of .*cells within 21 µm/ }),
+    plots.getByRole('img', {
+      name: /^Neighbourhood enrichment of .*cells with centres within 21 µm/,
+    }),
   ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
   await page.getByRole('button', { name: 'Close plots' }).click()
 
@@ -1336,7 +1338,7 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
     .selectOption({ label: 'Neighbourhoods' })
   await expect(
     plots.getByRole('img', {
-      name: /^Neighbourhood enrichment of 2 classes of cluster: cells within 20 µm, 100 shuffles/,
+      name: /^Neighbourhood enrichment of 2 classes of cluster: cells with centres within 20 µm, 100 shuffles/,
     }),
   ).toBeVisible({ timeout: H5AD_LOAD_TIMEOUT_MS })
   await expect(page).toHaveURL(/[#&]plot=neighbourhood(&|$)/)
@@ -1353,7 +1355,24 @@ test('finds cells near a class and plots neighbourhoods @smoke', async ({ page }
   )
   const lines = csv.trim().split('\n')
   expect(lines).toHaveLength(5)
-  expect(lines[2]).toMatch(/^cluster,A,B,20,µm,100,2,2,1,/)
+  expect(lines[2]).toMatch(/^cluster,A,B,20,µm,centres,100,2,2,1,/)
+
+  // Plan 33-D12: the exact values alone, kept in the link; Group by, once
+  // chosen, is kept too.
+  await plots.getByRole('switch', { name: 'Show numbers' }).click()
+  await plots
+    .getByRole('combobox', { name: 'Shuffles' })
+    .selectOption({ label: 'None (exact)' })
+  await expect(
+    plots.getByRole('img', {
+      name: /^Neighbourhood enrichment of 2 classes of cluster: cells with centres within 20 µm, exact values/,
+    }),
+  ).toBeVisible()
+  await expect(page).toHaveURL(/[#&]nbhd=shuffles%3A0(&|$)/)
+  await plots
+    .getByRole('combobox', { name: 'Group by' })
+    .selectOption({ label: 'cluster (2)' })
+  await expect(page).toHaveURL(/[#&]groupBy=[^&]*cluster/)
 
   expectAxeFindingsMatchBaseline(findings)
 })

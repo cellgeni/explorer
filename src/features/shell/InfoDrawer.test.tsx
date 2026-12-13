@@ -215,6 +215,8 @@ describe('InfoDrawer', () => {
                 telemetryEventLimit: 120,
                 neighbourPairLimit: 40_000_000,
                 neighbourPermutationLimit: 1_000,
+                neighbourShuffleWorkers: 4,
+                neighbourShufflePairBudget: 80_000_000,
               },
             },
           },

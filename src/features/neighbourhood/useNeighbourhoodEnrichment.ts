@@ -2,15 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { OverviewCellDatum } from '../../rendering/deckLayerTypes'
 import type { AppendDebugEvent } from '../app-shell/appRuntimeModel'
 import type { NeighbourhoodOutcome } from '../../workers/neighbourhoodMessages'
+import type { NeighbourMeasure } from './neighbourhoodEnrichment'
 import {
   createNeighbourhoodSession,
   type NeighbourhoodSession,
 } from './neighbourhoodSession'
+import { cellRadius } from './neighbourSearch'
 
 // Runs the Plots panel's neighbourhood enrichment (plan 33-D5, D9): a
 // worker per dataset, given the cells once, and a run whenever the classes,
-// radius or shuffles change, after edits pause. A run in flight is stopped
-// by the next, by Cancel, or by closing the panel.
+// radius, measure or shuffles change, after edits pause. A run in flight is
+// stopped by the next, by Cancel, or by closing the panel. While shuffles
+// run, the exact values show where there are any (33-D12).
 
 // Edits wait this long before a run.
 export const NEIGHBOURHOOD_RUN_DELAY_MS = 300
@@ -22,8 +25,12 @@ export interface NeighbourhoodRequest {
   readonly key: string
   readonly classes: readonly (readonly string[])[]
   readonly radius: number
+  readonly measure: NeighbourMeasure
   readonly permutations: number
   readonly pairLimit: number
+  // The shuffle workers allowed and the pairs their copies may hold (33-D11).
+  readonly shuffleWorkers: number
+  readonly shufflePairBudget: number
 }
 
 export type NeighbourhoodState =
@@ -34,6 +41,9 @@ export type NeighbourhoodState =
       readonly key: string
       readonly done: number
       readonly total: number
+      readonly workers: number
+      // The exact values, shown until the shuffles end.
+      readonly preview: NeighbourhoodOutcome | null
     }
   | {
       readonly status: 'ready'
@@ -105,7 +115,7 @@ export function useNeighbourhoodEnrichment({
   const runKey =
     request === null
       ? null
-      : `${datasetUrl ?? ''}|${key ?? ''}|${request.radius.toString()}|${request.permutations.toString()}|${request.pairLimit.toString()}|${retryCount.toString()}`
+      : `${datasetUrl ?? ''}|${key ?? ''}|${request.radius.toString()}|${request.measure}|${request.permutations.toString()}|${request.pairLimit.toString()}|${retryCount.toString()}`
 
   useEffect(() => {
     if (!enabled || datasetUrl === null || runKey === null) return
@@ -124,18 +134,24 @@ export function useNeighbourhoodEnrichment({
         latestRef.current.createSession,
       )
       const startedAt = performance.now()
+      let preview: NeighbourhoodOutcome | null = null
+      let workers = 1
       setState({ status: 'pairs', key: stateKey })
       entry.session
         .run(
           {
             classes: current.classes,
             radius: current.radius,
+            measure: current.measure,
             permutations: current.permutations,
             pairLimit: current.pairLimit,
             seed: NEIGHBOURHOOD_SEED,
+            shuffleWorkers: current.shuffleWorkers,
+            shufflePairBudget: current.shufflePairBudget,
           },
           (progress) => {
             if (controller.signal.aborted) return
+            if (progress.stage === 'shuffles') workers = progress.workers
             setState(
               progress.stage === 'pairs'
                 ? { status: 'pairs', key: stateKey }
@@ -144,10 +160,28 @@ export function useNeighbourhoodEnrichment({
                     key: stateKey,
                     done: progress.done,
                     total: progress.total,
+                    workers,
+                    preview,
                   },
             )
           },
           controller.signal,
+          (outcome) => {
+            if (controller.signal.aborted) return
+            preview = outcome
+            setState((last) =>
+              last.status === 'shuffles' && last.key === stateKey
+                ? { ...last, preview: outcome }
+                : {
+                    status: 'shuffles',
+                    key: stateKey,
+                    done: 0,
+                    total: current.permutations,
+                    workers,
+                    preview: outcome,
+                  },
+            )
+          },
         )
         .then(
           (outcome) => {
@@ -157,7 +191,7 @@ export function useNeighbourhoodEnrichment({
             latestRef.current.appendDebugEvent(
               outcome.kind === 'over'
                 ? `Plots: ${outcome.pairs.toLocaleString()} neighbour pairs, over the ${outcome.limit.toLocaleString()} held (${seconds} s)`
-                : `Plots: neighbourhoods of ${outcome.result.classCount.toLocaleString()} classes, ${outcome.result.pairs.toLocaleString()} pairs, ${outcome.result.permutations.toLocaleString()} shuffles in ${seconds} s`,
+                : `Plots: neighbourhoods of ${outcome.result.classCount.toLocaleString()} classes, ${outcome.result.pairs.toLocaleString()} pairs, ${outcome.result.basis === 'exact' ? 'exact values' : `${outcome.result.permutations.toLocaleString()} shuffles on ${workers.toLocaleString()} ${workers === 1 ? 'worker' : 'workers'}`} in ${seconds} s`,
             )
           },
           (error: unknown) => {
@@ -211,13 +245,19 @@ function sessionEntry(
   const session = createSession()
   const xs = new Float64Array(cells.length)
   const ys = new Float64Array(cells.length)
+  // A disc of each cell's area, for distances between edges (33-D13).
+  const radii = new Float64Array(cells.length)
+  let withArea = 0
   cells.forEach((cell, row) => {
     xs[row] = cell.position[0]
     ys[row] = cell.position[1]
+    const radius = cellRadius(cell.cellArea)
+    radii[row] = radius
+    if (Number.isFinite(radius)) withArea += 1
   })
   session.setCells(
     cells.map((cell) => cell.id),
-    { xs, ys },
+    withArea === 0 ? { xs, ys } : { xs, ys, radii },
   )
   const entry = { url, cells, session }
   entryRef.current = entry

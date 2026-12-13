@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { intToCellId } from './cellid'
-import { parseCustomAnnotationImport, parseCustomAnnotations } from './customAnnotations'
+import {
+  parseCustomAnnotationImport,
+  parseCustomAnnotations,
+  rowsCellMetadataTrack,
+} from './customAnnotations'
 
 describe('custom annotations', () => {
   it('groups CSV rows by label', () => {
@@ -406,5 +410,32 @@ analysis:leiden:1,leiden: 1,AAACAGAGCGACTCCT-1`,
     expect(() =>
       parseCustomAnnotations(JSON.stringify({ Tumour: ['3', ' '] }), 'labels.json'),
     ).toThrow('Cell ID is empty.')
+  })
+})
+
+describe('tracks held by row (plan 33-D4)', () => {
+  it('counts and bounds the values, and lists them only when read', () => {
+    const cells = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+    const track = rowsCellMetadataTrack({
+      id: 'neighbourhood:distance',
+      label: 'Distance, µm',
+      rows: { cells, values: Float64Array.of(3, Number.NaN, 1.5) },
+    })
+
+    expect(track).toMatchObject({ cellCount: 2, min: 1.5, max: 3 })
+    expect(track.rows?.cells).toBe(cells)
+    expect(track.values).toEqual([
+      { cellId: 'a', value: 3 },
+      { cellId: 'c', value: 1.5 },
+    ])
+    // Listed once.
+    expect(track.values).toBe(track.values)
+
+    const empty = rowsCellMetadataTrack({
+      id: 'none',
+      label: 'None',
+      rows: { cells, values: Float64Array.of(Number.NaN, Number.NaN, Number.NaN) },
+    })
+    expect(empty).toMatchObject({ cellCount: 0, min: 0, max: 0, values: [] })
   })
 })

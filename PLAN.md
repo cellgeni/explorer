@@ -182,7 +182,8 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
 - [Phase 33](docs/plan/phases/33-neighbourhood-analysis.md)
   - Scope: Neighbourhoods: distances to classes in Cell Query, an enrichment
     matrix in Plots
-  - Status: M1 and M2 built 2026-12-02; checked against squidpy
+  - Status: M1 and M2 built 2026-12-02; checked against squidpy. Exact
+    values, shuffle workers, edges and `groupBy=` 2026-12-13
 - [Phase 34](docs/plan/phases/34-cells-from-segmentations.md)
   - Scope: Cells from an imported segmentation: outlines or mask labels measured
     into a table

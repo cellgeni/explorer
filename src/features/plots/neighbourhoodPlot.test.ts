@@ -21,8 +21,10 @@ const RESULT: EnrichmentResult = {
   classSizes: new Uint32Array([5, 4]),
   labelledCells: 9,
   repeatedCells: 0,
+  basis: 'shuffles',
   permutations: 100,
   radius: 20,
+  measure: 'centres',
   pairs: 8,
 }
 const GROUPS = [
@@ -47,11 +49,28 @@ describe('neighbourhood matrix (plan 33-D5, D10)', () => {
     expect(plot.range).toBe(3)
     expect(plot.cells.map((cell) => cell.position)).toEqual([1, -2 / 3, -2 / 3, null])
     expect(plot.summary).toBe(
-      'Neighbourhood enrichment of 2 classes of leiden: cells within 20 µm, 100 shuffles',
+      'Neighbourhood enrichment of 2 classes of leiden: cells with centres within 20 µm, 100 shuffles',
     )
     expect(neighbourhoodCellTitle(plot, plot.cells[1] ?? plot.cells[0]!)).toBe(
       'T cells next to B cells: 0 pairs seen, 3 expected; z-score -2, log2 ratio -2',
     )
+  })
+
+  it('says when the values are exact and the radius is between edges (33-D12, D13)', () => {
+    const plot = neighbourhoodPlotModel({
+      groups: GROUPS,
+      setLabel: 'leiden',
+      value: 'z-score',
+      unit: 'µm',
+      result: { ...RESULT, basis: 'exact', permutations: 0, measure: 'edges' },
+    })
+
+    expect(plot.summary).toBe(
+      'Neighbourhood enrichment of 2 classes of leiden: cells with edges within 20 µm, exact values',
+    )
+    expect(plot.description).toContain('(edges within 20 µm)')
+    expect(plot.description).toContain('worked out exactly from the class sizes')
+    expect(plot.description).not.toContain('shuffles')
   })
 
   it('takes log2 of the pairs seen over those expected, one added to each', () => {
@@ -76,8 +95,8 @@ describe('neighbourhood matrix (plan 33-D5, D10)', () => {
       values: ['B cells', '0', '3', '1.5', '-2', '-2'],
     })
     expect(neighbourhoodCsv(plot).split('\n').slice(0, 2)).toEqual([
-      'set,class,neighbour_class,radius,unit,permutations,cells,neighbour_cells,observed_pairs,expected_pairs,std_pairs,z_score,log2_ratio',
-      `leiden,T cells,T cells,20,µm,100,5,5,10,4,2,3,${String(Number(Math.log2(11 / 5).toPrecision(6)))}`,
+      'set,class,neighbour_class,radius,unit,measured_from,permutations,cells,neighbour_cells,observed_pairs,expected_pairs,std_pairs,z_score,log2_ratio',
+      `leiden,T cells,T cells,20,µm,centres,100,5,5,10,4,2,3,${String(Number(Math.log2(11 / 5).toPrecision(6)))}`,
     ])
     // No z-score where the shuffles never varied.
     expect(neighbourhoodCsv(plot).split('\n')[4]).toMatch(/,6,2,0,,/)

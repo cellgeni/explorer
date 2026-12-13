@@ -1,6 +1,7 @@
 import {
   nearestTargetDistances,
   type CellPositions,
+  type NeighbourMeasure,
 } from '../neighbourhood/neighbourSearch'
 import type { GeneValues, GeneValuesRowIds } from '../../data/geneValues'
 import { joinGeneRowsToOverview, type GeneRowJoin } from '../../data/geneRowJoin'
@@ -164,6 +165,7 @@ export class CellQueryStore {
   setNearestDistanceColumn(
     columnId: string,
     targetIds: readonly string[],
+    measure: NeighbourMeasure = 'centres',
   ): CellQueryColumnSummary {
     if (this.positions === null) throw new Error('The cells have no positions.')
     const rowById = this.rowsById()
@@ -174,7 +176,11 @@ export class CellQueryStore {
       if (row === undefined) unmatchedIds += 1
       else targets[row] = 1
     }
-    const values = nearestTargetDistances(this.positions, (row) => targets[row] === 1)
+    const values = nearestTargetDistances(
+      this.positions,
+      (row) => targets[row] === 1,
+      measure,
+    )
     this.columns.set(columnId, { kind: 'number', values })
 
     let min = Infinity

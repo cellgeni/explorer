@@ -1,4 +1,6 @@
 import { render } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EnrichmentResult } from '../neighbourhood/neighbourhoodEnrichment'
 import { plotTestInput } from '../../test/plotFixtures'
@@ -6,6 +8,7 @@ import { heatmapModel } from './heatmap'
 import { HeatmapFigure } from './HeatmapFigure'
 import { neighbourhoodPlotModel } from './neighbourhoodPlot'
 import { NeighbourhoodFigure } from './NeighbourhoodFigure'
+import { SCREEN_LABEL_MAX_CHARS } from './plotModel'
 
 // a11y-ui review ISS-125: long class names of one family are cut in the
 // middle beside the tiles, as in the figures, so their ends tell them apart;
@@ -54,8 +57,10 @@ describe('class labels beside the tiles', () => {
       classSizes: new Uint32Array([5, 4]),
       labelledCells: 9,
       repeatedCells: 0,
+      basis: 'shuffles',
       permutations: 100,
       radius: 20,
+      measure: 'centres',
       pairs: 8,
     }
     const plot = neighbourhoodPlotModel({
@@ -81,5 +86,13 @@ describe('class labels beside the tiles', () => {
       ])
       for (const text of shown) expect(text.length).toBeLessThanOrEqual(24)
     }
+    // The classes across have the room down the side has, not the genes'
+    // 16ch, which cut the kept end off again.
+    expect(container.querySelector('.plots-heatmap-genes')?.classList).toContain(
+      'plots-heatmap-classes',
+    )
+    const css = readFileSync(join(process.cwd(), 'src', 'styles', 'shell.css'), 'utf8')
+    const room = /\.plots-heatmap-classes li \{\s*max-height: (\d+)ch;/.exec(css)?.[1]
+    expect(Number(room)).toBeGreaterThanOrEqual(SCREEN_LABEL_MAX_CHARS + 8)
   })
 })

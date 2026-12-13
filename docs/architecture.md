@@ -64,8 +64,9 @@ blocks to fetch.
   the query store and its worker session, the conditions editor, the paged
   table, `query=`
 - `src/features/neighbourhood/`: Neighbourhoods (plan 33): nearest-distance and
-  radius searches over cell centres, the enrichment shuffles, the neighbourhood
-  worker's session and the Plots panel's hook
+  radius searches over cell centres or the edges of discs of their areas, the
+  enrichment's exact values and shuffles, the neighbourhood worker's session
+  with its shuffle workers, and the Plots panel's hook
 - `src/features/cards/`: The cards (15.2-D): Selection, Cell, Transcript and
   Magic Lens, built by `useCardStackModel`
 - `src/features/start/`: The start screen (15.3-A): the example gallery read

@@ -270,7 +270,10 @@ import {
   distinctColorsCopy,
   useDistinctCellColors,
 } from './features/neighbourhood/useDistinctCellColors'
-import type { ObservationColorMode } from './rendering/cellStyling'
+import type {
+  CellMetadataColorStyle,
+  ObservationColorMode,
+} from './rendering/cellStyling'
 import {
   activeVisiumHdRoiStateForPlatform,
   appPlatformAdapterFor,
@@ -697,6 +700,11 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const [plotKind, setPlotKind] = useState<PlotKind>(() =>
     parsePlotKind(initialShareableState.plot),
+  )
+  // The Plots panel's Group by, in the link as groupBy= once a set is
+  // chosen (plan 33).
+  const [plotGroupBy, setPlotGroupBy] = useState<string | null>(
+    () => initialShareableState.plotGroupBy ?? null,
   )
   // The Cell Query window's conditions, kept in the link (plan 23-D9).
   const [queryConditions, setQueryConditions] = useState<readonly CellQueryCondition[]>(
@@ -1752,12 +1760,26 @@ export function App({ dependencies }: AppProps = {}) {
       null,
     [cellMetadataTracks, selectedCellMetadataTrackId],
   )
-  const selectedCellMetadataColorStyle = useMemo(() => {
-    const values = selectedCellMetadataTrack?.values ?? null
+  const selectedCellMetadataColorStyle = useMemo((): CellMetadataColorStyle | null => {
+    const track = selectedCellMetadataTrack
+    if (track === null) return null
+    // A track held by row (plan 33-D4) is coloured by row; its list is made
+    // only if something reads it.
+    const { rows } = track
+    if (rows !== undefined) {
+      return {
+        id: track.id,
+        min: track.min,
+        max: track.max,
+        rows,
+        get values() {
+          return track.values ?? []
+        },
+      }
+    }
+    const values = track.values
 
-    return selectedCellMetadataTrack === null || values === null
-      ? null
-      : { ...selectedCellMetadataTrack, values }
+    return values === null ? null : { ...track, values }
   }, [selectedCellMetadataTrack])
   const diagnosticsVisiumHdBinSize =
     visiumHdControlState.status === 'idle'
@@ -2576,7 +2598,8 @@ export function App({ dependencies }: AppProps = {}) {
   )
   const cellMetadataNonFiniteCount = useMemo(
     () =>
-      activeCellMetadataTrack === null
+      // A track held by row lists only its finite values (plan 33-D4).
+      activeCellMetadataTrack === null || activeCellMetadataTrack.rows !== undefined
         ? 0
         : nonFiniteScoreCount(activeCellMetadataTrack.values.map(({ value }) => value)),
     [activeCellMetadataTrack],
@@ -5984,6 +6007,7 @@ export function App({ dependencies }: AppProps = {}) {
         plotKind === 'neighbourhood'
           ? neighbourhoodSettingsLink(neighbourhoodSettings)
           : undefined,
+      plotGroupBy: plotGroupBy ?? undefined,
       query: formatCellQueryLink(queryConditions),
       hiddenLayers: sharedHiddenLayers,
     },
@@ -7126,6 +7150,8 @@ export function App({ dependencies }: AppProps = {}) {
     open: shellPanels.plotsOpen,
     plotKind,
     onPlotKindChange: setPlotKind,
+    groupBy: plotGroupBy,
+    onGroupByChange: setPlotGroupBy,
     neighbourhoodSettings,
     onNeighbourhoodSettingsChange: setNeighbourhoodSettings,
     available: plotsAvailable,
@@ -7160,6 +7186,8 @@ export function App({ dependencies }: AppProps = {}) {
     neighbourhoodLimits: {
       pairLimit: performanceBudget.neighbourPairLimit,
       maxPermutations: performanceBudget.neighbourPermutationLimit,
+      shuffleWorkers: performanceBudget.neighbourShuffleWorkers,
+      shufflePairBudget: performanceBudget.neighbourShufflePairBudget,
     },
     onSaveClass: handleSaveQueryAnnotation,
     onQueryConditions: handleQueryGateConditions,

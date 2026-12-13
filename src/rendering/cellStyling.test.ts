@@ -241,6 +241,49 @@ describe('annotation membership', () => {
     expect(colorizeCells?.(cells[1]!)).toEqual(colorizeBins?.({ id: cellB }))
     expect(counted.passes()).toBe(1)
   })
+
+  it('colours a track held by row as its list, without listing it (plan 33-D4)', () => {
+    const listed: CellMetadataColorStyle = {
+      id: 'distance',
+      values: [{ cellId: cellB, value: 4 }],
+      min: 4,
+      max: 4,
+    }
+    let read = 0
+    const byRow: CellMetadataColorStyle = {
+      id: 'distance',
+      min: 4,
+      max: 4,
+      // cellA has no distance.
+      rows: { cells, values: Float64Array.of(Number.NaN, 4) },
+      get values() {
+        read += 1
+        return listed.values
+      },
+    }
+    const expected = createObservationColorizer(cells, 'metadata', {
+      metadataTrack: listed,
+    })
+    const colorize = createObservationColorizer(cells, 'metadata', {
+      metadataTrack: byRow,
+    })
+
+    cells.forEach((cell, row) => {
+      // By row, by ID (a hover), and for a bin of the same ID.
+      expect(colorize?.(cell, row)).toEqual(expected?.(cell))
+      expect(colorize?.(cell)).toEqual(expected?.(cell))
+      expect(
+        createElementObservationColorizer('metadata', { metadataTrack: byRow })?.(cell),
+      ).toEqual(expected?.(cell))
+    })
+    // Other cells than the track's are found by ID.
+    const others = cells.map((cell) => ({ ...cell }))
+    const colorizeOthers = createObservationColorizer(others, 'metadata', {
+      metadataTrack: byRow,
+    })
+    expect(colorizeOthers?.(others[1]!, 1)).toEqual(expected?.(cells[1]!))
+    expect(read).toBe(0)
+  })
 })
 
 // A list that counts how often it is walked.

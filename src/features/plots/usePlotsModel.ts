@@ -78,6 +78,9 @@ import {
   type NeighbourhoodState,
 } from '../neighbourhood/useNeighbourhoodEnrichment'
 import type { NeighbourhoodOutcome } from '../../workers/neighbourhoodMessages'
+import { MICROMETERS } from '../../data/units'
+import type { NeighbourMeasure } from '../neighbourhood/neighbourhoodEnrichment'
+import { cellRadius } from '../neighbourhood/neighbourSearch'
 import {
   neighbourhoodCsv,
   neighbourhoodPlotModel,
@@ -180,16 +183,26 @@ export interface PlotsNeighbourhoodControls {
   readonly onPermutationsChange: (permutations: number) => void
   readonly value: NeighbourhoodValue
   readonly onValueChange: (value: NeighbourhoodValue) => void
+  // Centres, or the edges of a disc of each cell's area (33-D13); edges
+  // only where the cells have areas.
+  readonly measure: NeighbourMeasure
+  readonly edgesAvailable: boolean
+  readonly onMeasureChange: (measure: NeighbourMeasure) => void
 }
 
 export interface PlotsNeighbourhoodLimits {
   readonly pairLimit: number
   readonly maxPermutations: number
+  // Shuffle workers at most, and the pairs their copies may hold (33-D11).
+  readonly shuffleWorkers: number
+  readonly shufflePairBudget: number
 }
 
 const DEFAULT_NEIGHBOURHOOD_LIMITS: PlotsNeighbourhoodLimits = {
   pairLimit: 40_000_000,
   maxPermutations: 1_000,
+  shuffleWorkers: 1,
+  shufflePairBudget: 0,
 }
 const NO_CELLS: readonly OverviewCellDatum[] = []
 
@@ -202,6 +215,10 @@ export interface PlotsModelInput {
   // as `nbhd=` (plan 33).
   readonly neighbourhoodSettings?: NeighbourhoodSettings
   readonly onNeighbourhoodSettingsChange?: (settings: NeighbourhoodSettings) => void
+  // Group by's set, kept in the link as `groupBy=` once one is chosen (plan
+  // 33); null for the default.
+  readonly groupBy?: string | null
+  readonly onGroupByChange?: (setId: string | null) => void
   // The platform's cells have annotation sets (Visium HD bins do not).
   readonly available: boolean
   readonly datasetUrl: string | null
@@ -278,6 +295,8 @@ export function usePlotsModel({
   onPlotKindChange,
   neighbourhoodSettings: givenNeighbourhoodSettings,
   onNeighbourhoodSettingsChange,
+  groupBy,
+  onGroupByChange,
   available,
   datasetUrl,
   datasetReady,
@@ -305,7 +324,10 @@ export function usePlotsModel({
   onSaveClass,
   onQueryConditions,
 }: PlotsModelInput): PlotsModel {
-  const [chosenSetId, setChosenSetId] = useState<string | null>(null)
+  // App's, when it keeps Group by for the link; the model's own otherwise.
+  const [ownSetId, setOwnSetId] = useState<string | null>(null)
+  const chosenSetId = groupBy === undefined ? ownSetId : groupBy
+  const setChosenSetId = onGroupByChange ?? setOwnSetId
   const [chosenScale, setChosenScale] = useState<PlotScale | null>(null)
   const [colour, setColour] = useState<PlotColourMode>('shared')
   const [geneOrder, setGeneOrder] = useState<PlotGeneOrder>('listed')
@@ -320,6 +342,7 @@ export function usePlotsModel({
     onNeighbourhoodSettingsChange ?? setOwnNeighbourhoodSettings
   const {
     radius,
+    measure: chosenMeasure,
     permutations: chosenPermutations,
     value: neighbourhoodValue,
   } = neighbourhoodSettings
@@ -468,6 +491,15 @@ export function usePlotsModel({
     () => panel.groups.filter((group) => group.kind === 'class'),
     [panel.groups],
   )
+  // Edges are offered where cells have areas in µm² and lie in µm (33-D13).
+  const edgesAvailable = useMemo(
+    () =>
+      neighbourhoodMode &&
+      neighbourhoodUnit === MICROMETERS &&
+      cells.some((cell) => Number.isFinite(cellRadius(cell.cellArea))),
+    [cells, neighbourhoodMode, neighbourhoodUnit],
+  )
+  const measure: NeighbourMeasure = edgesAvailable ? chosenMeasure : 'centres'
   const neighbourhoodRequest = useMemo(
     () =>
       !neighbourhoodMode || collectionMode || neighbourhoodGroups.length === 0
@@ -478,13 +510,19 @@ export function usePlotsModel({
               .join('|'),
             classes: neighbourhoodGroups.map((group) => group.cellIds),
             radius,
+            measure,
             permutations,
             pairLimit: neighbourhoodLimits.pairLimit,
+            shuffleWorkers: neighbourhoodLimits.shuffleWorkers,
+            shufflePairBudget: neighbourhoodLimits.shufflePairBudget,
           },
     [
       collectionMode,
+      measure,
       neighbourhoodGroups,
       neighbourhoodLimits.pairLimit,
+      neighbourhoodLimits.shufflePairBudget,
+      neighbourhoodLimits.shuffleWorkers,
       neighbourhoodMode,
       permutations,
       radius,
@@ -497,8 +535,13 @@ export function usePlotsModel({
     request: neighbourhoodRequest,
     appendDebugEvent,
   })
+  // The result, or the exact values while the shuffles run (33-D12).
   const enrichmentOutcome =
-    enrichment.state.status === 'ready' ? enrichment.state.outcome : null
+    enrichment.state.status === 'ready'
+      ? enrichment.state.outcome
+      : enrichment.state.status === 'shuffles'
+        ? enrichment.state.preview
+        : null
   const neighbourhoodPlot = useMemo((): PlotView | null => {
     if (enrichmentOutcome?.kind !== 'result' || neighbourhoodUnit === null) return null
     if (enrichmentOutcome.result.classCount !== neighbourhoodGroups.length) return null
@@ -940,6 +983,11 @@ export function usePlotsModel({
                 changeNeighbourhoodSettings({ ...neighbourhoodSettings, radius: next })
               }
             },
+            measure,
+            edgesAvailable,
+            onMeasureChange: (next) => {
+              changeNeighbourhoodSettings({ ...neighbourhoodSettings, measure: next })
+            },
             permutations,
             permutationOptions: NEIGHBOURHOOD_PERMUTATIONS.filter(
               (count) => count <= neighbourhoodLimits.maxPermutations,
@@ -1229,7 +1277,9 @@ function neighbourhoodMessage({
     case 'pairs':
       return `Finding the ${elementNoun} within ${within} of each other…`
     case 'shuffles':
-      return `Shuffling the classes: ${state.done.toLocaleString()} of ${state.total.toLocaleString()}…`
+      return state.preview !== null && hasPlot
+        ? null
+        : `Shuffling the classes: ${state.done.toLocaleString()} of ${state.total.toLocaleString()}…`
     case 'cancelled':
       return 'Cancelled.'
     case 'error':
@@ -1237,6 +1287,12 @@ function neighbourhoodMessage({
     case 'ready':
       if (state.outcome.kind === 'over') {
         return `Within ${within} the ${elementNoun} make ${state.outcome.pairs.toLocaleString()} neighbour pairs, over the ${state.outcome.limit.toLocaleString()} this device holds. Use a smaller radius.`
+      }
+      if (
+        state.outcome.result.basis === 'shuffles' &&
+        state.outcome.result.permutations === 0
+      ) {
+        return `Exact values need each ${elementNoun.replace(/s$/, '')} in one class, and ${state.outcome.result.repeatedCells.toLocaleString()} ${elementNoun} are in more than one: choose a number of shuffles.`
       }
       return hasPlot ? null : `Finding the ${elementNoun} within ${within} of each other…`
     case 'idle':
@@ -1252,7 +1308,10 @@ function neighbourhoodStatus(
   if (panel.pendingDatasetSet) return `Reading ${panel.setLabel ?? 'the set'}`
   if (state.status === 'pairs') return 'Finding neighbours'
   if (state.status === 'shuffles') {
-    return `Shuffling ${state.done.toLocaleString()} of ${state.total.toLocaleString()}`
+    const shuffling = `Shuffling ${state.done.toLocaleString()} of ${state.total.toLocaleString()}${state.workers > 1 ? ` on ${state.workers.toLocaleString()} workers` : ''}`
+    return state.preview === null
+      ? shuffling
+      : `Exact values shown; ${shuffling.toLowerCase()}`
   }
   if (classCount === 0) return 'Nothing to plot'
   const classes = `${classCount.toLocaleString()} ${classCount === 1 ? 'class' : 'classes'}`

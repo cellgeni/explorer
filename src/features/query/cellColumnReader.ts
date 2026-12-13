@@ -519,6 +519,7 @@ export function cellColumnState(
         type: 'nearest-distance-column',
         columnId: column.id,
         targetIds: targets.flatMap((queryClass) => queryClass.cellIds),
+        measure: source.measure,
       }),
     }
   }

@@ -713,6 +713,22 @@ describe('shareableState', () => {
     })
   })
 
+  it("round-trips the Plots panel's Group by (plan 33)", () => {
+    const hash = formatShareableState({
+      plot: 'neighbourhood',
+      neighbourhood: 'from:edges,shuffles:0',
+      plotGroupBy: 'analysis:graph clust',
+    })
+
+    expect(hash).toContain('groupBy=analysis%3Agraph+clust')
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      plot: 'neighbourhood',
+      neighbourhood: 'from:edges,shuffles:0',
+      plotGroupBy: 'analysis:graph clust',
+    })
+  })
+
   it('round-trips the camera and settings of a selection in 3D (plan 36)', () => {
     const view = {
       roiView: '3d',

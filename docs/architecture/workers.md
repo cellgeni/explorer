@@ -79,8 +79,14 @@ Part of [Architecture](../architecture.md).
 - `neighbourhood.worker.ts`
   - Created by: `createNeighbourhoodSession`
   - Purpose: The Plots panel's neighbourhood matrix: one dataset's cell IDs and
-    positions, the neighbour pairs of the last radius, and the shuffles (one per
+    positions, the neighbour pairs of the last radius, the exact values, and
+    the shuffles, alone or shared out among its shuffle workers (one per
     dataset)
+- `neighbourhoodShuffle.worker.ts`
+  - Created by: `createNeighbourhoodSession`
+  - Purpose: One block of the neighbourhood matrix's shuffles at a time, on
+    the pairs the neighbourhood worker sends it through a port of its own (up
+    to the device's shuffle workers, with the neighbourhood worker)
 - `distinctColors.worker.ts`
   - Created by: `colourCellsApartInWorker`
   - Purpose: `Cell color` › Distinct: one set of cells' positions, their
@@ -323,9 +329,16 @@ chosen classes' cell IDs. `nearestTargetDistances`
 (`src/features/neighbourhood/neighbourSearch.ts`) builds a k-d tree over
 those cells, each node keeping the box around its cells so a search skips
 nodes no nearer than its best, and finds every cell's nearest other target:
-0.4 s for the Xenium demo's 1.4 million cells. The column's range comes back
-with its summary. Ticking another class makes another column, and the hook
-deletes the distance columns nothing uses, as each holds a value per cell.
+0.4 s for the Xenium demo's 1.4 million cells. Between edges (plan 33-D13)
+the positions come with each cell's radius, `sqrt(area / π)`; each node also
+keeps its largest radius, so the box bound less that radius still prunes. The
+column's range comes back with its summary. Ticking another class makes
+another column, and the hook deletes the distance columns nothing uses, as
+each holds a value per cell. `Colour Cells` reads the column as a
+`Float64Array` by row and makes a metadata track held by row
+(`rowsCellMetadataTrack`): the colours are read by each cell's place in the
+overview, and the list of an object per cell is made only if something, such
+as the Python console, reads it.
 
 Gene columns (plan 35-D5) are read by `GeneColumnLoads`
 (`src/features/query/cellGeneColumns.ts`), held by `CellColumnReader`:
@@ -355,19 +368,45 @@ values out of the worker.
 
 The Plots panel's neighbourhood matrix (plan 33-D5, D9) runs in a
 `neighbourhood.worker.ts` per dataset, given the cells' IDs and positions
-once (`useNeighbourhoodEnrichment`). A run maps each class's cell IDs to rows,
-then finds the pairs within the radius with a bucket grid as wide as the
-radius, counting them before storing them as adjacency lists of 4 bytes a
-pair, each pair once; past the device's limit
-(`neighbourPairLimit` in the performance budget) it answers with the count
-instead. The pairs are kept for the radius. `EnrichmentRun`
-(`neighbourhoodEnrichment.ts`) counts the pairs by class, then shuffles the
+once (`useNeighbourhoodEnrichment`), with their radii where they have areas.
+A run maps each class's cell IDs to rows, then finds the pairs within the
+radius with a bucket grid as wide as the radius, counting them before
+storing them as adjacency lists of 4 bytes a pair, each pair once; past the
+device's limit (`neighbourPairLimit` in the performance budget) it answers
+with the count instead. Between edges (33-D13) the grid is the radius plus
+twice the 99th percentile of the cells' radii wide, and the few larger cells
+search the grid on their own, so one large cell does not widen every
+bucket. The pairs are kept for the radius and measure.
+
+The run counts the pairs by class and, where each cell is in one class,
+works out the exact expectation and variance (`neighbourhoodExact.ts`,
+33-D12): join-count statistics under drawing the classes without
+replacement, from the class sizes, the pairs and the sum of each cell's
+degree times one less, in `BigInt` over a common denominator so the
+variance does not cancel away. It sends them as a `preview` at once, then
+shuffles. The shuffles are cut into blocks of 10, each seeded from the run's
+seed and its index (`blockSeed`), and the blocks' means and variances are
+merged in block order (Chan's parallel Welford), so the matrix is the same
+whoever shuffles each block (33-D11). `EnrichmentShuffler` shuffles the
 classes among the labelled cells (Fisher–Yates, seeded mulberry32) and
-counts again, keeping each pair of classes' running mean and variance
-(Welford). It shuffles in steps of about 100 ms and yields to the worker's
-message queue between them with `setTimeout`, so progress reaches the panel
-and a cancel or a new run is taken. Without a `Worker`, or after one fails,
-the same handler runs on the main thread.
+counts again, in steps of about 100 ms, yielding to the message queue
+between them with `setTimeout`, so progress reaches the panel and a cancel
+or a new run is taken.
+
+The session starts up to the device's shuffle workers
+(`neighbourShuffleWorkers`: 1, 4 or 8, and never more than
+`navigator.hardwareConcurrency` less one) when it starts the neighbourhood
+worker, and hands it one end of a `MessageChannel` to each, so blocks and
+results pass between workers and not through the page. The pairs go to a
+shuffle worker once per radius: in a `SharedArrayBuffer` where the page is
+cross-origin isolated (`vite` and `vite preview` send the headers; GitHub
+Pages does not), copied otherwise, and then to only as many workers as
+their copies fit `neighbourShufflePairBudget` (0, 80 million or 240 million
+pairs). With fewer than two shuffle workers usable, the neighbourhood
+worker shuffles alone. A shuffle worker that fails is dropped and its block
+goes to another, or back to the neighbourhood worker. Without a `Worker`,
+or after the neighbourhood worker fails, the same handler runs on the main
+thread, alone.
 
 What a column's values are, and the reads they wait on, is
 `CellColumnReader` (`src/features/query/cellColumnReader.ts`), outside

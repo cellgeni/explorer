@@ -77,7 +77,11 @@ export function applyColumnRequest(
       store.setCategoryColumnByRow(request.columnId, request.codes, request.labels)
       return { unmatchedIds: 0 }
     case 'nearest-distance-column':
-      return store.setNearestDistanceColumn(request.columnId, request.targetIds)
+      return store.setNearestDistanceColumn(
+        request.columnId,
+        request.targetIds,
+        request.measure,
+      )
     case 'gene-column':
       return store.setGeneColumn(request.columnId, request)
   }

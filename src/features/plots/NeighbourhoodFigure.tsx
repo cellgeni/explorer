@@ -81,7 +81,9 @@ export function NeighbourhoodFigure({ plot }: { readonly plot: NeighbourhoodPlot
         } as CSSProperties
       }
     >
-      <ol className="plots-heatmap-genes" aria-hidden="true">
+      {/* Classes across, cut in the middle as down the side, with room for
+          the whole of what is kept (a11y-ui review ISS-125). */}
+      <ol className="plots-heatmap-genes plots-heatmap-classes" aria-hidden="true">
         {plot.groups.map((group) => (
           <li key={group.id} title={group.label}>
             {truncateLabel(group.label, SCREEN_LABEL_MAX_CHARS)}

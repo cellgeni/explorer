@@ -24,7 +24,7 @@ export interface NeighbourhoodCell {
   readonly observed: number
   readonly expected: number
   readonly deviation: number
-  // NaN where the shuffles never varied.
+  // NaN where the count cannot vary.
   readonly zScore: number
   readonly log2Ratio: number
   // The value shown, or null for a blank tile; -1 to 1 on the colour scale.
@@ -102,18 +102,28 @@ export function neighbourhoodPlotModel(
           : 0,
   }))
   const within = `${formatPlotNumber(result.radius)} ${input.unit}`
+  // Centres, or the edges of discs of the cells' areas (33-D13).
+  const part = result.measure === 'edges' ? 'edges' : 'centres'
+  const exact = result.basis === 'exact'
   const shuffles = `${result.permutations.toLocaleString()} ${result.permutations === 1 ? 'shuffle' : 'shuffles'}`
+  // The exact values (33-D12), or the shuffles'.
+  const against = exact
+    ? 'their expected count with the classes dealt out among the cells at random, over its standard deviation, both worked out exactly from the class sizes and the pairs'
+    : `their mean over ${shuffles} of the classes among the cells, over the shuffles' standard deviation`
+  const ratioAgainst = exact
+    ? 'their expected count with the classes dealt out among the cells at random, worked out exactly'
+    : `their mean in ${shuffles} of the classes among the cells`
 
   return {
     ...input,
     radius: result.radius,
     cells,
     range,
-    summary: `Neighbourhood enrichment of ${count.toLocaleString()} ${count === 1 ? 'class' : 'classes'}${input.setLabel === null ? '' : ` of ${input.setLabel}`}: cells within ${within}, ${shuffles}`,
+    summary: `Neighbourhood enrichment of ${count.toLocaleString()} ${count === 1 ? 'class' : 'classes'}${input.setLabel === null ? '' : ` of ${input.setLabel}`}: cells with ${part} within ${within}, ${exact ? 'exact values' : shuffles}`,
     description:
       (input.value === 'z-score'
-        ? `Colour is each pair of classes' z-score: the neighbour pairs (centres within ${within}) seen, less their mean over ${shuffles} of the classes among the cells, over the shuffles' standard deviation. Red pairs are neighbours more often than by chance, blue less often.`
-        : `Colour is log2 of the neighbour pairs (centres within ${within}) seen over their mean in ${shuffles} of the classes among the cells, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`) +
+        ? `Colour is each pair of classes' z-score: the neighbour pairs (${part} within ${within}) seen, less ${against}. Red pairs are neighbours more often than by chance, blue less often.`
+        : `Colour is log2 of the neighbour pairs (${part} within ${within}) seen over ${ratioAgainst}, one pair added to each. Red pairs are neighbours more often than by chance, blue less often.`) +
       shortenedLabelsSentence(
         input.groups.map((group) => group.label),
         LABEL_MAX_CHARS,
@@ -165,6 +175,8 @@ export function neighbourhoodCsv(model: NeighbourhoodPlotModel): string {
       'neighbour_class',
       'radius',
       'unit',
+      // centres or edges (33-D13); 0 permutations for the exact values (D12).
+      'measured_from',
       'permutations',
       'cells',
       'neighbour_cells',
@@ -182,6 +194,7 @@ export function neighbourhoodCsv(model: NeighbourhoodPlotModel): string {
       model.groups[cell.columnIndex]?.label ?? '',
       number(model.radius),
       model.unit,
+      model.result.measure,
       model.result.permutations.toString(),
       (model.result.classSizes[cell.rowIndex] ?? 0).toString(),
       (model.result.classSizes[cell.columnIndex] ?? 0).toString(),

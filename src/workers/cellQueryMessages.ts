@@ -1,4 +1,5 @@
 import type { GeneValuesRowIds } from '../data/geneValues'
+import type { NeighbourMeasure } from '../features/neighbourhood/neighbourSearch'
 import type {
   CellQueryClassInput,
   CellQueryColumnSummary,
@@ -41,6 +42,8 @@ export type CellQueryColumnRequest =
       readonly type: 'nearest-distance-column'
       readonly columnId: string
       readonly targetIds: readonly string[]
+      // From centres, or the edges of discs of the cells' areas (33-D13).
+      readonly measure: NeighbourMeasure
     }
   // A gene's stored values by matrix row (plan 35-D5), placed on the cells
   // through the matrix's rows, sent before.

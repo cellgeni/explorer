@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Annotation } from '../../data/annotation'
+import type { ContinuousCellMetadataTrack } from '../../data/customAnnotations'
 import type { RoiSelection } from '../../data/roiSelection'
 import type { DatasetCell } from '../../datasets/spatialDataset'
 import {
@@ -240,19 +241,62 @@ describe('Cell Query distances (plan 33-D3, D4)', () => {
     await waitFor(() => {
       expect(onSaveTrack).toHaveBeenCalledTimes(1)
     })
-    expect(onSaveTrack.mock.calls[0]?.[0]).toEqual({
+    const track = onSaveTrack.mock.calls[0]?.[0] as
+      ContinuousCellMetadataTrack | undefined
+    expect(track).toMatchObject({
       id: 'neighbourhood:distance-to-t-cells-leiden',
       label: 'Distance to T cells (leiden), µm',
-      values: [
-        { cellId: 'c1', value: 3 },
-        { cellId: 'c2', value: 3 },
-        { cellId: 'c3', value: 5 },
-        { cellId: 'c4', value: 97 },
-      ],
       cellCount: 4,
       min: 3,
       max: 97,
     })
+    // Held by row of the cells (33-D4), and listed when read.
+    expect(Array.from(track?.rows?.values ?? [])).toEqual([3, 3, 5, 97])
+    expect(track?.values).toEqual([
+      { cellId: 'c1', value: 3 },
+      { cellId: 'c2', value: 3 },
+      { cellId: 'c3', value: 5 },
+      { cellId: 'c4', value: 97 },
+    ])
+  })
+
+  it('measures between edges where the cells have areas (33-D13)', async () => {
+    // Discs 2 across: c1 and c2's edges are 1 apart, c3's 3 from c1's.
+    const withAreas = cells.map((cell) => ({ ...cell, cellArea: Math.PI }))
+    const { result } = renderHook(
+      (props: CellQueryHarnessProps) => useCellQueryHarness(props),
+      {
+        initialProps: {
+          overrides: { cells: withAreas, annotations, neighbourhoodUnit: 'µm' },
+        } as CellQueryHarnessProps,
+      },
+    )
+    const option = result.current.columnOptions.find(
+      (column) => column.group === 'Neighbourhood',
+    )
+    act(() => {
+      result.current.onAddCondition(option?.id ?? '')
+    })
+    await waitFor(() => {
+      expect(result.current.conditions[0]?.neighbourhood).toMatchObject({
+        measure: 'centres',
+        edgesAvailable: true,
+      })
+    })
+    act(() => {
+      result.current.conditions[0]?.neighbourhood?.onClassesChange(['analysis:leiden:t'])
+    })
+    act(() => {
+      result.current.conditions[0]?.neighbourhood?.onMeasureChange('edges')
+    })
+    await waitFor(() => {
+      expect(result.current.conditions[0]?.column).toMatchObject({
+        id: 'nearEdges:analysis%3Aleiden:analysis%3Aleiden%3At',
+        label: 'Edge distance to T cells (leiden)',
+        range: { min: 1, max: 95 },
+      })
+    })
+    expect(result.current.conditions[0]?.neighbourhood?.measure).toBe('edges')
   })
 
   it('lists no distances for cells placed by an embedding', () => {

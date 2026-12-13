@@ -522,27 +522,32 @@ describe('distance columns (plan 33-D3)', () => {
         setKind: 'loaded',
         setId: 'analysis:leiden',
         classIds: [],
+        measure: 'centres',
       },
     })
   })
 
-  it('reads the set and classes back from the ID, with separators in them', () => {
+  it('reads the set, classes and measure back from the ID, with separators in them', () => {
     fc.assert(
       fc.property(
         fc.string({ minLength: 1 }),
         fc.array(fc.string({ minLength: 1 }), { maxLength: 4 }),
-        (setId, classIds) => {
+        fc.constantFrom('centres' as const, 'edges' as const),
+        (setId, classIds, measure) => {
           expect(
-            parseNeighbourhoodColumnId(neighbourhoodColumnId(setId, classIds)),
+            parseNeighbourhoodColumnId(neighbourhoodColumnId(setId, classIds, measure)),
           ).toEqual({
             setId,
             classIds,
+            measure,
           })
         },
       ),
     )
+    expect(neighbourhoodColumnId('leiden', ['T'], 'edges')).toBe('nearEdges:leiden:T')
     expect(parseNeighbourhoodColumnId('set:leiden')).toBeNull()
     expect(parseNeighbourhoodColumnId('near::a')).toBeNull()
+    expect(parseNeighbourhoodColumnId('nearEdges::a')).toBeNull()
   })
 
   it('names one or two classes, and counts more', () => {
@@ -554,6 +559,10 @@ describe('distance columns (plan 33-D3)', () => {
     )
     expect(neighbourhoodColumnLabel('leiden', ['a', 'b', 'c'])).toBe(
       'Distance to 3 classes of leiden',
+    )
+    // Between edges (33-D13).
+    expect(neighbourhoodColumnLabel('leiden', ['T cells'], 'edges')).toBe(
+      'Edge distance to T cells (leiden)',
     )
   })
 
