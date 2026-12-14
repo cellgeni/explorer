@@ -7749,7 +7749,9 @@ test('loads the hosted Atera kidney run with boundaries, genes, transcripts, and
   const downloadPromise = page.waitForEvent('download')
   await roiCard.getByRole('button', { name: 'Export Transcripts' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('roi-1-transcripts.csv')
+  expect(download.suggestedFilename()).toBe(
+    '50170325-wsi-kid-04-region1-roi-1-transcripts.csv',
+  )
   const downloadPath = await download.path()
   expect(downloadPath).not.toBeNull()
   if (downloadPath === null) return
@@ -7841,14 +7843,16 @@ test('exercises the live Xenium dataset, morphology, transcripts, ROI, and cell 
   const downloadPromise = page.waitForEvent('download')
   await selectionCard.getByRole('button', { name: 'Export Cells' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('roi-1-cells.csv')
+  expect(download.suggestedFilename()).toBe(
+    'output-xetg00155-0033412-sob23-bra-0-ffpe-2-s30-20240829-110328-roi-1-cells.csv',
+  )
 
   const downloadPath = await download.path()
   expect(downloadPath).not.toBeNull()
 
   if (downloadPath !== null) {
     await expect(readFile(downloadPath, 'utf8')).resolves.toContain(
-      'cell_id,x_centroid,y_centroid,transcript_counts,cell_area',
+      'cell_id,x_centroid_um,y_centroid_um,transcript_counts,cell_area',
     )
   }
 
@@ -7859,7 +7863,9 @@ test('exercises the live Xenium dataset, morphology, transcripts, ROI, and cell 
   })
   await selectionCard.getByRole('button', { name: 'Export Transcripts' }).click()
   const transcriptsDownload = await transcriptsDownloadPromise
-  expect(transcriptsDownload.suggestedFilename()).toBe('roi-1-transcripts.csv')
+  expect(transcriptsDownload.suggestedFilename()).toBe(
+    'output-xetg00155-0033412-sob23-bra-0-ffpe-2-s30-20240829-110328-roi-1-transcripts.csv',
+  )
   const transcriptsPath = await transcriptsDownload.path()
   expect(transcriptsPath).not.toBeNull()
 
@@ -8227,7 +8233,9 @@ test('exercises Visium HD tiers, Feature Slice genes, ROI export, and advanced c
   const downloadPromise = page.waitForEvent('download')
   await selectionCard.getByRole('button', { name: 'Export Barcodes' }).click()
   const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('roi-1-barcodes.csv')
+  expect(download.suggestedFilename()).toBe(
+    'spaceranger401-count-50314-48d90238006ebffe73177a68c2b4f48f-roi-1-barcodes.csv',
+  )
 
   const downloadPath = await download.path()
   expect(downloadPath).not.toBeNull()

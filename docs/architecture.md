@@ -29,13 +29,13 @@ files. Parsing happens in the browser:
 - `zustand`: Dataset URL store
 
 Some dependencies are patched on install by `patch-package` (`patches/`):
-`hyparquet`, for the bit-packed groups Polars cuts short, and
-`hyparquet-compressors`, whose LZ4 decoder misread matches of 15 bytes and of
-19 or more, and so could return wrong bytes without an error. `geotiff`'s
-block source waited a timer turn before every read, even one its cache
-answered; browsers hold a timer set from a timer for 4 ms, so a QPTIFF's
-117-IFD walk sat idle for about 0.5 s. It now waits only when the read has
-blocks to fetch.
+`hyparquet`, for the bit-packed groups Polars cuts short, and `zarrita`, which
+read a store path holding `%`, `#` or `?` as an escape, a fragment or a query,
+and threw on a zero-length array. `geotiff`'s block source waited a timer turn
+before every read, even one its cache answered; browsers hold a timer set from
+a timer for 4 ms, so a QPTIFF's 117-IFD walk sat idle for about 0.5 s. It now
+waits only when the read has blocks to fetch. `cellpose-js` gains the options
+and flow output Cell Segmentation needs (plan 45, D3).
 
 ## Source Layout
 

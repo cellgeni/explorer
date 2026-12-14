@@ -38,3 +38,13 @@ if (typeof window !== 'undefined') {
     value: 8,
   })
 }
+
+// jsdom (31 and later) throws NotFoundError from setPointerCapture for the
+// pointer of an event a test fires, which a browser's own events never do, and
+// sets no capture for its own pointer either, as no button of it is pressed.
+// Capture here does nothing and throws nothing, as before jsdom had it.
+if (typeof Element !== 'undefined') {
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
+  Element.prototype.hasPointerCapture = () => false
+}
