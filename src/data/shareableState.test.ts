@@ -474,6 +474,25 @@ describe('shareableState', () => {
     expect(parseShareableState('#collectionOrder=')).toEqual({})
   })
 
+  it('round-trips whether the previews of images take the main view’s contrast', () => {
+    const hash = formatShareableState({
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+      collectionContrast: 'main',
+    })
+
+    expect(hash).toBe(
+      '#xv=2&collection=https%3A%2F%2Fexample.test%2Fc.json&collectionOrder=expression&collectionContrast=main',
+    )
+    expect(parseShareableState(hash)).toEqual({
+      linkVersion: 2,
+      collectionUrl: 'https://example.test/c.json',
+      collectionOrder: 'expression',
+      collectionContrast: 'main',
+    })
+    expect(parseShareableState('#collectionContrast=')).toEqual({})
+  })
+
   it("round-trips the collection grid's preview width", () => {
     const hash = formatShareableState({
       collectionUrl: 'https://example.test/c.json',

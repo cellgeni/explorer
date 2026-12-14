@@ -7002,6 +7002,82 @@ test('shows a collection section’s image beside the open one without opening i
   await expect.poll(() => linkValue(page, 'compare')).toBe(`${folder}b.ome.zarr`)
 })
 
+test('previews each image of a collection in the bar, in the main view’s channels @smoke', async ({
+  baseURL,
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await routeRangeFiles(page, '/image-previews', {
+    ...omeZarr2dFiles('a.ome.zarr', [
+      { label: 'nuclei', color: 'FF0000' },
+      { label: 'membrane', color: '00FF00' },
+    ]),
+    ...omeZarr2dFiles('b.ome.zarr', [{ label: 'dapi', color: '0000FF' }]),
+    'collection.json': Buffer.from(
+      JSON.stringify({
+        version: 1,
+        name: 'Image previews',
+        datasets: [
+          { dataset: 'a.ome.zarr', name: 'A' },
+          { dataset: 'b.ome.zarr', name: 'B' },
+        ],
+      }),
+    ),
+  })
+  const folder = new URL('/image-previews/', baseURL).toString()
+  await page.goto(
+    `/#${new URLSearchParams({ collection: `${folder}collection.json` }).toString()}`,
+  )
+  const bar = page.getByRole('navigation', { name: 'Collection' })
+  const picture = (name: string) =>
+    bar
+      .getByRole('button', { name, exact: true })
+      .locator('.collection-bar-preview canvas')
+
+  // Neither has cells: each shows its picture, drawn in its own channels, the
+  // open one's and the other's alike.
+  await expect
+    .poll(
+      async () => {
+        const [red = -1, green = -1, blue = 0] = await meanCanvasColour(picture('B'))
+        return blue > 20 && red === 0 && green === 0
+      },
+      { timeout: H5AD_LOAD_TIMEOUT_MS },
+    )
+    .toBe(true)
+  await expect
+    .poll(
+      async () => {
+        const [red = 0, green = 0, blue = -1] = await meanCanvasColour(picture('A'))
+        return red > 20 && green > 20 && blue === 0
+      },
+      { timeout: H5AD_LOAD_TIMEOUT_MS },
+    )
+    .toBe(true)
+  await expect(bar.getByText('No cells to preview')).toHaveCount(0)
+
+  // A's picture follows the main view's channels; B, whose channel the main
+  // view does not have, keeps its own.
+  const image = await openControls(page, 'image')
+  await image.getByRole('checkbox', { name: 'membrane' }).uncheck()
+  await expect
+    .poll(async () => {
+      const [red = 0, green = -1, blue = -1] = await meanCanvasColour(picture('A'))
+      return red > 20 && green === 0 && blue === 0
+    })
+    .toBe(true)
+  const [red = -1, green = -1, blue = 0] = await meanCanvasColour(picture('B'))
+  expect({ red, green, blue: blue > 20 }).toEqual({ red: 0, green: 0, blue: true })
+
+  // The main view's contrast is offered, and kept in the link.
+  const contrast = bar.getByRole('button', { name: "Use the main view's contrast" })
+  await expect(contrast).toHaveAttribute('aria-pressed', 'false')
+  await contrast.click()
+  await expect(contrast).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => linkValue(page, 'collectionContrast')).toBe('main')
+})
+
 test('draws an imported label mask and WKT outlines over an image @smoke @cross-browser', async ({
   page,
   baseURL,

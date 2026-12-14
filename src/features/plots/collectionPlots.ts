@@ -519,7 +519,9 @@ async function matrixOptionsFor(
 function collectionPlotUnavailableReason(error: PreviewUnavailableError): string {
   const { unavailable } = error
   switch (unavailable.reason) {
+    // An image's picture is a preview's alone; an image has no cells.
     case 'no-cells':
+    case 'image-too-large':
       return 'No cells to plot.'
     case 'too-large':
       return `${Math.round(unavailable.byteLength / (1024 * 1024)).toLocaleString()} MiB file, read only when the dataset is opened.`

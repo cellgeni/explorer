@@ -16,6 +16,16 @@ import {
   type PreviewSource,
   type PreviewValues,
 } from './collectionPreviewData'
+import {
+  OWN_IMAGE_CHANNELS,
+  previewChannelStyles,
+  previewChannelsToRead,
+  type OpenedPreviewImage,
+  type PreviewChannelStyle,
+  type PreviewImageChannelsRequest,
+  type PreviewPicture,
+} from './collectionPreviewImage'
+import { previewRasterBytes } from './previewImageRaster'
 
 // The previews of a collection's datasets. Each dataset's cell positions are
 // read once; the scores for the selected genes, the classes of the selected
@@ -24,7 +34,9 @@ import {
 // its cells by an annotation set of its own, read for its dataset alone. The
 // datasets shown side by side are read first, then those in view in the bar,
 // then, while the bar shows previews, the rest, a few at a time; none start
-// while the main view loads a dataset.
+// while the main view loads a dataset. A dataset that is an image has no
+// cells: its picture is read instead, where the store is given a reader, a
+// channel at a time as the main view's channels show them.
 
 export interface PreviewEntry {
   readonly cells: PreviewCells | null
@@ -35,13 +47,42 @@ export interface PreviewEntry {
   // For the current metadata track; null without one, or until read.
   readonly values: PreviewValues | null
   readonly loading: boolean
-  // Why there is no preview, such as an image without cells.
+  // Why there are no cells, such as an image without cells.
   readonly unavailable: string | null
+  // For a dataset that is an image, its picture, drawn in place of cells;
+  // null for any other dataset, or for a store without a picture reader.
+  readonly image: PreviewImageState | null
   // Why the cells are drawn without the colours the request asks for, such as
   // genes whose read is too large.
   readonly note: string | null
   readonly error: string | null
 }
+
+export type PreviewImageState =
+  // Waiting to be opened, or being opened (PreviewEntry.loading).
+  | { readonly status: 'pending' }
+  // Its channels read so far, and how each shown one is drawn. A shown
+  // channel not read yet is read while the entry is loading.
+  | {
+      readonly status: 'ready'
+      readonly picture: PreviewPicture
+      readonly styles: readonly PreviewChannelStyle[]
+    }
+  // No picture, and why: an image with no small level, or with no image. A
+  // picture that failed to be read is the entry's error.
+  | { readonly status: 'unavailable'; readonly reason: string }
+
+// Opens a dataset's image for its picture (openPreviewImage); null for no
+// image.
+export type PreviewImageReader = (
+  url: string,
+  signal: AbortSignal,
+) => Promise<OpenedPreviewImage | null>
+
+// The bytes the pictures' channels may hold. Past it, the channels of the
+// pictures longest out of view are dropped, and read again when they come
+// back into view.
+export const PREVIEW_PICTURE_BUDGET_BYTES = 128 * 1024 * 1024
 
 // Cells are coloured by an annotation set when one is given, else by a
 // metadata track, otherwise by the genes; with none, the previews show the
@@ -84,9 +125,19 @@ const EMPTY_ENTRY: PreviewEntry = {
   values: null,
   loading: false,
   unavailable: null,
+  image: null,
   note: null,
   error: null,
 }
+
+const PENDING_IMAGE = { status: 'pending' } as const
+const NO_IMAGE = { status: 'unavailable', reason: 'No image to preview' } as const
+
+// What the store knows of a dataset's picture.
+type PictureRecord =
+  | typeof PENDING_IMAGE
+  | { readonly status: 'picture'; readonly picture: PreviewPicture }
+  | { readonly status: 'unavailable'; readonly reason: string }
 
 // What aborts a dataset's read. `all` ends everything: hiding the preview or
 // stopping the store. `request` ends what the request chose (scores, classes,
@@ -103,9 +154,27 @@ export class CollectionPreviewStore {
   private readonly backgroundConcurrency: number
   // The datasets are open in the main view: see openPreviewSource.
   private readonly open: boolean
+  private readonly readImage: PreviewImageReader | null
+  private readonly pictureBudgetBytes: number
   private readonly sources = new Map<string, SharedLoad<PreviewSource>>()
   private readonly cells = new Map<string, PreviewCells>()
   private readonly unavailable = new Map<string, string>()
+  // The pictures of the datasets that are images, how the main view's
+  // channels show them, and when each was last in view or read, for the
+  // budget.
+  private readonly images = new Map<string, PictureRecord>()
+  private imageChannels: PreviewImageChannelsRequest = OWN_IMAGE_CHANNELS
+  private readonly imageStates = new Map<
+    string,
+    {
+      readonly picture: PreviewPicture
+      readonly request: PreviewImageChannelsRequest
+      readonly open: boolean
+      readonly state: PreviewImageState
+    }
+  >()
+  private readonly imageUse = new Map<string, number>()
+  private imageUseCount = 0
   private readonly notes = new Map<string, string>()
   private readonly errors = new Map<string, string>()
   private readonly running = new Map<string, PreviewRun>()
@@ -164,6 +233,10 @@ export class CollectionPreviewStore {
       readonly concurrency?: number
       readonly backgroundConcurrency?: number
       readonly open?: boolean
+      // Reads the picture of a dataset that is an image; without one, such a
+      // dataset has no preview.
+      readonly readImage?: PreviewImageReader
+      readonly pictureBudgetBytes?: number
     } = {},
   ) {
     this.urls = urls
@@ -172,6 +245,8 @@ export class CollectionPreviewStore {
     this.backgroundConcurrency =
       options.backgroundConcurrency ?? PREVIEW_BACKGROUND_CONCURRENCY
     this.open = options.open ?? false
+    this.readImage = options.readImage ?? null
+    this.pictureBudgetBytes = options.pictureBudgetBytes ?? PREVIEW_PICTURE_BUDGET_BYTES
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -327,10 +402,23 @@ export class CollectionPreviewStore {
     if (url === this.openUrl) return
 
     this.openUrl = url
+    // The open dataset's picture takes the main view's windows.
+    if (this.images.size > 0) this.changed()
     if (url === null) return
 
     this.running.get(url)?.request.abort()
     if (this.notes.delete(url)) this.changed()
+    this.pump()
+  }
+
+  // The main view's image channels, which the pictures show (plan:
+  // collection-bar image previews). Channels newly shown are read for the
+  // pictures in view.
+  setImageChannels(request: PreviewImageChannelsRequest): void {
+    if (sameImageChannels(request, this.imageChannels)) return
+
+    this.imageChannels = request
+    this.changed()
     this.pump()
   }
 
@@ -339,6 +427,7 @@ export class CollectionPreviewStore {
 
     if (visible) {
       this.visible.add(url)
+      if (this.images.has(url)) this.useImage(url)
       // A read that failed (a 503, a dropped connection) is tried again when
       // its preview comes back into view; one that cannot be previewed is not.
       if (this.errors.delete(url)) this.changed()
@@ -427,7 +516,8 @@ export class CollectionPreviewStore {
   }
 
   private needsWork(url: string): boolean {
-    if (this.unavailable.has(url) || this.errors.has(url)) return false
+    if (this.errors.has(url)) return false
+    if (this.unavailable.has(url)) return this.pictureNeedsWork(url)
     if (!this.cells.has(url)) return true
     if (this.panelSetsToRead(url).length > 0) return true
     if (this.request.annotationGroupId !== null) {
@@ -437,6 +527,150 @@ export class CollectionPreviewStore {
       return !this.values.has(url) && this.givenValues(url) === undefined
     }
     return this.request.genes.length > 0 && !this.scores.has(url) && !this.notes.has(url)
+  }
+
+  // A picture is opened once; a picture in view also reads the channels the
+  // main view's channels show that it has not read, or has dropped.
+  private pictureNeedsWork(url: string): boolean {
+    if (this.readImage === null) return false
+
+    const record = this.images.get(url)
+    if (record === PENDING_IMAGE) return true
+    if (record?.status !== 'picture' || !this.shown(url)) return false
+
+    return this.channelsToRead(url, record.picture).length > 0
+  }
+
+  private channelsToRead(url: string, picture: PreviewPicture): readonly string[] {
+    return previewChannelsToRead(
+      picture,
+      previewChannelStyles(picture, this.imageChannels, url === this.openUrl),
+    )
+  }
+
+  private pictureOf(url: string): PreviewPicture | null {
+    const record = this.images.get(url)
+    return record?.status === 'picture' ? record.picture : null
+  }
+
+  // Opens the image, then reads each channel it shows that it lacks, one at a
+  // time. Each channel read is shown at once.
+  private async readPicture(
+    url: string,
+    reader: PreviewImageReader,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const opened = await reader(url, signal)
+    if (signal.aborted) return
+
+    if (opened === null) {
+      this.images.set(url, NO_IMAGE)
+      return
+    }
+
+    if (this.pictureOf(url) === null) {
+      this.setPicture(url, { info: opened.info, rasters: new Map(), windows: new Map() })
+    }
+
+    // The channels missing now: the store reads again, after this read, a
+    // picture in view whose channels change meanwhile. A picture out of view
+    // whose channels are dropped meanwhile is not read again, so two reads
+    // out of view never drop each other's channels in turn.
+    const picture = this.pictureOf(url)
+    for (const id of picture === null ? [] : this.channelsToRead(url, picture)) {
+      const read = await opened.readChannel(id, signal)
+      if (signal.aborted) return
+
+      const latest = this.pictureOf(url)
+      if (latest === null) return
+      this.setPicture(url, {
+        ...latest,
+        rasters: new Map(latest.rasters).set(id, read.raster),
+        windows:
+          read.window === undefined
+            ? latest.windows
+            : new Map(latest.windows).set(id, read.window),
+      })
+    }
+  }
+
+  private setPicture(url: string, picture: PreviewPicture): void {
+    this.images.set(url, { status: 'picture', picture })
+    this.useImage(url)
+    this.dropPictureChannels(url)
+    this.changed()
+  }
+
+  private useImage(url: string): void {
+    this.imageUseCount += 1
+    this.imageUse.set(url, this.imageUseCount)
+  }
+
+  // Past the budget, the channels of the pictures out of view are dropped,
+  // those longest out of view first; never those of `kept` or a picture in
+  // view.
+  private dropPictureChannels(kept: string): void {
+    const bytes = new Map<string, number>()
+    let total = 0
+    for (const [url, record] of this.images) {
+      if (record.status !== 'picture') continue
+      let held = 0
+      for (const raster of record.picture.rasters.values()) {
+        held += previewRasterBytes(raster)
+      }
+      bytes.set(url, held)
+      total += held
+    }
+    if (total <= this.pictureBudgetBytes) return
+
+    const droppable = [...bytes.keys()]
+      .filter((url) => url !== kept && !this.shown(url) && (bytes.get(url) ?? 0) > 0)
+      .sort((a, b) => (this.imageUse.get(a) ?? 0) - (this.imageUse.get(b) ?? 0))
+
+    for (const url of droppable) {
+      if (total <= this.pictureBudgetBytes) return
+      const picture = this.pictureOf(url)
+      if (picture === null) continue
+      this.images.set(url, {
+        status: 'picture',
+        picture: { ...picture, rasters: new Map() },
+      })
+      total -= bytes.get(url) ?? 0
+    }
+  }
+
+  // How the entry shows a picture: the same object while its picture and the
+  // way it is drawn stay the same, so its preview is not coloured again.
+  private imageState(url: string): PreviewImageState | null {
+    const record = this.images.get(url)
+    if (record === undefined) return null
+    if (record.status !== 'picture') return record
+
+    const open = url === this.openUrl
+    const cached = this.imageStates.get(url)
+    if (
+      cached?.picture === record.picture &&
+      cached.request === this.imageChannels &&
+      cached.open === open
+    ) {
+      return cached.state
+    }
+
+    const styles = previewChannelStyles(record.picture, this.imageChannels, open)
+    const previous = cached?.state
+    const state: PreviewImageState =
+      previous?.status === 'ready' &&
+      previous.picture === record.picture &&
+      sameStyles(previous.styles, styles)
+        ? previous
+        : { status: 'ready', picture: record.picture, styles }
+    this.imageStates.set(url, {
+      picture: record.picture,
+      request: this.imageChannels,
+      open,
+      state,
+    })
+    return state
   }
 
   // The open dataset's values of the requested track, which the main view
@@ -500,6 +734,17 @@ export class CollectionPreviewStore {
     this.changed()
 
     try {
+      // An image's picture, once its cells are known to be absent. A new
+      // request does not stop it.
+      const record = this.images.get(url)
+      if (
+        this.readImage !== null &&
+        (record === PENDING_IMAGE || record?.status === 'picture')
+      ) {
+        await this.readPicture(url, this.readImage, all.signal)
+        return
+      }
+
       const source = await this.source(url, all.signal)
       let cells = this.cells.get(url)
 
@@ -559,8 +804,18 @@ export class CollectionPreviewStore {
     } catch (error) {
       if (this.stopped || signal.aborted || all.signal.aborted) return
 
-      if (error instanceof PreviewUnavailableError) {
+      if (error instanceof PreviewUnavailableError && this.images.has(url)) {
+        // The picture's own reason; the cells' stays.
+        this.images.set(url, { status: 'unavailable', reason: error.message })
+      } else if (error instanceof PreviewUnavailableError) {
         this.unavailable.set(url, error.message)
+        if (
+          error.unavailable.reason === 'no-cells' &&
+          error.unavailable.image === true &&
+          this.readImage !== null
+        ) {
+          this.images.set(url, PENDING_IMAGE)
+        }
       } else if (
         error instanceof PreviewScoresUnavailableError ||
         error instanceof PreviewMatrixUnavailableError
@@ -623,6 +878,7 @@ export class CollectionPreviewStore {
         // The main view still reading the values it gives counts as loading.
         loading: this.running.has(url) || (given === null && cells !== null),
         unavailable: this.unavailable.get(url) ?? null,
+        image: this.imageState(url),
         note: showsScores ? (this.notes.get(url) ?? null) : null,
         error: this.errors.get(url) ?? null,
       }
@@ -634,6 +890,49 @@ export class CollectionPreviewStore {
 
     for (const listener of this.listeners) listener()
   }
+}
+
+function sameImageChannels(
+  first: PreviewImageChannelsRequest,
+  second: PreviewImageChannelsRequest,
+): boolean {
+  if (first.contrast !== second.contrast) return false
+  if (first.main === second.main) return true
+  if (first.main === null || second.main === null) return false
+  if (first.main.length !== second.main.length) return false
+
+  return first.main.every((channel, index) => {
+    const other = second.main?.[index]
+    return (
+      other !== undefined &&
+      channel.name === other.name &&
+      channel.enabled === other.enabled &&
+      channel.color.every((value, part) => value === other.color[part]) &&
+      channel.window.lo === other.window.lo &&
+      channel.window.hi === other.window.hi
+    )
+  })
+}
+
+function sameStyles(
+  first: readonly PreviewChannelStyle[],
+  second: readonly PreviewChannelStyle[],
+): boolean {
+  return (
+    first.length === second.length &&
+    first.every((style, index) => {
+      const other = second[index]
+      return (
+        other !== undefined &&
+        style.id === other.id &&
+        style.trueColor === other.trueColor &&
+        style.alphaFromIntensity === other.alphaFromIntensity &&
+        style.color.every((value, part) => value === other.color[part]) &&
+        style.window?.lo === other.window?.lo &&
+        style.window?.hi === other.window?.hi
+      )
+    })
+  )
 }
 
 function panelSetKey(groupId: string, url: string): string {
@@ -691,6 +990,7 @@ function sameEntry(first: PreviewEntry, second: PreviewEntry): boolean {
     first.values === second.values &&
     first.loading === second.loading &&
     first.unavailable === second.unavailable &&
+    first.image === second.image &&
     first.note === second.note &&
     first.error === second.error
   )

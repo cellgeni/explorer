@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { geneExpressionColor } from '../../rendering/deckLayerColors'
 import { previewBounds, type PreviewCells } from './collectionPreviewData'
 import {
+  previewPictureRect,
   PREVIEW_MAX_DRAWN_CELLS,
   rasterizePreview,
   type PreviewRasterOptions,
@@ -328,5 +329,30 @@ describe('rasterizePreview', () => {
     expect(rasterizePreview(square, null, { ...OPTIONS, width: 0 }).pixels).toHaveLength(
       0,
     )
+  })
+})
+
+describe('previewPictureRect', () => {
+  it('fits a picture inside the padding in its own shape, centred', () => {
+    // A wide picture fills the width; a tall one the height.
+    expect(previewPictureRect({ width: 512, height: 256 }, 224, 128, 6)).toEqual({
+      x: 6,
+      y: 11,
+      width: 212,
+      height: 106,
+    })
+    expect(previewPictureRect({ width: 256, height: 512 }, 224, 128, 6)).toEqual({
+      x: 83,
+      y: 6,
+      width: 58,
+      height: 116,
+    })
+  })
+
+  it('draws nothing in a preview smaller than its padding', () => {
+    expect(previewPictureRect({ width: 512, height: 256 }, 4, 4, 3)).toMatchObject({
+      width: 0,
+      height: 0,
+    })
   })
 })

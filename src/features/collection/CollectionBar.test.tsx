@@ -14,7 +14,12 @@ import { parseDatasetCollection } from '../../datasets/datasetCollection'
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import { CollectionBar, type CollectionBarPreviews } from './CollectionBar'
 import type { CollectionOrder, CollectionView } from './collectionModel'
-import type { CollectionPreviewLoaders } from './collectionPreviewData'
+import {
+  PreviewUnavailableError,
+  type CollectionPreviewLoaders,
+} from './collectionPreviewData'
+import type { OpenedPreviewImage } from './collectionPreviewImage'
+import type { PreviewImageReader } from './collectionPreviewStore'
 import { useCollectionPreviewStore } from './useCollectionPreviews'
 import { useDatasetCollection } from './useDatasetCollection'
 
@@ -44,6 +49,7 @@ type TestPreviews = Omit<CollectionBarPreviews, 'store'> & {
   readonly scoreMode: GeneExpressionScoreMode
   // While the main view loads a dataset, previews wait.
   readonly paused: boolean
+  readonly readImage?: PreviewImageReader
 }
 
 type BarProps = Omit<
@@ -85,6 +91,7 @@ function Bar({
         ? props.state.collection
         : null,
     openUrl: props.loadedUrl,
+    ...(previews?.readImage === undefined ? {} : { readImage: previews.readImage }),
     loaders: previews?.loaders ?? NO_LOADERS,
     genes: previews?.genes ?? [],
     scoreMode: previews?.scoreMode ?? 'sum',
@@ -330,6 +337,31 @@ describe('CollectionBar', () => {
   })
 })
 
+// An image of one DAPI channel, a 4 × 2 picture of samples at its top.
+function pictureReader() {
+  return async (): Promise<OpenedPreviewImage> => ({
+    info: {
+      width: 4,
+      height: 2,
+      channels: [
+        {
+          id: 'dapi',
+          name: 'DAPI',
+          enabled: true,
+          color: [0, 0, 255],
+          window: { lo: 0, hi: 255 },
+          autoContrast: false,
+          trueColor: false,
+          alphaFromIntensity: true,
+        },
+      ],
+    },
+    readChannel: async () => ({
+      raster: { kind: 'samples', values: new Uint8Array(8).fill(255) },
+    }),
+  })
+}
+
 describe('CollectionBar previews', () => {
   // Sham A has two cells and scores 3; Sham B scores 8; 1 dpi A is an image.
   function previewLoaders(): CollectionPreviewLoaders {
@@ -433,6 +465,164 @@ describe('CollectionBar previews', () => {
     expect(scale).toHaveTextContent('Aqp4')
     expect(scale).toHaveTextContent('0p99')
     expect(scale?.getAttribute('title')).toMatch(/^Each preview runs up to its own 99th/)
+  })
+
+  it('draws the picture of a dataset that is an image, scaled to fit', async () => {
+    const drawImage = vi.fn()
+    const context = {
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low',
+      putImageData: vi.fn(),
+      drawImage,
+    }
+    const contextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(context as unknown as CanvasRenderingContext2D)
+    // jsdom has no ImageData: one that keeps its pixels.
+    vi.stubGlobal(
+      'ImageData',
+      class {
+        constructor(readonly data: Uint8ClampedArray) {}
+      },
+    )
+    let finishRead!: () => void
+    const reader = pictureReader()
+    const readImage = vi.fn<PreviewImageReader>(
+      () =>
+        new Promise<OpenedPreviewImage | null>((resolve) => {
+          finishRead = () => {
+            resolve(reader())
+          }
+        }),
+    )
+
+    try {
+      renderBar({
+        loaders: previewLoaders(),
+        readImage,
+        genes: [],
+        scoreMode: 'sum',
+        colorScale: 'plasma',
+        annotations: null,
+        paused: false,
+      })
+      const bar = screen.getByRole('navigation', { name: 'Collection' })
+      const dpiA = within(bar).getByRole('button', { name: '1 dpi A' })
+
+      // Read in place of cells, not reported as missing them.
+      expect(await within(dpiA).findByText('Loading…')).toBeInTheDocument()
+      expect(readImage).toHaveBeenCalledWith(DPI_A, expect.any(AbortSignal))
+      expect(within(dpiA).queryByText('No cells to preview')).toBe(null)
+
+      finishRead()
+      await waitFor(() => {
+        expect(drawImage).toHaveBeenCalled()
+      })
+      expect(within(dpiA).queryByText('Loading…')).toBe(null)
+      expect(within(dpiA).queryByText('No cells to preview')).toBe(null)
+      // The picture, coloured from its channel: DAPI in blue.
+      const drawn = vi.mocked(context.putImageData).mock.calls.at(-1)?.[0] as {
+        readonly data: Uint8ClampedArray
+      }
+      expect([...drawn.data.slice(0, 4)]).toEqual([0, 0, 255, 255])
+      // A 112 × 64 preview at one device pixel a CSS pixel, inside 3 px: the
+      // 2:1 picture is 106 × 53, centred.
+      expect(drawImage).toHaveBeenLastCalledWith(
+        expect.any(HTMLCanvasElement),
+        3,
+        5.5,
+        106,
+        53,
+      )
+      expect(context.imageSmoothingQuality).toBe('high')
+    } finally {
+      contextSpy.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('offers the main view’s contrast once a preview is a picture', async () => {
+    const onChange = vi.fn()
+    const previews = {
+      loaders: previewLoaders(),
+      genes: [],
+      scoreMode: 'sum' as const,
+      colorScale: 'plasma' as const,
+      annotations: null,
+      paused: false,
+    }
+    const { rerender } = renderBar(previews, {
+      contrast: { value: 'own', onChange },
+    })
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    // No picture without a reader.
+    await within(bar).findByText('No cells to preview')
+    expect(
+      within(bar).queryByRole('button', { name: "Use the main view's contrast" }),
+    ).toBe(null)
+
+    rerender(
+      <Bar
+        state={{ status: 'ready', url: COLLECTION_URL, collection: COLLECTION }}
+        loadedUrl={SHAM_A}
+        pendingUrl={null}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        previews={{ ...previews, readImage: pictureReader() }}
+        contrast={{ value: 'own', onChange }}
+      />,
+    )
+    const toggle = await within(bar).findByRole('button', {
+      name: "Use the main view's contrast",
+    })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle).toHaveAccessibleDescription(
+      "Contrast: each image's preview draws the main view's channels in its own windows. Click to use the main view's windows in every preview, to compare levels across images",
+    )
+
+    fireEvent.click(toggle)
+    expect(onChange).toHaveBeenCalledWith('main')
+  })
+
+  it('says why an image has no picture', async () => {
+    renderBar({
+      loaders: previewLoaders(),
+      readImage: () =>
+        Promise.reject(new PreviewUnavailableError({ reason: 'image-too-large' })),
+      genes: [],
+      scoreMode: 'sum',
+      colorScale: 'plasma',
+      annotations: null,
+      paused: false,
+    })
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    const dpiA = within(bar).getByRole('button', { name: '1 dpi A' })
+
+    expect(
+      await within(dpiA).findByText(
+        'Image has no level small enough to preview, read when opened',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('reports a picture that failed to be read', async () => {
+    renderBar({
+      loaders: previewLoaders(),
+      readImage: () => Promise.reject(new Error('A tile of DAPI could not be read')),
+      genes: [],
+      scoreMode: 'sum',
+      colorScale: 'plasma',
+      annotations: null,
+      paused: false,
+    })
+    const bar = screen.getByRole('navigation', { name: 'Collection' })
+    const dpiA = within(bar).getByRole('button', { name: '1 dpi A' })
+
+    expect(await within(dpiA).findByText('Preview failed')).toBeInTheDocument()
+    expect(dpiA.querySelector('.collection-bar-preview')).toHaveAttribute(
+      'title',
+      'A tile of DAPI could not be read',
+    )
   })
 
   it('puts every preview on one scale when the top is a score', async () => {

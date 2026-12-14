@@ -36,7 +36,7 @@ the canvas, a `nav` named "Collection":
   pixels' scores above 0 (the 99th, or the one a link or manifest sets),
   or all share the Gene scale's range when its top is a score. When it is annotations, the cells of each class in its
   colour, and cells of hidden classes a faint grey. A line runs along its foot while it is read. Instead of a
-  preview: "Loading…", "No cells to preview" (images, Visium HD), "{size}
+  preview: "Loading…", "No cells to preview" (Visium HD), "{size}
   MiB file, read when opened" (a MERSCOPE or CosMx CSV or a Visium matrix over 64 MiB,
   which are only read whole, or a plain `.h5ad` over 64 MiB on a host that
   ignores Range requests; "Large file whose host does not answer range
@@ -47,6 +47,25 @@ the canvas, a `nav` named "Collection":
   genes would take more than the Plots panel's 32 MiB budget (a CSR `X` reads
   all of it for any gene) the cells draw with "Genes: {size} MiB to read,
   read when opened" under them.
+- A dataset that is an image shows its picture instead of cells, as the
+  minimap shows the open dataset's image, scaled to fit as the cells are. It
+  shows the channels the main view shows, matched by name (case aside), in
+  the main view's colours; a channel the main view does not have, or every
+  channel while the main view shows no image, is as the image opens with it
+  (its manifest's or the collection's channels and colours). Each image
+  keeps its own windows: those its manifest or the collection sets, the
+  rest auto-contrasted as the main view does when it opens; the open
+  dataset's picture takes the main view's. Each channel is read once, the
+  first time it is shown, 512 px on the picture's longer side, from the
+  level of the image's pyramid that size needs, or from an SVS slide's
+  thumbnail, and the picture is coloured again from what was read whenever
+  the main view's channels change, 150 ms after they stop changing; only a
+  channel shown for the first time is read, and only for the previews in
+  view. The grid stretches the picture above 512 device pixels. Instead of
+  one: "Loading…", "Image has no level small enough to preview, read when
+  opened" (an image whose levels are all over 2,048 × 2,048 pixels, as one
+  without a pyramid), "No image to preview", or "Preview failed" with the
+  reason as its tooltip, over what was read.
 - `Expand collection` (arrows out, `aria-expanded`; the name stays while the
   grid is open and the arrows point in), next to "Collection", lays the previews
   out as a grid over the canvas, with the heading and buttons along the top; the
@@ -82,6 +101,12 @@ the canvas, a `nav` named "Collection":
   under its preview is unchanged. Several genes are summed per cell, whatever
   `Combine genes` says. Its tooltip says what it does. The link keeps it as
   `collectionOrder=expression`.
+- `Use the main view's contrast` (a half-filled circle, `aria-pressed`,
+  unpressed by default), next to `Previews`, once a preview is a picture of
+  an image. Pressed, every picture draws the channels it shares with the
+  main view in the main view's windows, to compare levels across images;
+  unpressed, each image keeps its own. Nothing is read again either way. Its
+  tooltip says what it does. The link keeps it as `collectionContrast=main`.
 - `Read every preview` (arrow into a tray, `aria-pressed`, pressed by
   default) reads the previews out of view too, after those in view.
   Unpressed, only the previews in view and just beyond are read, as on a
@@ -97,7 +122,8 @@ the canvas, a `nav` named "Collection":
   accent border.
 - `Close Collection` (×) removes the bar (focus goes on to the Spatial View,
   or to the start screen's address), `collection=`,
-  `collectionView=`, `collectionOrder=`, `collectionPreviewSize=`,
+  `collectionView=`, `collectionOrder=`, `collectionContrast=`,
+  `collectionPreviewSize=`,
   `compare=`, `compareLink=`, `compareImage=`, `compareChannels=`,
   `compareBoundaries=`, `compareNuclei=`, `compareTranscripts=`,
   `comparePlane=`, `compareGroups=`, `compareTool=`, `compareRoi=`,
@@ -135,7 +161,23 @@ read with the rest) and when the store stops. `openPreviewSource`
 main view's loaders, an AnnData table's positions and scores from a table
 opened without its `obs` columns (`skipObsColumns`) unless the request
 colours by them or the main view has it open, and `rasterizePreview`
-(`collectionPreviewRaster.ts`) draws them.
+(`collectionPreviewRaster.ts`) draws them. For an image, which has no cells
+(`PreviewEntry.unavailable` still says so, for the panels and the 3D stack),
+the store reads its picture in the same turns (`PreviewEntry.image`):
+`openPreviewImage` (`collectionPreviewImage.ts`) opens the image as a panel
+does (`loadPanelImage`), and `readPreviewChannelRaster`
+(`previewImageRaster.ts`) reads a channel's tiles at the picture's level
+through a tile cache of its own, whose reads leave the byte-range cache as
+it is, averaging the samples under each picture pixel through the image's
+placement. The store keeps the channels read before any window or colour
+(`PreviewPicture`), works out from the main view's channels
+(`setImageChannels`) which each picture shows and how
+(`previewChannelStyles`), and reads those it lacks for the previews in view;
+the card colours them as the main view's canvas does
+(`tintPreviewPicture`). Past 128 MiB of channels
+(`PREVIEW_PICTURE_BUDGET_BYTES`), those of the pictures longest out of view
+are dropped, and read again when they come back into view. A picture that
+failed is read again when its preview comes back into view.
 
 ## Sections Side by Side
 

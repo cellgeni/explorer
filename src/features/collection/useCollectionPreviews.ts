@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DatasetCollection } from '../../datasets/datasetCollection'
 import type { GeneExpressionScoreMode } from '../../rendering/deckLayerTypes'
 import type { CollectionPreviewLoaders } from './collectionPreviewData'
-import { CollectionPreviewStore, type OpenTrackValues } from './collectionPreviewStore'
+import {
+  OWN_IMAGE_CHANNELS,
+  type PreviewImageChannelsRequest,
+} from './collectionPreviewImage'
+import {
+  CollectionPreviewStore,
+  type OpenTrackValues,
+  type PreviewImageReader,
+} from './collectionPreviewStore'
 
 interface PreviewStoreRequestOptions {
   readonly loaders: CollectionPreviewLoaders
@@ -24,7 +32,15 @@ interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
   readonly collection: DatasetCollection | null
   // The dataset of the collection the main view has open, if any.
   readonly openUrl: string | null
+  // Reads the picture of a dataset that is an image, for the bar.
+  readonly readImage?: PreviewImageReader
+  // The main view's image channels, which the pictures show.
+  readonly imageChannels?: PreviewImageChannelsRequest
 }
+
+// How long the main view's channels must stay the same before the pictures
+// take them: dragging a window colours them again once, not at every step.
+export const PREVIEW_IMAGE_CHANNELS_SETTLE_MS = 150
 
 // The previews of a collection's datasets, which the bar and the panels of
 // sections shown side by side read from. Each marks the datasets it shows,
@@ -34,6 +50,8 @@ interface UseCollectionPreviewStoreOptions extends PreviewStoreRequestOptions {
 export function useCollectionPreviewStore({
   collection,
   openUrl,
+  readImage,
+  imageChannels = OWN_IMAGE_CHANNELS,
   loaders,
   genes,
   matrix,
@@ -50,14 +68,34 @@ export function useCollectionPreviewStore({
         : new CollectionPreviewStore(
             collection.datasets.map((entry) => entry.url),
             loaders,
+            readImage === undefined ? {} : { readImage },
           ),
-    [collection, loaders],
+    [collection, loaders, readImage],
   )
 
   // Before the start, so the open dataset is never read as any other is.
   useEffect(() => {
     store?.setOpenDataset(openUrl)
   }, [openUrl, store])
+  // A new store takes the channels at once, before it starts, so it reads
+  // the channels shown; later changes once they settle.
+  const imageChannelsStoreRef = useRef<CollectionPreviewStore | null>(null)
+  useEffect(() => {
+    if (store === null) return
+
+    if (imageChannelsStoreRef.current !== store) {
+      imageChannelsStoreRef.current = store
+      store.setImageChannels(imageChannels)
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      store.setImageChannels(imageChannels)
+    }, PREVIEW_IMAGE_CHANNELS_SETTLE_MS)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [imageChannels, store])
   usePreviewStoreRequest(store, {
     genes,
     matrix,

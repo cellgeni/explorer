@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  collectionContrastForLink,
+  collectionContrastFromLink,
   collectionEntryLabel,
   collectionFirstOpening,
   collectionOrderForLink,
@@ -61,6 +63,19 @@ describe('collectionOrderFromLink', () => {
   it('leaves the collection order out of the link', () => {
     expect(collectionOrderForLink('collection')).toBeUndefined()
     expect(collectionOrderForLink('expression')).toBe('expression')
+  })
+})
+
+describe('collectionContrastFromLink', () => {
+  it('reads whether the previews of images take the main view’s windows', () => {
+    expect(collectionContrastFromLink({ collectionContrast: 'main' })).toBe('main')
+    expect(collectionContrastFromLink({ collectionContrast: 'shared' })).toBe('own')
+    expect(collectionContrastFromLink({})).toBe('own')
+  })
+
+  it('leaves each image’s own windows out of the link', () => {
+    expect(collectionContrastForLink('own')).toBeUndefined()
+    expect(collectionContrastForLink('main')).toBe('main')
   })
 })
 

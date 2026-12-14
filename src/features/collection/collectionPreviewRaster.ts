@@ -239,3 +239,34 @@ export function hexRgb(color: string | null): readonly [number, number, number] 
   const value = Number.parseInt(color.slice(1), 16)
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
+
+// Where a picture is drawn on a canvas of width × height device pixels: as
+// large as fits inside the padding, in its own shape, centred.
+export function previewPictureRect(
+  picture: { readonly width: number; readonly height: number },
+  width: number,
+  height: number,
+  padding: number,
+): {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+} {
+  const scale = Math.max(
+    0,
+    Math.min(
+      (width - 2 * padding) / picture.width,
+      (height - 2 * padding) / picture.height,
+    ),
+  )
+  const drawnWidth = picture.width * scale
+  const drawnHeight = picture.height * scale
+
+  return {
+    x: (width - drawnWidth) / 2,
+    y: (height - drawnHeight) / 2,
+    width: drawnWidth,
+    height: drawnHeight,
+  }
+}

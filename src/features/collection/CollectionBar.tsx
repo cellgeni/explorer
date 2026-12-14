@@ -15,6 +15,7 @@ import { focusAfterLoadControls } from '../app-shell/spatialViewFocus'
 import {
   CloseIcon,
   CollapseIcon,
+  ContrastIcon,
   DownloadIcon,
   ExpandIcon,
   IconButton,
@@ -51,7 +52,12 @@ import {
   type CollectionView,
 } from './collectionModel'
 import { shownClassOf, type PreviewMetadataTrack } from './collectionPreviewData'
-import { rasterizePreview, type PreviewOverlay } from './collectionPreviewRaster'
+import { tintPreviewPicture, type PreviewContrast } from './collectionPreviewImage'
+import {
+  previewPictureRect,
+  rasterizePreview,
+  type PreviewOverlay,
+} from './collectionPreviewRaster'
 import type { CollectionPreviewStore, PreviewEntry } from './collectionPreviewStore'
 import { canShowBeside, isRegistered, MAX_LINKED_SECTIONS } from './linkedSectionsModel'
 import { useCollectionPreviewUpdates } from './useCollectionPreviews'
@@ -88,6 +94,14 @@ export interface CollectionBarPreviews {
 export interface CollectionBarOrder {
   readonly value: CollectionOrder
   readonly onChange: (order: CollectionOrder) => void
+}
+
+// Whether the previews of images draw their channels in each image's own
+// windows or in the main view's, to compare levels across images. Offered
+// only while there are such previews.
+export interface CollectionBarContrast {
+  readonly value: PreviewContrast
+  readonly onChange: (contrast: PreviewContrast) => void
 }
 
 // The width of each preview in the grid, in CSS px, set by its Size slider.
@@ -138,6 +152,8 @@ interface CollectionBarProps {
   readonly onViewChange: (view: CollectionView) => void
   // Without it, each group lists its datasets as the collection does.
   readonly order?: CollectionBarOrder
+  // Without it, the previews of images keep each its own windows.
+  readonly contrast?: CollectionBarContrast
   // Without it, the bar lists names only.
   readonly previews?: CollectionBarPreviews
   // Without it, the grid's previews keep their default size.
@@ -165,6 +181,7 @@ export function CollectionBar({
   view,
   onViewChange,
   order,
+  contrast,
   previews,
   previewSize,
   previewReading,
@@ -256,6 +273,13 @@ export function CollectionBar({
   const meanPhrase = meanExpressionPhrase(genes)
 
   const readAll = previewReading?.all ?? true
+
+  // Offered once a preview is a picture of an image.
+  const hasPictures =
+    store !== null &&
+    collection !== null &&
+    collection.datasets.some((entry) => store.entry(entry.url).image !== null)
+  const mainContrast = contrast?.value === 'main'
 
   // The previews in view, and a little beyond, are read first, then the rest
   // unless only those in view are asked for.
@@ -395,6 +419,27 @@ export function CollectionBar({
                       orderedByExpression
                         ? 'Datasets in the collection’s order'
                         : `Datasets ordered by ${meanPhrase}, highest first`,
+                    )
+                  }}
+                />
+              ) : null}
+              {contrast !== undefined && hasPictures ? (
+                <IconButton
+                  className="collection-bar-action"
+                  title={
+                    mainContrast
+                      ? "Main view's contrast: each image's preview draws the channels it shares with the main view in the main view's windows, to compare levels across images. Click to give each image its own windows"
+                      : "Contrast: each image's preview draws the main view's channels in its own windows. Click to use the main view's windows in every preview, to compare levels across images"
+                  }
+                  aria-label="Use the main view's contrast"
+                  aria-pressed={mainContrast}
+                  icon={<ContrastIcon />}
+                  onClick={() => {
+                    contrast.onChange(mainContrast ? 'own' : 'main')
+                    announce(
+                      mainContrast
+                        ? 'Previews in each image’s own contrast'
+                        : 'Previews in the main view’s contrast',
                     )
                   }}
                 />
@@ -730,6 +775,9 @@ function CollectionPreview({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const size = usePreviewSize(canvasRef)
   const cells = entry?.cells ?? null
+  const image = entry?.image ?? null
+  const picture = image?.status === 'ready' ? image.picture : null
+  const pictureStyles = image?.status === 'ready' ? image.styles : null
   const scores = entry?.scores ?? null
   const classes = entry?.classes ?? null
   const values = entry?.values ?? null
@@ -791,13 +839,50 @@ function CollectionPreview({
     url,
   ])
 
-  const status =
-    entry === null
-      ? null
-      : (entry.unavailable ??
-        (entry.error === null ? null : 'Preview failed') ??
-        (entry.loading && cells === null ? 'Loading…' : null) ??
-        entry.note)
+  // An image's picture, coloured from its channels and scaled to fit as the
+  // cells are, at the preview's size. Only the canvas keeps the pixels: a
+  // bar of many images holds no picture's colours beside them.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null || picture === null || pictureStyles === null) return
+
+    const context = canvas.getContext('2d')
+    if (context === null) return
+
+    const { width: pictureWidth, height: pictureHeight } = picture.info
+    const source = document.createElement('canvas')
+    source.width = pictureWidth
+    source.height = pictureHeight
+    const sourceContext = source.getContext('2d')
+    if (sourceContext === null) return
+    sourceContext.putImageData(
+      new ImageData(
+        tintPreviewPicture(picture, pictureStyles),
+        pictureWidth,
+        pictureHeight,
+      ),
+      0,
+      0,
+    )
+
+    const pixelRatio = window.devicePixelRatio || 1
+    const width = Math.round(size.width * pixelRatio)
+    const height = Math.round(size.height * pixelRatio)
+    const placed = previewPictureRect(
+      picture.info,
+      width,
+      height,
+      Math.round(3 * pixelRatio),
+    )
+
+    canvas.width = width
+    canvas.height = height
+    context.imageSmoothingEnabled = true
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(source, placed.x, placed.y, placed.width, placed.height)
+  }, [picture, pictureStyles, size])
+
+  const status = entry === null ? null : previewStatus(entry)
 
   return (
     <span
@@ -810,6 +895,27 @@ function CollectionPreview({
         <span className="collection-bar-preview-status">{status}</span>
       )}
     </span>
+  )
+}
+
+// What a preview says in place of its picture: why it has none, or that it
+// is read. A dataset that is an image says so of its picture, not its cells.
+function previewStatus(entry: PreviewEntry): string | null {
+  const { image } = entry
+
+  if (image !== null) {
+    if (entry.error !== null) return 'Preview failed'
+    if (image.status === 'unavailable') return image.reason
+    // Until its first channel is read.
+    if (image.status === 'ready' && image.picture.rasters.size > 0) return null
+    return entry.loading ? 'Loading…' : null
+  }
+
+  return (
+    entry.unavailable ??
+    (entry.error === null ? null : 'Preview failed') ??
+    (entry.loading && entry.cells === null ? 'Loading…' : null) ??
+    entry.note
   )
 }
 

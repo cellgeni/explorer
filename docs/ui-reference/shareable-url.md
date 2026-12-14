@@ -65,6 +65,9 @@ anchor, reloads nothing: the address the page wrote is put back.
   `expression` (`Order by mean expression`, by the mean of the selected genes
   per cell, highest first). Left out for the collection's own order. Written
   only with `collection`
+- `collectionContrast`: Whether the collection bar's pictures of images take
+  the main view's windows: `main` (`Use the main view's contrast`). Left out
+  for each image's own windows. Written only with `collection`
 - `collectionPreviewSize`: The width of each preview in the collection grid, in
   CSS px, from its `Size` slider: 100 to 600. Left out at 150. Written only with
   `collection`
