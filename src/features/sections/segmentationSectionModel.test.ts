@@ -98,7 +98,13 @@ describe('segmentationSummary', () => {
   // An image's header said "None" while a Segment Region preview was drawn
   // (a11y-ui review ISS-192).
   it('counts a Segment Region preview with the imported segmentation', () => {
-    const preview = { cellCount: 25, summary: '', stale: false, updating: false }
+    const preview = {
+      cellCount: 25,
+      previewLabel: 'Cellpose-SAM preview',
+      summary: '',
+      stale: false,
+      updating: false,
+    }
     const header = (
       state: SegmentationSectionModel['state'],
       region: Parameters<typeof testSegmentRegionModel>[0] | null,

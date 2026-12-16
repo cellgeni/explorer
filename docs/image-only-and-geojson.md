@@ -505,8 +505,9 @@ channel took 3.7–4.9 s and read 441 MB at level 0, and 1.0–1.7 s and
 
 ### Segment Region
 
-The Segmentation section's `Segment Region` group (plan 45) runs
-Cellpose-SAM, Cellpose 4's model, in the browser on a region of the image:
+The Segmentation section's `Segment Region` group (plans 45 and 46) runs
+Cellpose-SAM, Cellpose 4's model, or StarDist's `2D_versatile_fluo`, for
+nuclei in fluorescence, in the browser on a region of the image:
 the view or a drawn shape, at a pyramid level, up to 4,096 × 4,096 pixels.
 It is for finding settings; the whole image is segmented elsewhere, with the
 script it exports. The controls are listed in
@@ -519,6 +520,21 @@ script it exports. The controls are listed in
   IndexedDB after the first run; `Remove Model` and Clear Saved Data delete
   them. A browser without WebGPU, a graphics adapter for it, or
   `Float16Array` is told why and cannot run it.
+- **StarDist.** The `Model` choice also offers StarDist, run on ONNX
+  Runtime Web's WebAssembly backend in a worker of its own, so in every
+  browser. Its weights (6 MB) are Neurodesk's ONNX conversion of the
+  authors' `2D_versatile_fluo` on Hugging Face (`neurodeskorg/webapps`), at
+  a pinned revision and checked against their SHA-256, kept in IndexedDB
+  after the first run (plan 46, D2). It takes one input, normalised by the
+  1st and 99.8th percentiles. The region is padded and cut into CSBDeep's
+  tiles, one per 1,024 pixels each way, and the worker keeps the nuclei
+  the network finds above a probability of 0.1, so `Probability threshold`
+  and `Overlap threshold` rerun only StarDist's non-maximum suppression and
+  drawing. The post-processing is Neurodesk's port of StarDist 0.9.1's,
+  in TypeScript (BSD-3, `src/segmentation/stardist.LICENSE`). On the
+  reference crops it gives Python StarDist 0.9.1's nuclei, with the same
+  outlines to a few pixels; nuclei of nearly equal probability can be
+  numbered in another order (plan 46, Validation).
 - **Inputs.** Up to three inputs, each one channel or several merged by
   maximum or sum after each is normalised; an RGB image offers its red,
   green and blue. Each channel is normalised by its 1st and 99th
@@ -549,15 +565,18 @@ script it exports. The controls are listed in
   fragment (a manifest's `#t=39`): the plane is written out instead. It
   builds the same inputs with the fixed
   normalisation and calls Cellpose 4 with `pretrained_model="cpsam"` (4.2's
-  default is its successor) and `normalize=False`.
-  `scripts/cellpose-fidelity/compare.py` compares a preview's mask with
+  default is its successor) and `normalize=False`; StarDist's calls
+  `StarDist2D.from_pretrained("2D_versatile_fluo")`'s `predict_instances`
+  with the thresholds and `n_tiles` cut by the same rule as the preview's.
+  `scripts/cellpose-fidelity/compare.py` and
+  `scripts/stardist-fidelity/compare.py` compare a preview's mask with
   Python's from its settings.
 - **Xenium and Atera.** The group also runs on a Xenium or Atera run's
   image, in a Segmentation section of its own, and matches the preview with
   the run's cells or nuclei; see
   [Layer panel › On A Xenium Or Atera Run](./ui-reference/layer-panel.md#on-a-xenium-or-atera-run).
-- **Links and manifests.** The link keeps the inputs, level, normalisation,
-  diameter and thresholds (`segment=`, see
+- **Links and manifests.** The link keeps the model, inputs, level,
+  normalisation, diameter and thresholds (`segment=`, see
   [Shareable URL](./ui-reference/shareable-url.md)), and a dataset manifest's
   or collection's `defaults.segment` sets them, channels by name or ID
   ([Dataset manifest](./dataset-manifest.md#defaults)). They fill the group

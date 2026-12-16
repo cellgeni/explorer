@@ -300,7 +300,13 @@ describe('useLayerPanelModel', () => {
           }),
         ),
       ).result.current.sections.find((section) => section.id === 'segmentation')
-    const result = { cellCount: 25, summary: '', stale: false, updating: false }
+    const result = {
+      cellCount: 25,
+      previewLabel: 'Cellpose-SAM preview',
+      summary: '',
+      stale: false,
+      updating: false,
+    }
 
     expect(header(testSegmentRegionModel())).toMatchObject({
       visible: false,

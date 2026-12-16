@@ -1,16 +1,14 @@
-import type {
-  CellposeInputSpec,
-  CellposeMaskSettings,
-  ChannelNormalisation,
-} from '../segmentation/cellposeSettings'
+import type { ChannelNormalisation } from '../segmentation/cellposeSettings'
 import type {
   ReferenceOutlines,
   SegmentAgreement,
 } from '../segmentation/segmentAgreement'
+import type { SegmentInputSpec, SegmentMaskSettings } from '../segmentation/segmentModels'
 
-// The segmentation worker (plan 45, D9, D11): builds Cellpose's inputs from a
-// region's channels, keeps the network's flows for the last run, and
-// computes and traces masks from them for each change of settings.
+// The segmentation worker (plan 45, D9, D11; plan 46, D7): builds the
+// model's inputs from a region's channels, keeps the network's output for the
+// last run (Cellpose's flows or StarDist's candidates), and computes and
+// traces masks from it for each change of settings.
 
 // A preview's cells, traced in the region's level pixels (vertex
 // coordinates from the region's corner).
@@ -29,12 +27,8 @@ export interface PreviewOutlines {
   // How the cells match the run's own outlines, once the worker has them
   // (plan 45, D21).
   readonly agreement?: KeyedSegmentAgreement
-  readonly timings: {
-    readonly dynamicsMs: number
-    readonly flowCheckMs: number
-    readonly fillMs: number
-    readonly traceMs: number
-  }
+  // Milliseconds each step took, by step.
+  readonly timings: Readonly<Record<string, number>>
 }
 
 // How a preview's cells match the run's outlines sent under `key`.
@@ -55,9 +49,11 @@ export type SegmentationWorkerRequest =
       readonly type: 'inputs'
       readonly id: number
       readonly channels: Readonly<Record<string, Float32Array>>
-      readonly inputs: readonly CellposeInputSpec[]
+      readonly inputs: readonly SegmentInputSpec[]
       readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
       readonly pixelCount: number
+      // Inputs to a pixel: three for Cellpose-SAM, one for StarDist.
+      readonly channelCount: number
     }
   | {
       readonly type: 'keep-flows'
@@ -70,9 +66,20 @@ export type SegmentationWorkerRequest =
       readonly niter: number
     }
   | {
+      readonly type: 'keep-candidates'
+      readonly id: number
+      // StarDist's candidates above the floor (plan 46, D7).
+      readonly prob: Float32Array
+      readonly dist: Float32Array
+      readonly points: Int32Array
+      readonly width: number
+      readonly height: number
+    }
+  | {
       readonly type: 'masks'
       readonly id: number
-      readonly settings: CellposeMaskSettings
+      // For the model whose output is kept.
+      readonly settings: SegmentMaskSettings
       // A shape's rings in the region's level pixels: only cells whose
       // centroid lies inside one are kept.
       readonly shapes: readonly Float64Array[] | null

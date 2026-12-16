@@ -6,16 +6,17 @@ import {
   boundaryElementsToLayerData,
   type CellBoundaryDatum,
 } from '../../rendering/deckLayers'
-import type { CellposeExport, ScriptImageReader } from '../../segmentation/cellposeScript'
+import type {
+  CellposeExport,
+  ScriptImageReader,
+  SegmentExportImage,
+} from '../../segmentation/cellposeScript'
 import {
   CELLPOSE_INPUT_COUNT,
-  CELLPOSE_SAM_MODEL,
   DEFAULT_CELLPOSE_MASK_SETTINGS,
   REGION_ASK_PIXELS,
   REGION_MAX_PIXELS,
-  type CellposeInputSpec,
   type CellposeMaskSettings,
-  type CellposeNetworkSettings,
   type ChannelNormalisation,
 } from '../../segmentation/cellposeSettings'
 import {
@@ -28,16 +29,38 @@ import {
   type RegionLevel,
 } from '../../segmentation/regionGeometry'
 import type { RegionChannel } from '../../segmentation/regionPixels'
+import {
+  SEGMENT_MODELS,
+  type SegmentMaskSettings,
+  type SegmentModelId,
+} from '../../segmentation/segmentModels'
+import type { StardistExport } from '../../segmentation/stardistScript'
+import {
+  DEFAULT_STARDIST_MASK_SETTINGS,
+  type StardistMaskSettings,
+} from '../../segmentation/stardistSettings'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
 import type { GeometricAnnotationFeature } from '../annotations/geometricAnnotationModel'
 import { isNetworkFailure, readErrorMessage } from '../errors/loadErrorModel'
 import { formatMicrometersPerPixel } from '../query/cellQueryModel'
 import type { SegmentRunStatus } from './useSegmentRegion'
+import type {
+  SegmentInputSpec,
+  SegmentNetworkSettings,
+} from '../../segmentation/segmentModels'
 
-// Segment Region (plan 45): what the group offers and shows, apart from its
-// state, so it can be tested.
+// Segment Region (plan 45; plan 46): what the group offers and shows, apart
+// from its state, so it can be tested.
 
-export const PREVIEW_LABEL = `${CELLPOSE_SAM_MODEL.name} preview`
+// The preview's layer, as hovering an outline names it (plan 45, D12).
+export function previewLabel(model: SegmentModelId): string {
+  return `${SEGMENT_MODELS[model].name} preview`
+}
+
+export const SEGMENT_MODEL_OPTIONS: readonly {
+  readonly value: SegmentModelId
+  readonly label: string
+}[] = Object.values(SEGMENT_MODELS).map((info) => ({ value: info.id, label: info.label }))
 // Cyan: seen on H&E (pink was eosin's colour) and on fluorescence, and apart
 // from the imported segmentation's green for red-green colour blindness
 // (plan 45, D19).
@@ -84,17 +107,19 @@ export function segmentChannelOptions(
   )
 }
 
-// The inputs a run starts from (plan 45, D6): an RGB image's red, green and
-// blue; otherwise the channels that are on, in their order, up to three, or
-// the first channel when none is. No channel is picked by its name.
+// The inputs a run starts from (plan 45, D6; plan 46, D6): an RGB image's
+// red, green and blue; otherwise the channels that are on, in their order,
+// up to the model's inputs (three, or StarDist's one), or the first channel
+// when none is. No channel is picked by its name.
 export function defaultSegmentInputs(
   options: readonly SegmentChannelOption[],
   enabledChannelIds: ReadonlySet<string>,
-): readonly CellposeInputSpec[] {
+  inputCount: number = CELLPOSE_INPUT_COUNT,
+): readonly SegmentInputSpec[] {
   const rgb = options.filter((option) => option.rgb)
 
   if (rgb.length > 0 && rgb.length === options.length) {
-    return rgb.slice(0, CELLPOSE_INPUT_COUNT).map((option) => single(option.key))
+    return rgb.slice(0, inputCount).map((option) => single(option.key))
   }
 
   const on = options.filter(
@@ -102,10 +127,10 @@ export function defaultSegmentInputs(
   )
   const picked = on.length > 0 ? on : options.slice(0, 1)
 
-  return picked.slice(0, CELLPOSE_INPUT_COUNT).map((option) => single(option.key))
+  return picked.slice(0, inputCount).map((option) => single(option.key))
 }
 
-function single(key: string): CellposeInputSpec {
+function single(key: string): SegmentInputSpec {
   return { channels: [key], merge: 'max' }
 }
 
@@ -232,7 +257,7 @@ export function regionChannelsFor(
 
 // What a run read and found, kept with its result.
 export interface SegmentRun {
-  readonly network: CellposeNetworkSettings
+  readonly network: SegmentNetworkSettings
   readonly level: RegionLevel
   readonly rect: PixelRect
   readonly plane: ImagePyramidPlane
@@ -244,10 +269,11 @@ export interface SegmentRun {
 }
 
 export function sameNetworkSettings(
-  left: CellposeNetworkSettings,
-  right: CellposeNetworkSettings,
+  left: SegmentNetworkSettings,
+  right: SegmentNetworkSettings,
 ): boolean {
   return (
+    left.model === right.model &&
     left.diameter === right.diameter &&
     JSON.stringify(left.inputs) === JSON.stringify(right.inputs) &&
     JSON.stringify(left.normalisation) === JSON.stringify(right.normalisation)
@@ -255,9 +281,19 @@ export function sameNetworkSettings(
 }
 
 export function sameMaskSettings(
-  left: CellposeMaskSettings,
-  right: CellposeMaskSettings,
+  left: SegmentMaskSettings,
+  right: SegmentMaskSettings,
 ): boolean {
+  if (left.model === 'stardist' || right.model === 'stardist') {
+    return (
+      left.model === right.model &&
+      left.model === 'stardist' &&
+      right.model === 'stardist' &&
+      left.probThreshold === right.probThreshold &&
+      left.nmsThreshold === right.nmsThreshold
+    )
+  }
+
   return (
     left.flowThreshold === right.flowThreshold &&
     left.cellprobThreshold === right.cellprobThreshold &&
@@ -274,6 +310,7 @@ export function previewBoundaryData(
   level: RegionLevel,
   frame: ImagePixelFrame,
   color: string,
+  label: string,
 ): readonly CellBoundaryDatum[] {
   const elements: SpatialElement[] = []
 
@@ -291,7 +328,7 @@ export function previewBoundaryData(
       metadata: {
         segmentation: {
           kind: 'cell',
-          annotation: { label: PREVIEW_LABEL, lineColor: color },
+          annotation: { label, lineColor: color },
         },
       },
     })
@@ -358,12 +395,13 @@ export function scriptImageFormat(url: string): string {
   return match?.[1]?.toUpperCase() ?? 'image'
 }
 
-export function buildCellposeExport(
+// What a script reads, for any model: the image, its level and plane, the
+// region and the inputs with their normalisation (plan 45, D13).
+function exportImage(
   imageUrl: string,
   run: SegmentRun,
   options: readonly SegmentChannelOption[],
-  masks: CellposeMaskSettings,
-): CellposeExport {
+): SegmentExportImage {
   const channel = (key: string) => {
     const option = options.find((candidate) => candidate.key === key)
 
@@ -417,10 +455,28 @@ export function buildCellposeExport(
     region: run.rect,
     inputs: exportInputs,
     normalisation: run.network.normalisation,
-    diameter: run.network.diameter,
-    masks,
     otherFiles,
   }
+}
+
+export function buildCellposeExport(
+  imageUrl: string,
+  run: SegmentRun,
+  options: readonly SegmentChannelOption[],
+  masks: CellposeMaskSettings,
+): CellposeExport {
+  return { ...exportImage(imageUrl, run, options), diameter: run.network.diameter, masks }
+}
+
+// StarDist's export (plan 46, D11); its script cuts the tiles by the
+// preview's rule (D8).
+export function buildStardistExport(
+  imageUrl: string,
+  run: SegmentRun,
+  options: readonly SegmentChannelOption[],
+  masks: StardistMaskSettings,
+): StardistExport {
+  return { ...exportImage(imageUrl, run, options), masks }
 }
 
 // The file an address names, as OME-XML names it beside it: the last part of
@@ -446,13 +502,14 @@ export function segmentRunErrorMessage(
   stage: SegmentRunStage,
   cause: unknown,
   downloading: boolean,
+  modelName: string,
 ): string {
   if (!isNetworkFailure(cause)) return readErrorMessage(cause)
 
   const message = readErrorMessage(cause).replace(/\.$/, '')
 
   if (stage === 'model' && downloading) {
-    return `${CELLPOSE_SAM_MODEL.name} could not be downloaded from Hugging Face (${message}). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.`
+    return `${modelName} could not be downloaded from Hugging Face (${message}). Check the network connection, and that it can reach huggingface.co and hf.co, then press Run again.`
   }
 
   if (stage === 'image') {
@@ -503,6 +560,21 @@ export function thresholdsSummary(masks: CellposeMaskSettings): string {
   return sentence(parts)
 }
 
+// "Defaults", or StarDist's thresholds changed from them, "Probability 0.6 ·
+// overlap 0.4".
+export function stardistThresholdsSummary(settings: StardistMaskSettings): string {
+  const defaults = DEFAULT_STARDIST_MASK_SETTINGS
+
+  return sentence([
+    ...(settings.probThreshold === defaults.probThreshold
+      ? []
+      : [`probability ${settings.probThreshold.toString()}`]),
+    ...(settings.nmsThreshold === defaults.nmsThreshold
+      ? []
+      : [`overlap ${settings.nmsThreshold.toString()}`]),
+  ])
+}
+
 function sentence(parts: readonly string[]): string {
   const text = parts.join(' · ')
 
@@ -522,7 +594,7 @@ export function runAnnouncement(status: SegmentRunStatus): string {
 export function previewSummary(outlines: PreviewOutlines, run: SegmentRun): string {
   const cells = `${outlines.count.toLocaleString()} ${outlines.count === 1 ? 'cell' : 'cells'}`
   const size = `${rectWidth(run.rect).toLocaleString()} × ${rectHeight(run.rect).toLocaleString()} px at level ${run.level.level.toString()}`
-  const network = `${CELLPOSE_SAM_MODEL.name} ${(run.networkMs / 1000).toFixed(1)} s, ${run.tiles.toLocaleString()} ${run.tiles === 1 ? 'tile' : 'tiles'}`
+  const network = `${SEGMENT_MODELS[run.network.model].name} ${(run.networkMs / 1000).toFixed(1)} s, ${run.tiles.toLocaleString()} ${run.tiles === 1 ? 'tile' : 'tiles'}`
 
   return `${cells} · ${size} · ${network}`
 }

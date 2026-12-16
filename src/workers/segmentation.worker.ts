@@ -1,6 +1,13 @@
 /// <reference lib="webworker" />
 
-import { buildInputs, KeptFlows, normaliseSamples } from './segmentationCore'
+import {
+  buildInputs,
+  KeptCandidates,
+  KeptFlows,
+  keptMasks,
+  normaliseSamples,
+  type KeptOutput,
+} from './segmentationCore'
 import type {
   PreviewOutlines,
   SegmentationWorkerRequest,
@@ -12,7 +19,7 @@ const post = (response: SegmentationWorkerResponse, transfer: Transferable[] = [
   workerScope.postMessage(response, transfer)
 }
 
-let kept: KeptFlows | null = null
+let kept: KeptOutput | null = null
 
 function outlineBuffers(outlines: PreviewOutlines): Transferable[] {
   return [
@@ -42,6 +49,7 @@ workerScope.onmessage = (event: MessageEvent<SegmentationWorkerRequest>) => {
           request.inputs,
           request.normalisation,
           request.pixelCount,
+          request.channelCount,
         )
         post({ type: 'inputs', id: request.id, input }, [input.buffer])
         return
@@ -50,12 +58,20 @@ workerScope.onmessage = (event: MessageEvent<SegmentationWorkerRequest>) => {
         kept = new KeptFlows(request.flows, request.width, request.height, request.niter)
         post({ type: 'kept', id: request.id })
         return
+      case 'keep-candidates':
+        kept = new KeptCandidates(
+          { prob: request.prob, dist: request.dist, points: request.points },
+          request.width,
+          request.height,
+        )
+        post({ type: 'kept', id: request.id })
+        return
       case 'masks': {
         if (kept === null) {
           throw new Error('Run the model before computing masks.')
         }
 
-        const outlines = kept.masks(request.settings, request.shapes)
+        const outlines = keptMasks(kept, request.settings, request.shapes)
         post({ type: 'masks', id: request.id, outlines }, outlineBuffers(outlines))
         return
       }

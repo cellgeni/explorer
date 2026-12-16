@@ -100,12 +100,16 @@ and flow output Cell Segmentation needs (plan 45, D3).
   read as a Zarr store for [imported
   segmentations](./image-only-and-geojson.md#imported-segmentations), and the
   `.npy` writer for Segment Region's mask
-- `src/segmentation/`: Segment Region's Cellpose-SAM (plan 45): the model and
-  its settings, the region reader, the inputs and their normalisation,
-  Cellpose 4's mask steps in TypeScript, the ONNX initializer scale, the
-  match with a run's own cells (`src/segmentation/segmentAgreement.ts`),
-  and the exported Python script; see
-  [Segmentation](./ui-reference/layer-panel.md#segmentation)
+- `src/segmentation/`: Segment Region's Cellpose-SAM and StarDist (plans 45
+  and 46): the models (`segmentModels.ts`) and their settings, the region
+  reader, the inputs and their normalisation, Cellpose 4's mask steps in
+  TypeScript, the ONNX initializer scale, StarDist's tiling and
+  post-processing ported from Neurodesk's JavaScript (`stardistTiling.ts`,
+  `stardistMasks.ts`, BSD-3 in `stardist.LICENSE`), the pinned-model store
+  in IndexedDB (`modelStore.ts`), the match with a run's own cells
+  (`src/segmentation/segmentAgreement.ts`), and the exported Python scripts
+  (`segmentScript.ts` shared by `cellposeScript.ts` and `stardistScript.ts`);
+  see [Segmentation](./ui-reference/layer-panel.md#segmentation)
 - `src/workers/`: Worker entry points (`*.worker.ts`) with their handlers
   (`*Core.ts`) and messages, the decode pools, `runWorkerOnce`, and the H5
   range-read file; see [Workers](./architecture/workers.md)

@@ -224,6 +224,8 @@ export interface DatasetManifestDefaults {
 // `@green` or `@blue` for an RGB channel's sample, and the values the group
 // opens with. Nothing is run.
 export interface DatasetManifestSegment {
+  // The model the group opens with (plan 46, D13); Cellpose-SAM without it.
+  readonly model?: 'cellpose-sam' | 'stardist'
   readonly inputs?: readonly DatasetManifestSegmentInput[]
   readonly level?: number
   readonly diameter?: number
@@ -233,6 +235,9 @@ export interface DatasetManifestSegment {
   readonly cellprobThreshold?: number
   readonly minSize?: number
   readonly niter?: number
+  // StarDist's prob_thresh and nms_thresh.
+  readonly probThreshold?: number
+  readonly nmsThreshold?: number
 }
 
 export interface DatasetManifestSegmentInput {
@@ -1247,6 +1252,7 @@ export const DATASET_MANIFEST_DEFAULT_KEYS = [
 ] as const
 
 export const DATASET_MANIFEST_SEGMENT_KEYS = [
+  'model',
   'inputs',
   'level',
   'diameter',
@@ -1255,6 +1261,8 @@ export const DATASET_MANIFEST_SEGMENT_KEYS = [
   'cellprobThreshold',
   'minSize',
   'niter',
+  'probThreshold',
+  'nmsThreshold',
 ] as const
 
 export const DATASET_MANIFEST_SEGMENT_INPUT_KEYS = ['channels', 'merge'] as const
@@ -1630,6 +1638,13 @@ function parseSegment(value: unknown, fail: Fail): DatasetManifestSegment {
     -readonly [Key in keyof DatasetManifestSegment]: DatasetManifestSegment[Key]
   } = {}
 
+  if (value.model !== undefined) {
+    if (value.model !== 'cellpose-sam' && value.model !== 'stardist') {
+      fail(`"${field}.model" must be "cellpose-sam" or "stardist".`)
+    }
+    segment.model = value.model as 'cellpose-sam' | 'stardist'
+  }
+
   if (value.inputs !== undefined) {
     if (
       !Array.isArray(value.inputs) ||
@@ -1670,7 +1685,14 @@ function parseSegment(value: unknown, fail: Fail): DatasetManifestSegment {
 
   const number = (
     key:
-      'level' | 'diameter' | 'flowThreshold' | 'cellprobThreshold' | 'minSize' | 'niter',
+      | 'level'
+      | 'diameter'
+      | 'flowThreshold'
+      | 'cellprobThreshold'
+      | 'minSize'
+      | 'niter'
+      | 'probThreshold'
+      | 'nmsThreshold',
     valid: (value: number) => boolean,
     expected: string,
   ) => {
@@ -1700,6 +1722,16 @@ function parseSegment(value: unknown, fail: Fail): DatasetManifestSegment {
     'niter',
     (niter) => Number.isInteger(niter) && niter >= 1,
     'a whole number, 1 or more',
+  )
+  number(
+    'probThreshold',
+    (threshold) => threshold >= 0.1 && threshold <= 0.99,
+    'a number from 0.1 to 0.99',
+  )
+  number(
+    'nmsThreshold',
+    (threshold) => threshold >= 0.01 && threshold <= 0.99,
+    'a number from 0.01 to 0.99',
   )
 
   if (value.normalisation !== undefined) {

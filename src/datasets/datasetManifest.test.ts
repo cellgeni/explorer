@@ -1262,6 +1262,43 @@ describe('parseDatasetManifest', () => {
     )
   })
 
+  // plan 46, D13.
+  it('reads StarDist as the Segment Region model, with its thresholds', () => {
+    expect(
+      parse({
+        version: 1,
+        platform: 'image',
+        files: { image: 'slide.ome.tif' },
+        defaults: {
+          segment: {
+            model: 'stardist',
+            inputs: [{ channels: ['DAPI'] }],
+            probThreshold: 0.6,
+            nmsThreshold: 0.4,
+          },
+        },
+      }).defaults,
+    ).toEqual({
+      segment: {
+        model: 'stardist',
+        inputs: [{ channels: ['DAPI'] }],
+        probThreshold: 0.6,
+        nmsThreshold: 0.4,
+      },
+    })
+
+    const segment = (value: unknown) =>
+      parseError({ version: 1, platform: 'xenium', defaults: { segment: value } })
+
+    expect(segment({ model: 'mesmer' })).toContain('"defaults.segment.model" must be')
+    expect(segment({ probThreshold: 0.05 })).toContain(
+      '"defaults.segment.probThreshold" must be a number from 0.1 to 0.99',
+    )
+    expect(segment({ nmsThreshold: 1 })).toContain(
+      '"defaults.segment.nmsThreshold" must be a number from 0.01 to 0.99',
+    )
+  })
+
   it('reads where the data comes from and checks the source fields', () => {
     expect(
       parse({

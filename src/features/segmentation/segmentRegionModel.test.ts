@@ -2,21 +2,26 @@ import { describe, expect, it } from 'vitest'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../../segmentation/cellposeSettings'
+import { DEFAULT_STARDIST_MASK_SETTINGS } from '../../segmentation/stardistSettings'
 import type { RegionLevel } from '../../segmentation/regionGeometry'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
 import { DEFAULT_SEGMENTATION_OUTLINE_COLOR } from '../sections/segmentationSectionModel'
 import {
   buildCellposeExport,
+  buildStardistExport,
   DEFAULT_PREVIEW_COLOR,
   defaultSegmentInputs,
   previewGeoJson,
+  previewLabel,
   previewSummary,
   regionSizeDecision,
+  sameMaskSettings,
   sameNetworkSettings,
   scaleSummary,
   scriptImageReader,
   segmentChannelOptions,
   segmentRunErrorMessage,
+  stardistThresholdsSummary,
   thresholdsSummary,
   type SegmentRun,
 } from './segmentRegionModel'
@@ -47,6 +52,7 @@ const LEVEL_1: RegionLevel = {
 
 const RUN: SegmentRun = {
   network: {
+    model: 'cellpose-sam',
     inputs: [
       { channels: ['DAPI'], merge: 'max' },
       { channels: ['CD20', 'CD3'], merge: 'sum' },
@@ -107,6 +113,17 @@ describe('segmentChannelOptions and defaultSegmentInputs', () => {
     ])
   })
 
+  // plan 46, D6.
+  it("starts StarDist's one input from the first channel shown", () => {
+    const options = segmentChannelOptions(
+      ['a', 'b', 'c'].map((id, index) => channel(id, index)),
+    )
+
+    expect(defaultSegmentInputs(options, new Set(['b', 'c']), 1)).toEqual([
+      { channels: ['b'], merge: 'max' },
+    ])
+  })
+
   it('starts an RGB image from its red, green and blue', () => {
     const options = segmentChannelOptions([channel('HE', 0, 3)])
 
@@ -131,12 +148,25 @@ describe('sameNetworkSettings', () => {
 
     expect(sameNetworkSettings(network, { ...network })).toBe(true)
     expect(sameNetworkSettings(network, { ...network, diameter: 30 })).toBe(false)
+    expect(sameNetworkSettings(network, { ...network, model: 'stardist' })).toBe(false)
     expect(
       sameNetworkSettings(network, {
         ...network,
         normalisation: { ...network.normalisation, DAPI: { low: 10, high: 201 } },
       }),
     ).toBe(false)
+  })
+})
+
+describe('sameMaskSettings', () => {
+  it("compares the thresholds of one model, and never two models'", () => {
+    const stardist = { model: 'stardist' as const, ...DEFAULT_STARDIST_MASK_SETTINGS }
+    const cellpose = { model: 'cellpose-sam' as const, ...DEFAULT_CELLPOSE_MASK_SETTINGS }
+
+    expect(sameMaskSettings(stardist, { ...stardist })).toBe(true)
+    expect(sameMaskSettings(stardist, { ...stardist, nmsThreshold: 0.4 })).toBe(false)
+    expect(sameMaskSettings(cellpose, { ...cellpose })).toBe(true)
+    expect(sameMaskSettings(cellpose, stardist)).toBe(false)
   })
 })
 
@@ -281,21 +311,27 @@ describe('segmentRunErrorMessage', () => {
   const offline = new TypeError('Failed to fetch')
 
   it('names the download, or the image, for a request that got no answer', () => {
-    expect(segmentRunErrorMessage('model', offline, true)).toMatch(
+    expect(segmentRunErrorMessage('model', offline, true, 'Cellpose-SAM')).toMatch(
       /^Cellpose-SAM could not be downloaded from Hugging Face \(Failed to fetch\)\. Check/,
     )
-    expect(segmentRunErrorMessage('image', offline, false)).toMatch(
+    expect(segmentRunErrorMessage('model', offline, true, 'StarDist')).toMatch(
+      /^StarDist could not be downloaded from Hugging Face/,
+    )
+    expect(segmentRunErrorMessage('image', offline, false, 'Cellpose-SAM')).toMatch(
       /^The image could not be read \(Failed to fetch\)\. Check the network connection/,
     )
   })
 
   it('keeps any other failure as it is', () => {
-    expect(segmentRunErrorMessage('model', offline, false)).toBe('Failed to fetch')
+    expect(segmentRunErrorMessage('model', offline, false, 'Cellpose-SAM')).toBe(
+      'Failed to fetch',
+    )
     expect(
       segmentRunErrorMessage(
         'model',
         new Error('The weights do not match their SHA-256.'),
         true,
+        'Cellpose-SAM',
       ),
     ).toBe('The weights do not match their SHA-256.')
   })
@@ -325,5 +361,56 @@ describe('scaleSummary and thresholdsSummary', () => {
         niter: 300,
       }),
     ).toBe('Cell probability -1 · 300 iterations')
+
+    expect(stardistThresholdsSummary(DEFAULT_STARDIST_MASK_SETTINGS)).toBe('Defaults')
+    expect(stardistThresholdsSummary({ probThreshold: 0.6, nmsThreshold: 0.4 })).toBe(
+      'Probability 0.6 · overlap 0.4',
+    )
+  })
+})
+
+// plan 46, D1, D11.
+describe('StarDist previews and exports', () => {
+  const STARDIST_RUN: SegmentRun = {
+    ...RUN,
+    network: {
+      model: 'stardist',
+      inputs: [{ channels: ['DAPI'], merge: 'max' }],
+      normalisation: { DAPI: { low: 10, high: 200 } },
+      diameter: null,
+    },
+  }
+
+  it('names the preview and the summary after the model that ran', () => {
+    expect(previewLabel('stardist')).toBe('StarDist preview')
+    expect(previewSummary(OUTLINES, STARDIST_RUN)).toBe(
+      '1 cell · 20 × 30 px at level 1 · StarDist 6.4 s, 4 tiles',
+    )
+  })
+
+  it('exports the input with its normalisation and the thresholds', () => {
+    const options = segmentChannelOptions([channel('DAPI', 0)])
+    const exported = buildStardistExport(
+      'https://host/tonsil.ome.tiff#t=1',
+      STARDIST_RUN,
+      options,
+      { probThreshold: 0.6, nmsThreshold: 0.3 },
+    )
+
+    expect(exported).toMatchObject({
+      imageUrl: 'https://host/tonsil.ome.tiff',
+      reader: 'tifffile',
+      level: 1,
+      plane: { z: 2 },
+      region: STARDIST_RUN.rect,
+      inputs: [
+        {
+          merge: 'max',
+          channels: [{ key: 'DAPI', name: 'DAPI', index: 0, sample: null }],
+        },
+      ],
+      normalisation: { DAPI: { low: 10, high: 200 } },
+      masks: { probThreshold: 0.6, nmsThreshold: 0.3 },
+    })
   })
 })

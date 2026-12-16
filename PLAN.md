@@ -251,6 +251,13 @@ Legend: `[x]` done · `[ ]` open · **Deferred** · **Dropped** · **Superseded*
     Python Cellpose on the reference crops; the link, manifests and
     collections keep its settings. M3 built 2026-12-12 (PR #679): on Xenium and Atera
     images, the preview matched with the run's cells or nuclei
+- [Phase 46](docs/plan/phases/46-browser-stardist.md)
+  - Scope: StarDist (`2D_versatile_fluo`, fluorescent nuclei) beside
+    Cellpose-SAM in Segment Region: Neurodesk's ONNX conversion, pinned, on
+    ONNX Runtime Web's WebAssembly backend; StarDist's post-processing in
+    TypeScript; its thresholds, link, manifests and Python script
+  - Status: M1 built 2026-12-16: the preview gives Python StarDist 0.9.1's
+    nuclei on the reference crops
 
 **Done** means a phase's tasks shipped. Most phase files also keep a Known
 Gaps list whose items stay open; `npm run open-items` lists them with every

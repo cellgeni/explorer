@@ -1,0 +1,892 @@
+{
+ "height": 96,
+ "width": 112,
+ "grid": 2,
+ "nRays": 32,
+ "floor": 0.1,
+ "labels": [
+  {
+   "probThreshold": 0.479071463157368,
+   "nmsThreshold": 0.3,
+   "file": "labels-0.479071-0.3.i32",
+   "count": 5,
+   "candidates": 164
+  },
+  {
+   "probThreshold": 0.6,
+   "nmsThreshold": 0.5,
+   "file": "labels-0.6-0.5.i32",
+   "count": 6,
+   "candidates": 142
+  },
+  {
+   "probThreshold": 0.2,
+   "nmsThreshold": 0.1,
+   "file": "labels-0.2-0.1.i32",
+   "count": 5,
+   "candidates": 256
+  }
+ ],
+ "tiling": [
+  {
+   "size": 512,
+   "nTiles": 1,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      512
+     ],
+     "write": [
+      0,
+      512
+     ],
+     "crop": [
+      0,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 512,
+   "nTiles": 2,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      352
+     ],
+     "write": [
+      0,
+      256
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      160,
+      512
+     ],
+     "write": [
+      256,
+      512
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 512,
+   "nTiles": 3,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      304
+     ],
+     "write": [
+      0,
+      208
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      112,
+      416
+     ],
+     "write": [
+      208,
+      320
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      208,
+      512
+     ],
+     "write": [
+      320,
+      512
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 512,
+   "nTiles": 4,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      272
+     ],
+     "write": [
+      0,
+      176
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      80,
+      352
+     ],
+     "write": [
+      176,
+      256
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      160,
+      432
+     ],
+     "write": [
+      256,
+      336
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      240,
+      512
+     ],
+     "write": [
+      336,
+      512
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 784,
+   "nTiles": 1,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      784
+     ],
+     "write": [
+      0,
+      784
+     ],
+     "crop": [
+      0,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 784,
+   "nTiles": 2,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      496
+     ],
+     "write": [
+      0,
+      400
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      288,
+      784
+     ],
+     "write": [
+      400,
+      784
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 784,
+   "nTiles": 3,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      400
+     ],
+     "write": [
+      0,
+      304
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      208,
+      608
+     ],
+     "write": [
+      304,
+      512
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      384,
+      784
+     ],
+     "write": [
+      512,
+      784
+     ],
+     "crop": [
+      128,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 784,
+   "nTiles": 4,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      352
+     ],
+     "write": [
+      0,
+      256
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      160,
+      512
+     ],
+     "write": [
+      256,
+      416
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      320,
+      672
+     ],
+     "write": [
+      416,
+      576
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      432,
+      784
+     ],
+     "write": [
+      576,
+      784
+     ],
+     "crop": [
+      144,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 1040,
+   "nTiles": 1,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      1040
+     ],
+     "write": [
+      0,
+      1040
+     ],
+     "crop": [
+      0,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 1040,
+   "nTiles": 2,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      624
+     ],
+     "write": [
+      0,
+      528
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      416,
+      1040
+     ],
+     "write": [
+      528,
+      1040
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 1040,
+   "nTiles": 3,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      480
+     ],
+     "write": [
+      0,
+      384
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      288,
+      768
+     ],
+     "write": [
+      384,
+      672
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      560,
+      1040
+     ],
+     "write": [
+      672,
+      1040
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 1040,
+   "nTiles": 4,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      416
+     ],
+     "write": [
+      0,
+      320
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      224,
+      640
+     ],
+     "write": [
+      320,
+      544
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      448,
+      864
+     ],
+     "write": [
+      544,
+      768
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      624,
+      1040
+     ],
+     "write": [
+      768,
+      1040
+     ],
+     "crop": [
+      144,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 2048,
+   "nTiles": 1,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      2048
+     ],
+     "write": [
+      0,
+      2048
+     ],
+     "crop": [
+      0,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 2048,
+   "nTiles": 2,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      1120
+     ],
+     "write": [
+      0,
+      1024
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      928,
+      2048
+     ],
+     "write": [
+      1024,
+      2048
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 2048,
+   "nTiles": 3,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      816
+     ],
+     "write": [
+      0,
+      720
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      624,
+      1440
+     ],
+     "write": [
+      720,
+      1344
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      1232,
+      2048
+     ],
+     "write": [
+      1344,
+      2048
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 2048,
+   "nTiles": 4,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      656
+     ],
+     "write": [
+      0,
+      560
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      464,
+      1120
+     ],
+     "write": [
+      560,
+      1024
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      928,
+      1584
+     ],
+     "write": [
+      1024,
+      1488
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      1392,
+      2048
+     ],
+     "write": [
+      1488,
+      2048
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 3008,
+   "nTiles": 1,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      3008
+     ],
+     "write": [
+      0,
+      3008
+     ],
+     "crop": [
+      0,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 3008,
+   "nTiles": 2,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      1600
+     ],
+     "write": [
+      0,
+      1504
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      1408,
+      3008
+     ],
+     "write": [
+      1504,
+      3008
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 3008,
+   "nTiles": 3,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      1136
+     ],
+     "write": [
+      0,
+      1040
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      944,
+      2080
+     ],
+     "write": [
+      1040,
+      1984
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      1872,
+      3008
+     ],
+     "write": [
+      1984,
+      3008
+     ],
+     "crop": [
+      112,
+      null
+     ]
+    }
+   ]
+  },
+  {
+   "size": 3008,
+   "nTiles": 4,
+   "block": 16,
+   "overlapBlocks": 6,
+   "tiles": [
+    {
+     "read": [
+      0,
+      896
+     ],
+     "write": [
+      0,
+      800
+     ],
+     "crop": [
+      0,
+      -96
+     ]
+    },
+    {
+     "read": [
+      704,
+      1600
+     ],
+     "write": [
+      800,
+      1504
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      1408,
+      2304
+     ],
+     "write": [
+      1504,
+      2208
+     ],
+     "crop": [
+      96,
+      -96
+     ]
+    },
+    {
+     "read": [
+      2112,
+      3008
+     ],
+     "write": [
+      2208,
+      3008
+     ],
+     "crop": [
+      96,
+      null
+     ]
+    }
+   ]
+  }
+ ]
+}

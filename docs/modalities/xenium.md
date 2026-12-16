@@ -657,16 +657,20 @@ not passed to the readers, so it does not change the result.
 
 ### Segment Region
 
-The Segmentation section runs Cellpose-SAM on a region of the morphology
-image and matches its preview with the run's cells or nuclei (plan 45, M3;
+The Segmentation section runs Cellpose-SAM or StarDist on a region of the
+morphology image and matches its preview with the run's cells or nuclei
+(plan 45, M3, and plan 46;
 see [Layer panel › On A Xenium Or Atera Run](../ui-reference/layer-panel.md#on-a-xenium-or-atera-run)).
 The run's outlines in the region come through the viewport boundary reads
 above, once the overview's cell centres show that the region holds no more
 than the boundary limit. On the demo, a 1,106 × 1,199 px region at level 0
 on DAPI gave 1,942 cells in 24.4 s; against the run's 2,049 cells, 1,439
 matched (F1 0.72, median IoU 0.71). The run's nuclei, about 60% of the area
-of Cellpose's DAPI outlines there, matched fewer (F1 0.45). The exported
-script reads the other stains (`morphology_focus_0001.ome.tif` and on) only
+of Cellpose's DAPI outlines there, matched fewer (F1 0.45). StarDist, on
+a 3,518 × 2,875 px region at level 0, gave 7,224 nuclei in 9.3 s on four
+threads (30.4 s on one, where the page is not cross-origin isolated); against
+the run's 14,593 nuclei, 3,365 matched (F1 0.31), as it outlines many of
+this brain section's packed nuclei in groups. The exported script reads the other stains (`morphology_focus_0001.ome.tif` and on) only
 from a local copy of the folder.
 
 ## Caching And Workers

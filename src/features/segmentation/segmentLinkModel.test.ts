@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ImagePyramidLoader } from '../../data/imagePyramid'
 import type { MorphologyImageChannel } from '../../data/morphologyImage'
 import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../../segmentation/cellposeSettings'
+import { DEFAULT_STARDIST_MASK_SETTINGS } from '../../segmentation/stardistSettings'
 import {
   formatSegmentSettings,
   parseSegmentSettings,
@@ -91,6 +92,7 @@ describe('Segment Region settings from a link', () => {
     )
 
     expect(resolved).toEqual({
+      model: 'cellpose-sam',
       inputs: [
         { channels: ['Channel:0'], merge: 'max' },
         { channels: ['Channel:1', 'Channel:2'], merge: 'sum' },
@@ -99,17 +101,20 @@ describe('Segment Region settings from a link', () => {
       diameter: 25,
       normalisation: { 'Channel:0': { low: 10, high: 200 } },
       masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, flowThreshold: 0.6 },
+      stardist: DEFAULT_STARDIST_MASK_SETTINGS,
       missing: ['CD8', 'level 4'],
     })
   })
 
   it('keeps the inputs the group starts from when none match', () => {
     expect(resolveSegmentSettings({}, MULTIPLEX, 1)).toEqual({
+      model: 'cellpose-sam',
       inputs: null,
       level: 0,
       diameter: null,
       normalisation: {},
       masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
+      stardist: DEFAULT_STARDIST_MASK_SETTINGS,
       missing: [],
     })
     expect(
@@ -120,6 +125,7 @@ describe('Segment Region settings from a link', () => {
   it('writes what differs from where the group starts, and reads it back', () => {
     const settings = segmentSettingsForLink(
       {
+        model: 'cellpose-sam',
         chosenInputs: [
           { channels: ['Channel:0'], merge: 'max' },
           { channels: ['Channel:1', 'Channel:4'], merge: 'sum' },
@@ -131,6 +137,8 @@ describe('Segment Region settings from a link', () => {
           'Channel:4': { low: 0, high: 7.5 },
         },
         masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, minSize: 30, niter: 400 },
+        // Another model's thresholds stay out of the link.
+        stardist: { probThreshold: 0.6, nmsThreshold: 0.4 },
       },
       MULTIPLEX,
     )
@@ -140,6 +148,7 @@ describe('Segment Region settings from a link', () => {
       'inputs:DAPI,sum(CD20|Channel:4);level:1;minsize:30;niter:400;norm:DAPI~10~200,Channel:4~0~7.5',
     )
     expect(resolveSegmentSettings(parseSegmentSettings(link), MULTIPLEX, 2)).toEqual({
+      model: 'cellpose-sam',
       inputs: [
         { channels: ['Channel:0'], merge: 'max' },
         { channels: ['Channel:1', 'Channel:4'], merge: 'sum' },
@@ -151,8 +160,48 @@ describe('Segment Region settings from a link', () => {
         'Channel:4': { low: 0, high: 7.5 },
       },
       masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, minSize: 30, niter: 400 },
+      stardist: DEFAULT_STARDIST_MASK_SETTINGS,
       missing: [],
     })
+  })
+
+  // plan 46, D13.
+  it("names StarDist with its thresholds and one input, and not Cellpose-SAM's", () => {
+    const settings = segmentSettingsForLink(
+      {
+        model: 'stardist',
+        chosenInputs: [{ channels: ['Channel:0', 'Channel:2'], merge: 'max' }],
+        level: 0,
+        diameter: 30,
+        normalisation: { 'Channel:0': { low: 10, high: 200 } },
+        masks: { ...DEFAULT_CELLPOSE_MASK_SETTINGS, flowThreshold: 0.8 },
+        stardist: { ...DEFAULT_STARDIST_MASK_SETTINGS, probThreshold: 0.6 },
+      },
+      MULTIPLEX,
+    )
+    const link = formatSegmentSettings(settings)
+
+    expect(link).toBe('model:stardist;inputs:DAPI|CD3;prob:0.6;norm:DAPI~10~200')
+    expect(resolveSegmentSettings(parseSegmentSettings(link), MULTIPLEX, 1)).toEqual({
+      model: 'stardist',
+      inputs: [{ channels: ['Channel:0', 'Channel:2'], merge: 'max' }],
+      level: 0,
+      diameter: null,
+      normalisation: { 'Channel:0': { low: 10, high: 200 } },
+      masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
+      stardist: { ...DEFAULT_STARDIST_MASK_SETTINGS, probThreshold: 0.6 },
+      missing: [],
+    })
+  })
+
+  it("keeps only StarDist's one input from a link that names more", () => {
+    expect(
+      resolveSegmentSettings(
+        parseSegmentSettings('model:stardist;inputs:DAPI,CD3'),
+        MULTIPLEX,
+        1,
+      ).inputs,
+    ).toEqual([{ channels: ['Channel:0'], merge: 'max' }])
   })
 
   it('writes nothing at the group’s defaults', () => {
@@ -160,15 +209,36 @@ describe('Segment Region settings from a link', () => {
       formatSegmentSettings(
         segmentSettingsForLink(
           {
+            model: 'cellpose-sam',
             chosenInputs: null,
             level: 0,
             diameter: null,
             normalisation: {},
             masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
+            stardist: DEFAULT_STARDIST_MASK_SETTINGS,
           },
           MULTIPLEX,
         ),
       ),
     ).toBe('')
+  })
+
+  it('writes only the model at StarDist’s defaults', () => {
+    expect(
+      formatSegmentSettings(
+        segmentSettingsForLink(
+          {
+            model: 'stardist',
+            chosenInputs: null,
+            level: 0,
+            diameter: null,
+            normalisation: {},
+            masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
+            stardist: DEFAULT_STARDIST_MASK_SETTINGS,
+          },
+          MULTIPLEX,
+        ),
+      ),
+    ).toBe('model:stardist')
   })
 })

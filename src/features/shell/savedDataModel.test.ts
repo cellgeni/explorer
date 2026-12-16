@@ -207,7 +207,7 @@ describe('Clear Saved Data', () => {
     expect(readRecentDatasets(local)).toEqual([])
   })
 
-  it('deletes the kept Cellpose-SAM model, and says when it cannot', async () => {
+  it('deletes the kept segmentation models, and says when it cannot', async () => {
     const { targets } = await filledTargets()
     const clearSegmentationModels = vi.fn(() => Promise.resolve())
 
@@ -220,7 +220,7 @@ describe('Clear Saved Data', () => {
         ...targets,
         clearSegmentationModels: () => Promise.reject(new Error('Quota')),
       }),
-    ).resolves.toBe('Saved data cleared, except the kept Cellpose-SAM model (Quota).')
+    ).resolves.toBe('Saved data cleared, except the kept segmentation models (Quota).')
   })
 
   it('works without storage', async () => {

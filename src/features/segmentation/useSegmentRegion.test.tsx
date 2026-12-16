@@ -7,6 +7,7 @@ import type { ElementBatch, SpatialElement } from '../../datasets/spatialDataset
 import { parseNpyHeader } from '../../numpy/npyFormat'
 import { masksToFlows } from '../../segmentation/cellposeMasks'
 import type { CellposeSegmenter } from '../../segmentation/cellposeSegmenter'
+import type { StardistSegmenter } from '../../segmentation/stardistSegmenter'
 import type { RunOutlineKind, RunSegmentation } from './segmentComparisonModel'
 import { useSegmentRegion, type UseSegmentRegionInput } from './useSegmentRegion'
 
@@ -108,8 +109,52 @@ function stubSegmenter(): CellposeSegmenter & {
   }
 }
 
+// StarDist's candidates for a 64 x 64 region (plan 46): round nuclei of
+// radius 5 at (15, 15), 6 at (40, 40) and 4 at (50, 15), of probability
+// 0.9, 0.8 and 0.35.
+const STARDIST_RAYS = 32
+
+function stardistCandidates() {
+  const nuclei = [
+    { y: 15, x: 15, radius: 5, prob: 0.9 },
+    { y: 40, x: 40, radius: 6, prob: 0.8 },
+    { y: 50, x: 15, radius: 4, prob: 0.35 },
+  ]
+
+  return {
+    prob: Float32Array.from(nuclei, (nucleus) => nucleus.prob),
+    dist: Float32Array.from(
+      nuclei.flatMap((nucleus) =>
+        Array.from({ length: STARDIST_RAYS }, () => nucleus.radius),
+      ),
+    ),
+    points: Int32Array.from(nuclei.flatMap((nucleus) => [nucleus.y, nucleus.x])),
+  }
+}
+
+function stubStardist(): StardistSegmenter & {
+  readonly predictCandidates: ReturnType<typeof vi.fn>
+  readonly removeModel: ReturnType<typeof vi.fn>
+} {
+  return {
+    isModelKept: () => Promise.resolve(false),
+    removeModel: vi.fn(() => Promise.resolve()),
+    predictCandidates: vi.fn((_input: Float32Array, width: number, height: number) =>
+      Promise.resolve({
+        candidates: stardistCandidates(),
+        width,
+        height,
+        tiles: 1,
+        networkMs: 5,
+      }),
+    ),
+    dispose: vi.fn(),
+  }
+}
+
 function setup(overrides: Partial<UseSegmentRegionInput> = {}) {
   const segmenter = stubSegmenter()
+  const stardist = stubStardist()
   const onUseAsSegmentation = vi.fn<(source: SegmentationSource) => void>()
   const downloadFile = vi.fn<(fileName: string, file: Blob) => void>()
   const input: UseSegmentRegionInput = {
@@ -126,12 +171,13 @@ function setup(overrides: Partial<UseSegmentRegionInput> = {}) {
     onUseAsSegmentation,
     createSegmenter: () => segmenter,
     unsupportedReason: () => null,
+    createStardistSegmenter: () => stardist,
     appendDebugEvent: vi.fn(),
     downloadFile,
     ...overrides,
   }
   const hook = renderHook(() => useSegmentRegion(input))
-  return { hook, segmenter, onUseAsSegmentation, downloadFile }
+  return { hook, segmenter, stardist, onUseAsSegmentation, downloadFile }
 }
 
 async function runPreview(hook: ReturnType<typeof setup>['hook']) {
@@ -148,6 +194,13 @@ async function runPreview(hook: ReturnType<typeof setup>['hook']) {
   await waitFor(() => {
     expect(hook.result.current.model?.result?.cellCount).toBe(2)
   })
+}
+
+async function runStardist(hook: ReturnType<typeof setup>['hook']) {
+  act(() => {
+    hook.result.current.model?.onModelChange('stardist')
+  })
+  await runPreview(hook)
 }
 
 describe('useSegmentRegion', () => {
@@ -504,5 +557,140 @@ describe('useSegmentRegion on a run’s image (plan 45, M3)', () => {
 
     expect(hook.result.current.model?.comparison).toBeNull()
     expect(hook.result.current.model?.compareOptions).toEqual([])
+  })
+})
+
+describe('useSegmentRegion with StarDist (plan 46)', () => {
+  it('runs on one input where Cellpose-SAM cannot, asking before its download', async () => {
+    const noWebGpu = 'Cellpose-SAM needs WebGPU, which this browser does not offer.'
+    const { hook, segmenter, stardist } = setup({ unsupportedReason: () => noWebGpu })
+
+    expect(hook.result.current.model?.unsupported).toBe(noWebGpu)
+    await runStardist(hook)
+
+    expect(hook.result.current.model?.unsupported).toBeNull()
+    expect(segmenter.predictFlows).not.toHaveBeenCalled()
+    expect(stardist.predictCandidates).toHaveBeenCalledTimes(1)
+    const [input, width, height] = stardist.predictCandidates.mock.calls[0] as [
+      Float32Array,
+      number,
+      number,
+    ]
+    // One value per pixel, normalised.
+    expect([input.length, width, height]).toEqual([SIZE * SIZE, SIZE, SIZE])
+    expect(hook.result.current.model?.result).toMatchObject({
+      previewLabel: 'StarDist preview',
+      summary: '2 cells · 64 × 64 px at level 0 · StarDist 0.0 s, 1 tile',
+    })
+    expect(hook.result.current.model?.modelKept).toBe(true)
+    expect(hook.result.current.previewBoundaries).toHaveLength(2)
+  })
+
+  it('recomputes the masks for new thresholds without the network', async () => {
+    const { hook, stardist } = setup()
+
+    await runStardist(hook)
+    act(() => {
+      hook.result.current.model?.onStardistMasksChange({ probThreshold: 0.3 })
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.result?.cellCount).toBe(3)
+    })
+    expect(stardist.predictCandidates).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.link).toBe('model:stardist;prob:0.3;norm:DAPI~2~250')
+  })
+
+  it('keeps each model’s settings, and the other model’s preview as it was', async () => {
+    const { hook } = setup()
+
+    await runStardist(hook)
+    act(() => {
+      hook.result.current.model?.onModelChange('cellpose-sam')
+      hook.result.current.model?.onMasksChange({ minSize: 200 })
+    })
+
+    // Cellpose-SAM's thresholds do not apply to StarDist's preview.
+    expect(hook.result.current.model?.result).toMatchObject({
+      cellCount: 2,
+      previewLabel: 'StarDist preview',
+      stale: true,
+    })
+    expect(hook.result.current.model?.normalisation).toEqual([])
+    act(() => {
+      hook.result.current.model?.onModelChange('stardist')
+    })
+    expect(hook.result.current.model?.result?.stale).toBe(false)
+    expect(hook.result.current.model?.normalisation[0]).toMatchObject({ key: 'c0' })
+  })
+
+  it('exports its script, settings and mask under its own names', async () => {
+    const { hook, downloadFile } = setup()
+
+    await runStardist(hook)
+    act(() => {
+      hook.result.current.model?.onDownloadScript()
+      hook.result.current.model?.onDownloadSettings()
+      hook.result.current.model?.onDownloadMask()
+    })
+
+    await waitFor(() => {
+      expect(downloadFile).toHaveBeenCalledTimes(3)
+    })
+    const files = new Map(downloadFile.mock.calls.map(([name, file]) => [name, file]))
+    expect([...files.keys()].sort()).toEqual([
+      'segment_stardist.py',
+      'stardist_masks.npy',
+      'stardist_settings.json',
+    ])
+    expect(await files.get('segment_stardist.py')?.text()).toContain(
+      'StarDist2D.from_pretrained("2D_versatile_fluo")',
+    )
+    expect(
+      JSON.parse((await files.get('stardist_settings.json')?.text()) ?? ''),
+    ).toMatchObject({
+      model: '2D_versatile_fluo',
+      prob_thresh: 0.479071463157368,
+      nms_thresh: 0.3,
+    })
+  })
+
+  it('opens StarDist from a link, without downloading or running it', async () => {
+    const { hook, stardist } = setup({ linkSettings: 'model:stardist;nms:0.4' })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.modelKept).toBe(false)
+    })
+    expect(hook.result.current.model?.modelId).toBe('stardist')
+    expect(hook.result.current.model?.stardistMasks.nmsThreshold).toBe(0.4)
+    expect(stardist.predictCandidates).not.toHaveBeenCalled()
+  })
+
+  it('removes its own model', async () => {
+    const { hook, segmenter, stardist } = setup()
+
+    await runStardist(hook)
+    act(() => {
+      hook.result.current.model?.onRemoveModel()
+    })
+
+    await waitFor(() => {
+      expect(hook.result.current.model?.modelKept).toBe(false)
+    })
+    expect(stardist.removeModel).toHaveBeenCalledTimes(1)
+    expect(segmenter.removeModel).not.toHaveBeenCalled()
+    expect(hook.result.current.model?.notice).toBe('StarDist removed from this browser.')
+  })
+
+  // plan 46, D12.
+  it('is matched with the run’s nuclei first', async () => {
+    const run = runSegmentation()
+    const { hook } = setup({ onUseAsSegmentation: null, runSegmentation: run })
+
+    expect(hook.result.current.model?.compare).toBe('cells')
+    act(() => {
+      hook.result.current.model?.onModelChange('stardist')
+    })
+    expect(hook.result.current.model?.compare).toBe('nuclei')
   })
 })

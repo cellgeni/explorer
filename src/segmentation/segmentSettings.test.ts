@@ -73,6 +73,30 @@ describe('Segment Region link settings', () => {
     })
   })
 
+  // plan 46, D13.
+  it('writes the model first, and StarDist’s thresholds', () => {
+    const settings: SegmentSettings = {
+      model: 'stardist',
+      inputs: [{ channels: ['DAPI'], merge: 'max' }],
+      probThreshold: 0.6,
+      nmsThreshold: 0.4,
+    }
+    const link = formatSegmentSettings(settings)
+
+    expect(link).toBe('model:stardist;inputs:DAPI;prob:0.6;nms:0.4')
+    expect(parseSegmentSettings(link)).toEqual(settings)
+    expect(parseSegmentSettings('model:cellpose-sam')).toEqual({ model: 'cellpose-sam' })
+    // An unknown model, or thresholds out of range, are left out.
+    expect(parseSegmentSettings('model:mesmer;prob:0.05;nms:1')).toEqual({})
+    expect(
+      manifestSegmentSettings({
+        model: 'stardist',
+        probThreshold: 0.6,
+        nmsThreshold: 0.4,
+      }),
+    ).toEqual({ model: 'stardist', probThreshold: 0.6, nmsThreshold: 0.4 })
+  })
+
   it('converts a manifest’s settings, merging by maximum unless told', () => {
     expect(
       manifestSegmentSettings({

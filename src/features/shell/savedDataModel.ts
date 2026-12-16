@@ -2,6 +2,7 @@ import { clearCellMeasurementCache } from '../../data/cellMeasurementCache'
 import { clearPersistentByteRangeCache } from '../../data/persistentByteRangeCache'
 import { clearTranscriptScanCache } from '../../data/transcriptScanCache'
 import { clearVolumePlaneCache } from '../../data/volumePlaneCache'
+import { clearModelStore } from '../../segmentation/modelStore'
 import { forgetAccessUrls } from '../../utils/urlCredentials'
 import { revokeS3Access } from '../../data/s3Access'
 import { clearReadAllCollectionPreviews } from '../collection/collectionModel'
@@ -25,7 +26,8 @@ export interface SavedDataTargets {
   readonly clearVolumePlanes?: () => Promise<void>
   // Deletes the transcript scans kept for selections (transcriptScanCache.ts).
   readonly clearTranscriptScans?: () => Promise<void>
-  // Deletes the Cellpose-SAM model kept for Segment Region (plan 45, D10).
+  // Deletes the Cellpose-SAM and StarDist models kept for Segment Region
+  // (plan 45, D10; plan 46, D9).
   readonly clearSegmentationModels?: () => Promise<void>
 }
 
@@ -37,19 +39,29 @@ export function savedDataTargets(): SavedDataTargets {
     clearCellMeasurements: () => clearCellMeasurementCache(),
     clearVolumePlanes: () => clearVolumePlaneCache(),
     clearTranscriptScans: () => clearTranscriptScanCache(),
-    // cellpose-js is loaded only to delete its cache entry.
-    clearSegmentationModels: () =>
-      import('../../segmentation/cellposeSegmenter').then(({ createCellposeSegmenter }) =>
-        createCellposeSegmenter().removeModel(),
-      ),
+    clearSegmentationModels,
   }
+}
+
+// Both models are tried even if one fails. cellpose-js is loaded only to
+// delete its cache entry.
+async function clearSegmentationModels(): Promise<void> {
+  const results = await Promise.allSettled([
+    import('../../segmentation/cellposeSegmenter').then(({ createCellposeSegmenter }) =>
+      createCellposeSegmenter().removeModel(),
+    ),
+    clearModelStore(),
+  ])
+  const failure = results.find((result) => result.status === 'rejected')
+
+  if (failure !== undefined) throw failure.reason
 }
 
 export const SAVED_DATA_CLEARED_MESSAGE = 'Saved data cleared.'
 
 // What is deleted, for the confirmation and its tooltip.
 export const SAVED_DATA_SUMMARY =
-  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, kept 3D planes, kept transcript scans, the kept Cellpose-SAM model, signed addresses this tab remembers, private bucket credentials, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
+  'Recent datasets, the Python input history, cached file ranges, kept cell measurements, kept 3D planes, kept transcript scans, the kept Cellpose-SAM and StarDist models, signed addresses this tab remembers, private bucket credentials, the examples list, the Python input height, and the collection reading choice. The Python history and single-key shortcut switches stay as they are.'
 
 // The switches that stop the app keeping history or acting on single keys
 // are kept: clearing must not quietly store history again, or give a speech
@@ -107,7 +119,7 @@ export async function clearSavedData(
     await targets.clearSegmentationModels?.()
   } catch (error) {
     failed.push(
-      `the kept Cellpose-SAM model (${error instanceof Error ? error.message : String(error)})`,
+      `the kept segmentation models (${error instanceof Error ? error.message : String(error)})`,
     )
   }
 

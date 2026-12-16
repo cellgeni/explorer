@@ -75,6 +75,10 @@ import {
   createCellposeSegmenter,
   type CellposeSegmenterFactory,
 } from '../../segmentation/cellposeSegmenter'
+import {
+  createStardistSegmenter,
+  type StardistSegmenterFactory,
+} from '../../segmentation/stardistSegmenter'
 import type { CellOverviewPoint } from '../../data/hyparquetCells'
 import type { MorphologyImage, MorphologyImageChannel } from '../../data/morphologyImage'
 import type { AnalysisEmbedding } from '../../data/analysisEmbeddings'
@@ -340,9 +344,10 @@ export interface AppDependencies {
     readonly loadCustomMorphologyLayer: CustomMorphologyLayerLoader
     readonly computeAutoChannelContrast: AutoChannelContrastLoader
     // Cellpose-SAM for Segment Region (plan 45), and why this browser cannot
-    // run it.
+    // run it; StarDist (plan 46).
     readonly createCellposeSegmenter: CellposeSegmenterFactory
     readonly cellposeUnsupportedReason: () => string | null
+    readonly createStardistSegmenter: StardistSegmenterFactory
   }
   readonly spatialElements: {
     readonly loadBoundaryElements: BoundaryElementsLoader
@@ -388,6 +393,7 @@ export type AppDependencySlotOverrides = Partial<{
   readonly loadCustomMorphologyLayer: CustomMorphologyLayerLoader
   readonly createCellposeSegmenter: CellposeSegmenterFactory
   readonly cellposeUnsupportedReason: () => string | null
+  readonly createStardistSegmenter: StardistSegmenterFactory
   readonly loadBoundaryElements: BoundaryElementsLoader
   readonly loadGenePanel: GenePanelLoader
   readonly loadAnnotations: AnnotationLoader
@@ -437,6 +443,7 @@ export const defaultAppDependencies = {
     computeAutoChannelContrast: defaultComputeAutoChannelContrast,
     createCellposeSegmenter,
     cellposeUnsupportedReason: () => cellposeUnsupportedReason(),
+    createStardistSegmenter: () => createStardistSegmenter(),
   },
   spatialElements: {
     loadBoundaryElements: loadDatasetBoundaryElements,

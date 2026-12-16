@@ -2,12 +2,20 @@ import { useId, useRef, useState, type CSSProperties } from 'react'
 import { CloseIcon, Disclosure, NumberField, Select } from '../../components/ui'
 import { nthOrLast, useKeepFocus } from '../../components/ui/useKeepFocus'
 import {
-  CELLPOSE_INPUT_COUNT,
-  CELLPOSE_SAM_MODEL,
   REGION_ASK_PIXELS,
   REGION_MAX_PIXELS,
   type InputMerge,
 } from '../../segmentation/cellposeSettings'
+import {
+  SEGMENT_MODELS,
+  type SegmentModelId,
+  type SegmentModelInfo,
+} from '../../segmentation/segmentModels'
+import {
+  STARDIST_CANDIDATE_FLOOR,
+  STARDIST_MAX_THRESHOLD,
+  STARDIST_MIN_NMS_THRESHOLD,
+} from '../../segmentation/stardistSettings'
 import {
   agreementSummary,
   overLimitMessage,
@@ -16,19 +24,33 @@ import {
 import {
   runAnnouncement,
   scaleSummary,
+  stardistThresholdsSummary,
   thresholdsSummary,
 } from '../segmentation/segmentRegionModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
 
-// Segment Region (plan 45): Cellpose-SAM on a region of the image, to find
-// the settings for segmenting the whole image elsewhere.
+// Segment Region (plan 45; plan 46): Cellpose-SAM or StarDist on a region of
+// the image, to find the settings for segmenting the whole image elsewhere.
 
 const MERGE_OPTIONS: readonly { readonly value: InputMerge; readonly label: string }[] = [
   { value: 'max', label: 'Maximum' },
   { value: 'sum', label: 'Sum' },
 ]
 
-const MODEL_SIZE = `${Math.round(CELLPOSE_SAM_MODEL.bytes / 1e6).toLocaleString()} MB`
+function modelSize(info: SegmentModelInfo): string {
+  return `${Math.round(info.bytes / 1e6).toLocaleString()} MB`
+}
+
+// 1st, 99th, 99.8th.
+function percentile(value: number): string {
+  if (!Number.isInteger(value)) return `${value.toString()}th`
+
+  const tens = value % 100
+  const suffix =
+    tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][value % 10] ?? 'th')
+
+  return `${value.toString()}${suffix}`
+}
 
 function side(pixels: number): string {
   return Math.sqrt(pixels).toLocaleString()
@@ -53,6 +75,8 @@ const FOCUS_TARGETS: readonly FocusTarget[] = [
 
 export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionModel }) {
   const { status, result } = model
+  const info = SEGMENT_MODELS[model.modelId]
+  const cellpose = model.modelId === 'cellpose-sam'
   const running = status.kind === 'running'
   const asking = status.kind === 'confirm-download' || status.kind === 'confirm-size'
   const noChannels = model.inputs.every((input) => input.channels.length === 0)
@@ -117,9 +141,17 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       aria-label="Segment Region"
     >
       <p className="segmentation-cells-title">Segment Region</p>
+      <Select<SegmentModelId>
+        label="Model"
+        title="The model run on the region: Cellpose-SAM finds cells in up to three channels, StarDist nuclei in one fluorescence channel"
+        value={model.modelId}
+        disabled={running}
+        options={model.modelOptions}
+        onChange={model.onModelChange}
+      />
       <small className="segmentation-hint">
-        Runs {CELLPOSE_SAM_MODEL.name} on a region in this browser, to find the settings
-        for segmenting the whole image with Cellpose elsewhere.
+        Runs {info.name} on a region in this browser, to find the settings for segmenting
+        the whole image with {info.pythonPackage} elsewhere.
       </small>
       {model.unsupported === null ? null : (
         <p className="annotation-import-error" role="alert">
@@ -143,12 +175,12 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           }}
         />
       ))}
-      {model.inputs.length < CELLPOSE_INPUT_COUNT ? (
+      {model.inputs.length < info.inputCount ? (
         <div className="roi-action-row">
           <button
             type="button"
             className="secondary-action segment-region-add-input"
-            title={`Add an input; ${CELLPOSE_SAM_MODEL.name} takes up to ${CELLPOSE_INPUT_COUNT.toString()}`}
+            title={`Add an input; ${info.name} takes up to ${info.inputCount.toString()}`}
             disabled={running}
             onClick={() => {
               keepFocus('input')
@@ -196,10 +228,14 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       {/* Closed until wanted, so Run stays near the inputs (a11y-ui review
           ISS-195). */}
       <Disclosure
-        title="The cell diameter and each channel's normalisation"
+        title={
+          cellpose
+            ? "The cell diameter and each channel's normalisation"
+            : "Each channel's normalisation"
+        }
         summary={
           <DisclosureSummary
-            name="Diameter and normalisation"
+            name={cellpose ? 'Diameter and normalisation' : 'Normalisation'}
             note={scaleSummary(model.diameter, model.normalisation.length)}
           />
         }
@@ -207,8 +243,9 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       >
         {model.normalisation.length === 0 ? (
           <small className="segmentation-hint">
-            Each channel is normalised by its 1st and 99th percentiles over the whole
-            image, read when Run starts.
+            Each channel is normalised by its {percentile(info.lowPercentile)} and{' '}
+            {percentile(info.highPercentile)} percentiles over the whole image, read when
+            Run starts.
           </small>
         ) : (
           <div
@@ -243,27 +280,29 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
             ))}
           </div>
         )}
-        <NumberField
-          label="Diameter"
-          title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
-          value={model.diameter ?? Number.NaN}
-          emptyValue={Number.NaN}
-          placeholder="None"
-          min={1}
-          step="any"
-          unit="px"
-          disabled={running}
-          onChange={(value) => {
-            model.onDiameterChange(Number.isFinite(value) ? value : null)
-          }}
-        />
+        {cellpose ? (
+          <NumberField
+            label="Diameter"
+            title="Cell diameter in pixels of the level; empty runs the model at the image's own scale"
+            value={model.diameter ?? Number.NaN}
+            emptyValue={Number.NaN}
+            placeholder="None"
+            min={1}
+            step="any"
+            unit="px"
+            disabled={running}
+            onChange={(value) => {
+              model.onDiameterChange(Number.isFinite(value) ? value : null)
+            }}
+          />
+        ) : null}
       </Disclosure>
       <div className="roi-action-row">
         <button
           ref={runRef}
           type="button"
           className="secondary-action"
-          title={`Run ${CELLPOSE_SAM_MODEL.name} on the region`}
+          title={`Run ${info.name} on the region`}
           disabled={runDisabled}
           aria-describedby={noChannels ? runReasonId : undefined}
           onClick={() => {
@@ -292,60 +331,24 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       <Disclosure
         title="The thresholds the masks are computed with; they apply to the preview at once"
         summary={
-          <DisclosureSummary name="Thresholds" note={thresholdsSummary(model.masks)} />
+          <DisclosureSummary
+            name="Thresholds"
+            note={
+              cellpose
+                ? thresholdsSummary(model.masks)
+                : stardistThresholdsSummary(model.stardistMasks)
+            }
+          />
         }
         open={thresholdsOpen ?? result !== null}
         onOpenChange={setThresholdsOpen}
         className="segment-region-part"
       >
-        <div className="segment-region-row">
-          <NumberField
-            label="Flow threshold"
-            title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
-            value={model.masks.flowThreshold}
-            min={0}
-            step={0.05}
-            onChange={(flowThreshold) => {
-              model.onMasksChange({ flowThreshold })
-            }}
-          />
-          <NumberField
-            label="Cell probability threshold"
-            title="Pixels above this cell probability can be part of a cell"
-            value={model.masks.cellprobThreshold}
-            min={-6}
-            max={6}
-            step={0.5}
-            onChange={(cellprobThreshold) => {
-              model.onMasksChange({ cellprobThreshold })
-            }}
-          />
-          <NumberField
-            label="Minimum size"
-            title="Cells with fewer pixels are dropped"
-            value={model.masks.minSize}
-            min={0}
-            step={1}
-            unit="px"
-            onChange={(minSize) => {
-              model.onMasksChange({ minSize: Math.round(minSize) })
-            }}
-          />
-          <NumberField
-            label="Iterations"
-            title="Steps along the flows; empty for Cellpose's default"
-            value={model.masks.niter ?? Number.NaN}
-            emptyValue={Number.NaN}
-            placeholder="Default"
-            min={1}
-            step={1}
-            onChange={(value) => {
-              model.onMasksChange({
-                niter: Number.isFinite(value) ? Math.round(value) : null,
-              })
-            }}
-          />
-        </div>
+        {cellpose ? (
+          <CellposeThresholds model={model} />
+        ) : (
+          <StardistThresholds model={model} />
+        )}
       </Disclosure>
       {result === null ? null : (
         <Disclosure
@@ -383,15 +386,15 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
       )}
       <p className="segmentation-status">
         {model.modelKept === true
-          ? `${CELLPOSE_SAM_MODEL.name} (${MODEL_SIZE}) is kept in this browser.`
-          : `${CELLPOSE_SAM_MODEL.name} downloads ${MODEL_SIZE} the first time it runs.`}
+          ? `${info.name} (${modelSize(info)}) is kept in this browser.`
+          : `${info.name} downloads ${modelSize(info)} the first time it runs.`}
       </p>
       {model.modelKept === true ? (
         <div className="roi-action-row">
           <button
             type="button"
             className="secondary-action"
-            title={`Delete ${CELLPOSE_SAM_MODEL.name} from this browser; it downloads again when next run`}
+            title={`Delete ${info.name} from this browser; it downloads again when next run`}
             disabled={running}
             onClick={() => {
               keepFocus('run')
@@ -407,6 +410,90 @@ export function SegmentRegionBlock({ model }: { readonly model: SegmentRegionMod
           {model.notice}
         </p>
       )}
+    </div>
+  )
+}
+
+function CellposeThresholds({ model }: { readonly model: SegmentRegionModel }) {
+  return (
+    <div className="segment-region-row">
+      <NumberField
+        label="Flow threshold"
+        title="Cells whose flows differ from the model's by more than this are dropped; 0 keeps them all"
+        value={model.masks.flowThreshold}
+        min={0}
+        step={0.05}
+        onChange={(flowThreshold) => {
+          model.onMasksChange({ flowThreshold })
+        }}
+      />
+      <NumberField
+        label="Cell probability threshold"
+        title="Pixels above this cell probability can be part of a cell"
+        value={model.masks.cellprobThreshold}
+        min={-6}
+        max={6}
+        step={0.5}
+        onChange={(cellprobThreshold) => {
+          model.onMasksChange({ cellprobThreshold })
+        }}
+      />
+      <NumberField
+        label="Minimum size"
+        title="Cells with fewer pixels are dropped"
+        value={model.masks.minSize}
+        min={0}
+        step={1}
+        unit="px"
+        onChange={(minSize) => {
+          model.onMasksChange({ minSize: Math.round(minSize) })
+        }}
+      />
+      <NumberField
+        label="Iterations"
+        title="Steps along the flows; empty for Cellpose's default"
+        value={model.masks.niter ?? Number.NaN}
+        emptyValue={Number.NaN}
+        placeholder="Default"
+        min={1}
+        step={1}
+        onChange={(value) => {
+          model.onMasksChange({
+            niter: Number.isFinite(value) ? Math.round(value) : null,
+          })
+        }}
+      />
+    </div>
+  )
+}
+
+// StarDist's thresholds (plan 46, D7): from the floor the worker keeps
+// candidates above.
+function StardistThresholds({ model }: { readonly model: SegmentRegionModel }) {
+  return (
+    <div className="segment-region-row">
+      <NumberField
+        label="Probability threshold"
+        title="Nuclei the model finds less probable than this are dropped"
+        value={model.stardistMasks.probThreshold}
+        min={STARDIST_CANDIDATE_FLOOR}
+        max={STARDIST_MAX_THRESHOLD}
+        step={0.05}
+        onChange={(probThreshold) => {
+          model.onStardistMasksChange({ probThreshold })
+        }}
+      />
+      <NumberField
+        label="Overlap threshold"
+        title="A nucleus overlapping a more probable one by more than this share of the smaller's area is dropped"
+        value={model.stardistMasks.nmsThreshold}
+        min={STARDIST_MIN_NMS_THRESHOLD}
+        max={STARDIST_MAX_THRESHOLD}
+        step={0.05}
+        onChange={(nmsThreshold) => {
+          model.onStardistMasksChange({ nmsThreshold })
+        }}
+      />
     </div>
   )
 }
@@ -556,14 +643,15 @@ function SegmentRunStatusBlock({
       return (
         <div className="segmentation-cells-confirm segment-region-question" role="alert">
           <p>
-            {CELLPOSE_SAM_MODEL.name} downloads {MODEL_SIZE} once, from Hugging Face, and
-            is kept in this browser. Download?
+            {SEGMENT_MODELS[model.modelId].name} downloads{' '}
+            {modelSize(SEGMENT_MODELS[model.modelId])} once, from Hugging Face, and is
+            kept in this browser. Download?
           </p>
           <ConfirmButtons
             model={model}
             keepFocus={keepFocus}
             confirm="Download"
-            confirmTitle={`Download ${CELLPOSE_SAM_MODEL.name} and run it on the region`}
+            confirmTitle={`Download ${SEGMENT_MODELS[model.modelId].name} and run it on the region`}
           />
         </div>
       )
@@ -667,7 +755,7 @@ function SegmentPreview({
                   model.onPreviewShownChange(event.currentTarget.checked)
                 }}
               />
-              <span>{CELLPOSE_SAM_MODEL.name} preview</span>
+              <span>{result.previewLabel}</span>
             </label>
             <small>{result.cellCount.toLocaleString()}</small>
             <button
