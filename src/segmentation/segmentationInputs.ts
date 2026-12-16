@@ -1,8 +1,5 @@
-import {
-  CELLPOSE_INPUT_COUNT,
-  type CellposeInputSpec,
-  type ChannelNormalisation,
-} from './cellposeSettings'
+import { CELLPOSE_INPUT_COUNT, type ChannelNormalisation } from './cellposeSettings'
+import type { SegmentInputSpec } from './segmentModels'
 
 // Cellpose-SAM's inputs from an image's channels (plan 45, D4, D5, D7): each
 // channel normalised by fixed values, the channels of an input merged, and
@@ -83,7 +80,7 @@ export function normaliseChannel(
 
 // The channels of an input, each normalised, merged by maximum or sum.
 export function mergeInput(
-  spec: CellposeInputSpec,
+  spec: SegmentInputSpec,
   channelValues: ReadonlyMap<string, ArrayLike<number>>,
   normalisation: Readonly<Record<string, ChannelNormalisation>>,
   pixelCount: number,
@@ -122,21 +119,25 @@ export function mergeInput(
   return merged ?? new Float32Array(pixelCount)
 }
 
-// The inputs interleaved three to a pixel (red, green, blue order of the
-// network's channels); missing inputs are 0, as Cellpose pads them.
+// The inputs interleaved `channels` to a pixel: three for Cellpose-SAM (in
+// the network's red, green, blue order, missing inputs 0, as Cellpose pads
+// them), one for StarDist.
 export function interleaveInputs(
   inputs: readonly Float32Array[],
   pixelCount: number,
+  channels: number = CELLPOSE_INPUT_COUNT,
 ): Float32Array {
-  if (inputs.length > CELLPOSE_INPUT_COUNT) {
-    throw new Error(`Cellpose-SAM takes at most ${CELLPOSE_INPUT_COUNT} inputs.`)
+  if (inputs.length > channels) {
+    throw new Error(`The model takes at most ${channels.toString()} inputs.`)
   }
 
-  const output = new Float32Array(pixelCount * CELLPOSE_INPUT_COUNT)
+  if (channels === 1) return inputs[0] ?? new Float32Array(pixelCount)
+
+  const output = new Float32Array(pixelCount * channels)
 
   inputs.forEach((input, channel) => {
     for (let index = 0; index < pixelCount; index += 1) {
-      output[index * CELLPOSE_INPUT_COUNT + channel] = input[index] ?? 0
+      output[index * channels + channel] = input[index] ?? 0
     }
   })
 
@@ -144,6 +145,6 @@ export function interleaveInputs(
 }
 
 // The channels the inputs read, each once, in the order first named.
-export function inputChannels(inputs: readonly CellposeInputSpec[]): readonly string[] {
+export function inputChannels(inputs: readonly SegmentInputSpec[]): readonly string[] {
   return [...new Set(inputs.flatMap((input) => input.channels))]
 }

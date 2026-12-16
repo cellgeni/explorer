@@ -247,10 +247,16 @@ anchor, reloads nothing: the address the page wrote is put back.
   `%2C`. Left out while the sets are those the [manifest or
   collection](../dataset-manifest.md#defaults) names; empty (`channelSets=`)
   when the user removed them all. Restored with the dataset the link names
-- `segment`: Segment Region's settings (plan 45, M2), `;`-separated
-  `key:value` entries in this order: `inputs`, `level`, `diameter`, `flow`,
-  `cellprob`, `minsize`, `niter` and `norm`, such as
-  `inputs:DAPI,sum(CD20|CD3);diameter:30;norm:DAPI~120~3011.5`. Inputs are
+- `segment`: Segment Region's settings (plan 45, M2; plan 46, D13),
+  `;`-separated `key:value` entries in this order: `model`, `inputs`,
+  `level`, `diameter`, `flow`, `cellprob`, `minsize`, `niter`, `prob`,
+  `nms` and `norm`, such as
+  `inputs:DAPI,sum(CD20|CD3);diameter:30;norm:DAPI~120~3011.5` or
+  `model:stardist;inputs:DAPI;prob:0.6;norm:DAPI~10~200`. `model:stardist`
+  picks StarDist; Cellpose-SAM is not named. A link carries only the model's
+  own settings: Cellpose-SAM's `diameter`, `flow`, `cellprob`, `minsize`
+  and `niter`, or StarDist's probability (`prob`, 0.1 to 0.99) and overlap
+  (`nms`, 0.01 to 0.99) thresholds and one input. Inputs are
   joined by `,`; an input's channels, by name (any case) or ID, are joined
   by `|` and merged by maximum, or added in `sum(…)`. An RGB channel's red,
   green or blue is `HE@red`. `norm` gives each channel's low and high,

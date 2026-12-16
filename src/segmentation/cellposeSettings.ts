@@ -37,27 +37,11 @@ export const CELLPOSE_HIGH_PERCENTILE = 99
 // 45, D5).
 export type InputMerge = 'max' | 'sum'
 
-export interface CellposeInputSpec {
-  // Channel IDs (`ImagePyramidChannelInfo.id`), or for an RGB image
-  // `<id>:0`, `<id>:1`, `<id>:2` for its red, green and blue.
-  readonly channels: readonly string[]
-  readonly merge: InputMerge
-}
-
 // One channel's normalisation: (x - low) / (high - low), as Cellpose's
 // normalize99, or 0 everywhere when high - low is 0.001 or less.
 export interface ChannelNormalisation {
   readonly low: number
   readonly high: number
-}
-
-// What the network sees: changing any of these reruns it (plan 45, D11).
-export interface CellposeNetworkSettings {
-  readonly inputs: readonly CellposeInputSpec[]
-  readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
-  // Cell diameter in pixels of the level read; null runs the network at the
-  // image's own scale, as Cellpose 4 does without a diameter.
-  readonly diameter: number | null
 }
 
 // What only the masks depend on: changing these recomputes the masks from

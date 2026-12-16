@@ -351,22 +351,31 @@ instead:
 
 Under them, outside the cells view, the Segment Region group
 (`src/features/sections/SegmentRegionBlock.tsx`,
-`src/features/segmentation/useSegmentRegion.ts`, plan 45) runs Cellpose-SAM
-on a region of the image in the browser, to find the settings for
-segmenting the whole image with Cellpose elsewhere. It needs WebGPU with a
-graphics adapter and `Float16Array`; elsewhere it says so and `Run` is
-disabled, and nothing is downloaded. Channels or a level that a link or
-manifest names and the image lacks are named in a notice under the group's
-hint, above the inputs.
+`src/features/segmentation/useSegmentRegion.ts`, plans 45 and 46) runs
+Cellpose-SAM or StarDist on a region of the image in the browser, to find
+the settings for segmenting the whole image with Cellpose or StarDist
+elsewhere. Cellpose-SAM needs WebGPU with a graphics adapter and
+`Float16Array`; elsewhere it says so and `Run` is disabled, and nothing is
+downloaded. StarDist runs on the CPU in every browser. Channels or a level
+that a link or manifest names and the image lacks are named in a notice
+under the group's hint, above the inputs.
 
+- `Model`
+  - Type: Select: "Cellpose-SAM · cells", "StarDist · fluorescent nuclei"
+  - Default: Cellpose-SAM, unless a link or manifest names StarDist
+  - Notes: StarDist is `2D_versatile_fluo`, for nuclei in one fluorescence
+    channel. Each model keeps its own inputs, normalisation and thresholds
+    while the image is open; the region and level are shared. Off while a
+    run is under way
 - Inputs
-  - Type: Up to three, each a list of channel chips with `x` (a drawn cross
-    named "Remove DAPI from input 1"), `Add to input N` and, with two
-    channels or more, `Merge input N`: Maximum or Sum
+  - Type: Up to three for Cellpose-SAM and one for StarDist, each a list of
+    channel chips with `x` (a drawn cross named "Remove DAPI from input
+    1"), `Add to input N` and, with two channels or more, `Merge input N`:
+    Maximum or Sum
   - Default: The channels shown, one to an input; an RGB image's red, green
-    and blue
-  - Notes: `Add Input` adds one, up to three. Each channel is normalised
-    before an input merges them
+    and blue. StarDist takes the first of them
+  - Notes: `Add Input` adds one, up to three; StarDist has none. Each
+    channel is normalised before an input merges them
 - `Region`
   - Type: Select: Current view, then each selection (on a run) and drawn
     shape, newest first
@@ -384,19 +393,22 @@ hint, above the inputs.
 - `Diameter and normalisation`
   - Type: Closed part, its summary naming what it holds: "Defaults",
     "Diameter 24 px · normalisation of 1 channel"
-  - Notes: Holds Normalisation and `Diameter`
+  - Notes: Holds Normalisation and `Diameter`. Named `Normalisation` for
+    StarDist, which has no diameter
 - Normalisation
   - Type: Two numbers per channel, low and high
-  - Notes: Each channel's 1st and 99th percentiles over the whole image,
-    read when `Run` first starts; editable after
+  - Notes: Each channel's 1st and 99th percentiles over the whole image
+    (StarDist: 1st and 99.8th), read when `Run` first starts; editable after
 - `Diameter`
   - Type: Number, px, blank for none
   - Default: Blank (no resize, as Cellpose 4)
+  - Notes: Cellpose-SAM only
 - `Run`
   - Type: Button, then a question, progress and `Cancel`
-  - Notes: The first run asks "Cellpose-SAM downloads 617 MB once.
-    Download?"; progress names the step and the tile. Screen readers hear
-    the step, and its progress every 10%. With no channel in any input,
+  - Notes: The first run of each model asks "Cellpose-SAM downloads 617 MB
+    once…" or "StarDist downloads 6 MB once…", "…Download?"; progress names
+    the step and the tile. Screen readers hear the step, and its progress
+    every 10%. With no channel in any input,
     "Add a channel to an input to run." under it says why it is off. A
     download or read that gets no answer says what to check: for the
     weights, the network and that huggingface.co and hf.co can be reached
@@ -404,13 +416,15 @@ hint, above the inputs.
   - Type: Checkbox, count and `x`; `Preview colour`, labelled on screen; a
     summary
   - Notes: "324 cells · 1,536 × 512 px at level 0 · Cellpose-SAM 14.5 s, 24
+    tiles", "1,240 cells · 1,270 × 1,377 px at level 1 · StarDist 1.7 s, 4
     tiles"; a notice, announced, when the inputs, region, level,
     normalisation or diameter changed since the run. The preview is cyan
     until `Preview colour` changes it, which shows on H&E and fluorescence
     and apart from the imported segmentation's green
 - `Compare with`
   - Type: Select: Cells, Nuclei
-  - Default: Cells
+  - Default: Cells for Cellpose-SAM; Nuclei for StarDist where the run has
+    them
   - Notes: On a Xenium or Atera run; Nuclei where the run has them. Shown
     with two choices
 - Agreement line
@@ -427,19 +441,26 @@ hint, above the inputs.
     measures it
 - `Download Mask`
   - Type: Button
-  - Notes: The preview's label mask at its level as `cellpose_masks.npy`
-    (uint32, the region's rows and columns)
+  - Notes: The preview's label mask at its level as `cellpose_masks.npy` or
+    `stardist_masks.npy` (uint32, the region's rows and columns)
 - `Thresholds`
   - Type: Part, its summary naming the thresholds changed: "Defaults",
-    "Flow 0.6 · minimum size 30 px"
+    "Flow 0.6 · minimum size 30 px", "Probability 0.6 · overlap 0.4"
   - Notes: Closed until there is a preview to tune, then open, unless opened
     or closed by hand
 - `Flow threshold`, `Cell probability threshold`, `Minimum size`,
   `Iterations`
   - Type: Numbers
   - Default: 0.4, 0, 15 px, blank (Cellpose's default for the diameter)
-  - Notes: A change recomputes the masks from the last run's network output
-    without running the network again
+  - Notes: Cellpose-SAM's. A change recomputes the masks from the last
+    run's network output without running the network again
+- `Probability threshold`, `Overlap threshold`
+  - Type: Numbers, 0.1 to 0.99 and 0.01 to 0.99
+  - Default: StarDist's own for the model, 0.479 and 0.3
+  - Notes: StarDist's. A nucleus less probable than the first is dropped,
+    and one that overlaps a more probable one by more than the second share
+    of the smaller's area. A change reruns only that choice and the drawing,
+    from the nuclei the last run kept above 0.1
 - `Export`
   - Type: Closed part, with a preview
   - Notes: Holds `Copy Script`, `Download Script` and `Download Settings`
@@ -447,15 +468,19 @@ hint, above the inputs.
   - Type: Buttons
   - Notes: A Python script, saved as "segment_cellpose.py", that segments the whole
     image at the level with the same inputs, fixed normalisation and
-    thresholds, and the same as JSON (`cellpose_settings.json`)
+    thresholds, and the same as JSON (`cellpose_settings.json`). For
+    StarDist, "segment_stardist.py" and `stardist_settings.json`: StarDist
+    0.9.1 on TensorFlow, its tiles cut as the preview's (one per 1,024
+    pixels each way)
 - Model line
   - Type: Text and `Remove Model`
-  - Notes: "Cellpose-SAM (617 MB) is kept in this browser."; `Remove Model`
-    deletes it, as Clear Saved Data does
+  - Notes: "Cellpose-SAM (617 MB) is kept in this browser.", "StarDist (6
+    MB) is kept in this browser."; `Remove Model` deletes the model chosen,
+    and Clear Saved Data both
 
 The preview is drawn as its own outline layer beside an imported
 segmentation; hovering an outline names its label. The link keeps the
-inputs, level, normalisation, diameter and thresholds
+model, inputs, level, normalisation, diameter and thresholds
 ([`segment`](shareable-url.md)), not the region or the preview, and a
 dataset manifest or collection can set them
 ([`defaults.segment`](../dataset-manifest.md#defaults)). They fill the group

@@ -1041,6 +1041,10 @@
         "segment": {
           "type": "object",
           "properties": {
+            "model": {
+              "enum": ["cellpose-sam", "stardist"],
+              "description": "The model the group opens with: Cellpose-SAM (cells) or StarDist's 2D_versatile_fluo (fluorescent nuclei). Default cellpose-sam."
+            },
             "inputs": {
               "type": "array",
               "minItems": 1,
@@ -1062,7 +1066,7 @@
                 "required": ["channels"],
                 "additionalProperties": false
               },
-              "description": "Cellpose-SAM's inputs, up to three. Without them the group starts from the channels that are on."
+              "description": "The model's inputs: up to three for Cellpose-SAM, one for StarDist. Without them the group starts from the channels that are on."
             },
             "level": {
               "type": "integer",
@@ -1083,7 +1087,7 @@
                 "minItems": 2,
                 "maxItems": 2
               },
-              "description": "Each channel's [low, high] in the image's pixel values, by channel name (case-insensitive) or ID. A picked channel without them is normalised by its 1st and 99th percentiles over the whole image."
+              "description": "Each channel's [low, high] in the image's pixel values, by channel name (case-insensitive) or ID. A picked channel without them is normalised by its 1st and 99th percentiles over the whole image (99.8th for StarDist)."
             },
             "flowThreshold": {
               "type": "number",
@@ -1105,6 +1109,18 @@
               "type": "integer",
               "minimum": 1,
               "description": "Cellpose's niter. Without it, Cellpose's default for the diameter."
+            },
+            "probThreshold": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 0.99,
+              "description": "StarDist's prob_thresh. Default 0.479071463157368, the model's own."
+            },
+            "nmsThreshold": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 0.99,
+              "description": "StarDist's nms_thresh. Default 0.3, the model's own."
             }
           },
           "additionalProperties": false,

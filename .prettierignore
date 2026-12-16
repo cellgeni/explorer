@@ -10,6 +10,8 @@ package-lock.json
 src/test/fixtures/anndata-zarr/
 src/test/fixtures/spatialdata/image_cells.zarr/
 src/test/fixtures/spatialdata/image_layers.zarr/
+# Written by src/test/fixtures/stardist/make_fixtures.py; kept as written.
+src/test/fixtures/stardist/fixtures.json
 
 # Python (src/python): virtual environment, caches and uv's lock file.
 .venv/

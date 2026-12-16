@@ -1104,7 +1104,9 @@ in a second or two without running the model again. `Use as Segmentation`
 makes it the image's segmentation, and `Copy Script` gives a Python script
 that runs Cellpose 4 on the whole image with the same inputs and settings. A
 shared link keeps the inputs and settings; it fills the group without
-running the model. See
+running the model. `Model` also offers StarDist, for nuclei in one
+fluorescence channel: it runs in every browser, on the CPU, downloads 6 MB
+once, and its script runs StarDist 0.9.1. See
 [Segment Region](./image-only-and-geojson.md#segment-region).
 
 On a Xenium or Atera run, the Segmentation section holds `Segment Region`
@@ -1112,7 +1114,7 @@ alone, on the run's morphology image. After a run it reads the run's own
 cells in the region and says how well the preview agrees with them: how
 many pair up (IoU at least 0.5), the F1 and median IoU, and how many of the
 run's cells the preview splits or merges. `Compare with` switches to the
-run's nuclei. See
+run's nuclei, where StarDist's preview starts. See
 [On A Xenium Or Atera Run](./ui-reference/layer-panel.md#on-a-xenium-or-atera-run).
 
 ## Diagnostics

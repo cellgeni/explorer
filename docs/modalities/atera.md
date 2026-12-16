@@ -460,9 +460,10 @@ which covers the 2D channel files only. On the reference run the switch took
 
 ### Segment Region
 
-The Segmentation section runs Cellpose-SAM on a region of the morphology
-image, including from a zipped run, and matches its preview with the run's
-cells or nuclei from `cells.zarr.zip` (plan 45, M3; see
+The Segmentation section runs Cellpose-SAM or StarDist on a region of the
+morphology image, including from a zipped run, and matches its preview with
+the run's cells or nuclei from `cells.zarr.zip` (plan 45, M3, and plan 46;
+see
 [Layer panel › On A Xenium Or Atera Run](../ui-reference/layer-panel.md#on-a-xenium-or-atera-run)).
 On the breast cancer run, a 1,106 × 1,199 px region at level 0 on DAPI gave
 631 cells in 23.7 s; against the run's 697 cells, 480 matched (F1 0.72,

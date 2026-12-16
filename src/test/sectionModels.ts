@@ -39,6 +39,8 @@ import type { DatasetLibraryModel } from '../features/start/datasetLibraryModel'
 import { DEFAULT_EXAMPLES_INDEX_URL } from '../features/start/examplesIndex'
 import type { SegmentRegionModel } from '../features/segmentation/useSegmentRegion'
 import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../segmentation/cellposeSettings'
+import { DEFAULT_STARDIST_MASK_SETTINGS } from '../segmentation/stardistSettings'
+import { SEGMENT_MODEL_OPTIONS } from '../features/segmentation/segmentRegionModel'
 import type { ToolGroupModel, TopBarModel } from '../features/shell/topBarModel'
 import { toolOptions } from '../features/shell/topBarModel'
 
@@ -648,12 +650,15 @@ export function testDatasetLibraryModel(
   }
 }
 
-// Segment Region (plan 45): an image's group with one channel picked, ready
-// to run.
+// Segment Region (plan 45; plan 46): an image's group with one channel
+// picked, ready to run Cellpose-SAM.
 export function testSegmentRegionModel(
   changes: Partial<SegmentRegionModel> = {},
 ): SegmentRegionModel {
   return {
+    modelOptions: SEGMENT_MODEL_OPTIONS,
+    modelId: 'cellpose-sam',
+    onModelChange: vi.fn(),
     unsupported: null,
     channelOptions: [
       { key: 'dapi', label: 'DAPI' },
@@ -678,6 +683,8 @@ export function testSegmentRegionModel(
     onDiameterChange: vi.fn(),
     masks: DEFAULT_CELLPOSE_MASK_SETTINGS,
     onMasksChange: vi.fn(),
+    stardistMasks: DEFAULT_STARDIST_MASK_SETTINGS,
+    onStardistMasksChange: vi.fn(),
     status: { kind: 'idle' },
     onRun: vi.fn(),
     onConfirm: vi.fn(),

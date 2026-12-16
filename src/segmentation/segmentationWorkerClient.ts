@@ -1,19 +1,18 @@
-import type { KeptFlows, LabelMask } from '../workers/segmentationCore'
+import type { KeptOutput, LabelMask } from '../workers/segmentationCore'
 import type {
   KeyedSegmentAgreement,
   PreviewOutlines,
   SegmentationWorkerRequest,
   SegmentationWorkerResponse,
 } from '../workers/segmentationMessages'
-import type {
-  CellposeInputSpec,
-  CellposeMaskSettings,
-  ChannelNormalisation,
-} from './cellposeSettings'
+import type { ChannelNormalisation } from './cellposeSettings'
 import type { ReferenceOutlines } from './segmentAgreement'
+import type { SegmentInputSpec, SegmentMaskSettings } from './segmentModels'
+import type { StardistCandidates } from './stardistTiling'
 
 // The segmentation worker's client (plan 45, D9): one worker while a preview
-// is open, which keeps the network's flows for the last run (D11). Where
+// is open, which keeps the network's output for the last run (plan 45, D11;
+// plan 46, D7). Where
 // there is no Worker (Vitest's jsdom) the same work runs on this thread.
 
 export interface SegmentationWorkerClient {
@@ -25,9 +24,11 @@ export interface SegmentationWorkerClient {
   // Moves the channels' arrays to the worker.
   buildInputs(
     channels: ReadonlyMap<string, Float32Array>,
-    inputs: readonly CellposeInputSpec[],
+    inputs: readonly SegmentInputSpec[],
     normalisation: Readonly<Record<string, ChannelNormalisation>>,
     pixelCount: number,
+    // Inputs to a pixel: three for Cellpose-SAM, one for StarDist.
+    channelCount: number,
   ): Promise<Float32Array>
   // Moves the flows to the worker, replacing the last run's.
   keepFlows(
@@ -36,8 +37,14 @@ export interface SegmentationWorkerClient {
     height: number,
     niter: number,
   ): Promise<void>
+  // Moves StarDist's candidates to the worker, replacing the last run's.
+  keepCandidates(
+    candidates: StardistCandidates,
+    width: number,
+    height: number,
+  ): Promise<void>
   masks(
-    settings: CellposeMaskSettings,
+    settings: SegmentMaskSettings,
     shapes: readonly Float64Array[] | null,
   ): Promise<PreviewOutlines>
   // The label mask behind the last masks' outlines.
@@ -125,9 +132,10 @@ class WorkerClient implements SegmentationWorkerClient {
 
   async buildInputs(
     channels: ReadonlyMap<string, Float32Array>,
-    inputs: readonly CellposeInputSpec[],
+    inputs: readonly SegmentInputSpec[],
     normalisation: Readonly<Record<string, ChannelNormalisation>>,
     pixelCount: number,
+    channelCount: number,
   ): Promise<Float32Array> {
     const response = await this.request(
       {
@@ -136,6 +144,7 @@ class WorkerClient implements SegmentationWorkerClient {
         inputs,
         normalisation,
         pixelCount,
+        channelCount,
       },
       [...channels.values()].map((values) => values.buffer),
     )
@@ -151,8 +160,17 @@ class WorkerClient implements SegmentationWorkerClient {
     ])
   }
 
+  async keepCandidates(candidates: StardistCandidates, width: number, height: number) {
+    const { prob, dist, points } = candidates
+    await this.request({ type: 'keep-candidates', prob, dist, points, width, height }, [
+      prob.buffer,
+      dist.buffer,
+      points.buffer,
+    ])
+  }
+
   async masks(
-    settings: CellposeMaskSettings,
+    settings: SegmentMaskSettings,
     shapes: readonly Float64Array[] | null,
   ): Promise<PreviewOutlines> {
     const response = await this.request({ type: 'masks', settings, shapes }, [])
@@ -216,7 +234,7 @@ class WorkerClient implements SegmentationWorkerClient {
 // The worker's work on this thread, loaded when first used, so the main
 // bundle does not carry it.
 class SameThreadClient implements SegmentationWorkerClient {
-  private kept: KeptFlows | null = null
+  private kept: KeptOutput | null = null
 
   async normalise(samples: ReadonlyMap<string, Float32Array>, low: number, high: number) {
     const { normaliseSamples } = await import('../workers/segmentationCore')
@@ -225,12 +243,19 @@ class SameThreadClient implements SegmentationWorkerClient {
 
   async buildInputs(
     channels: ReadonlyMap<string, Float32Array>,
-    inputs: readonly CellposeInputSpec[],
+    inputs: readonly SegmentInputSpec[],
     normalisation: Readonly<Record<string, ChannelNormalisation>>,
     pixelCount: number,
+    channelCount: number,
   ) {
     const { buildInputs } = await import('../workers/segmentationCore')
-    return buildInputs(Object.fromEntries(channels), inputs, normalisation, pixelCount)
+    return buildInputs(
+      Object.fromEntries(channels),
+      inputs,
+      normalisation,
+      pixelCount,
+      channelCount,
+    )
   }
 
   async keepFlows(flows: Float32Array, width: number, height: number, niter: number) {
@@ -238,12 +263,18 @@ class SameThreadClient implements SegmentationWorkerClient {
     this.kept = new KeptFlows(flows, width, height, niter)
   }
 
-  masks(settings: CellposeMaskSettings, shapes: readonly Float64Array[] | null) {
+  async keepCandidates(candidates: StardistCandidates, width: number, height: number) {
+    const { KeptCandidates } = await import('../workers/segmentationCore')
+    this.kept = new KeptCandidates(candidates, width, height)
+  }
+
+  async masks(settings: SegmentMaskSettings, shapes: readonly Float64Array[] | null) {
     if (this.kept === null) {
-      return Promise.reject(new Error('Run the model before computing masks.'))
+      throw new Error('Run the model before computing masks.')
     }
 
-    return Promise.resolve(this.kept.masks(settings, shapes))
+    const { keptMasks } = await import('../workers/segmentationCore')
+    return keptMasks(this.kept, settings, shapes)
   }
 
   labelMask() {

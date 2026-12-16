@@ -12,15 +12,10 @@ import type {
   CellposeSegmenter,
   CellposeSegmenterFactory,
 } from '../../segmentation/cellposeSegmenter'
-import {
-  CELLPOSE_HIGH_PERCENTILE,
-  CELLPOSE_LOW_PERCENTILE,
-  CELLPOSE_SAM_MODEL,
-  type CellposeInputSpec,
-  type CellposeMaskSettings,
-  type CellposeNetworkSettings,
-  type ChannelNormalisation,
-  type InputMerge,
+import type {
+  CellposeMaskSettings,
+  ChannelNormalisation,
+  InputMerge,
 } from '../../segmentation/cellposeSettings'
 import {
   levelRect,
@@ -40,6 +35,15 @@ import {
   createSegmentationWorkerClient,
   type SegmentationWorkerClient,
 } from '../../segmentation/segmentationWorkerClient'
+import type {
+  StardistSegmenter,
+  StardistSegmenterFactory,
+} from '../../segmentation/stardistSegmenter'
+import {
+  stardistPythonScript,
+  stardistSettingsJson,
+} from '../../segmentation/stardistScript'
+import type { StardistMaskSettings } from '../../segmentation/stardistSettings'
 import { npyUint32Bytes } from '../../numpy/npyFormat'
 import { isAbortError } from '../../utils/abort'
 import type { PreviewOutlines } from '../../workers/segmentationMessages'
@@ -59,10 +63,12 @@ import {
 import { resolveSegmentSettings, segmentSettingsForLink } from './segmentLinkModel'
 import {
   buildCellposeExport,
+  buildStardistExport,
   defaultSegmentInputs,
   DEFAULT_PREVIEW_COLOR,
   missingNormalisation,
   previewBoundaryData,
+  previewLabel,
   previewGeoJson,
   previewSummary,
   regionChannelsFor,
@@ -75,16 +81,25 @@ import {
   segmentRegionOptions,
   sameMaskSettings,
   sameNetworkSettings,
+  SEGMENT_MODEL_OPTIONS,
   VIEW_REGION,
   type RegionSizeDecision,
   type SegmentChannelOption,
   type SegmentRun,
   type SegmentRunStage,
 } from './segmentRegionModel'
+import {
+  SEGMENT_MODELS,
+  type SegmentInputSpec,
+  type SegmentMaskSettings,
+  type SegmentModelId,
+  type SegmentNetworkSettings,
+} from '../../segmentation/segmentModels'
 
-// Segment Region (plan 45): Cellpose-SAM on a region of the open image, its
-// cells drawn as a preview beside an imported segmentation or matched with a
-// run's own cells (M3), its settings exported for the whole image.
+// Segment Region (plan 45; plan 46): Cellpose-SAM or StarDist on a region of
+// the open image, its cells drawn as a preview beside an imported
+// segmentation or matched with a run's own cells (M3), its settings exported
+// for the whole image.
 
 export type SegmentRunStatus =
   | { readonly kind: 'idle' }
@@ -103,6 +118,8 @@ export type SegmentRunStatus =
 
 export interface SegmentRegionResult {
   readonly cellCount: number
+  // The preview's name, after the model that ran.
+  readonly previewLabel: string
   readonly summary: string
   // The settings the network ran with differ from those now set.
   readonly stale: boolean
@@ -111,9 +128,16 @@ export interface SegmentRegionResult {
 }
 
 export interface SegmentRegionModel {
+  // The model choice (plan 46, D1).
+  readonly modelOptions: readonly {
+    readonly value: SegmentModelId
+    readonly label: string
+  }[]
+  readonly modelId: SegmentModelId
+  readonly onModelChange: (model: SegmentModelId) => void
   readonly unsupported: string | null
   readonly channelOptions: readonly { readonly key: string; readonly label: string }[]
-  readonly inputs: readonly CellposeInputSpec[]
+  readonly inputs: readonly SegmentInputSpec[]
   readonly onAddInputChannel: (input: number, key: string) => void
   readonly onRemoveInputChannel: (input: number, key: string) => void
   readonly onInputMergeChange: (input: number, merge: InputMerge) => void
@@ -141,8 +165,12 @@ export interface SegmentRegionModel {
   ) => void
   readonly diameter: number | null
   readonly onDiameterChange: (diameter: number | null) => void
+  // Cellpose-SAM's thresholds.
   readonly masks: CellposeMaskSettings
   readonly onMasksChange: (masks: Partial<CellposeMaskSettings>) => void
+  // StarDist's thresholds.
+  readonly stardistMasks: StardistMaskSettings
+  readonly onStardistMasksChange: (masks: Partial<StardistMaskSettings>) => void
   readonly status: SegmentRunStatus
   readonly onRun: () => void
   readonly onConfirm: () => void
@@ -211,8 +239,9 @@ export interface UseSegmentRegionInput {
   // image source.
   readonly runSegmentation?: RunSegmentation | null
   readonly createSegmenter: CellposeSegmenterFactory
-  // Why this browser cannot run the model, or null when it can.
+  // Why this browser cannot run Cellpose-SAM, or null when it can.
   readonly unsupportedReason: () => string | null
+  readonly createStardistSegmenter: StardistSegmenterFactory
   readonly appendDebugEvent: AppendDebugEvent
   readonly createWorkerClient?: () => SegmentationWorkerClient
   readonly copyText?: (text: string) => Promise<void>
@@ -227,7 +256,15 @@ const NO_BOUNDARIES: readonly CellBoundaryDatum[] = []
 // Shared, so that resetting a group already reset renders nothing.
 const IDLE: SegmentRunStatus = { kind: 'idle' }
 const NO_NORMALISATION: Readonly<Record<string, ChannelNormalisation>> = {}
+// Each model's inputs and normalisation, as the user set or a run computed
+// them (plan 46, D6).
+type PerModel<Value> = Readonly<Partial<Record<SegmentModelId, Value>>>
+const NO_MODEL_INPUTS: PerModel<readonly SegmentInputSpec[]> = {}
+const NO_MODEL_NORMALISATION: PerModel<Readonly<Record<string, ChannelNormalisation>>> =
+  {}
+const NO_MODELS: PerModel<boolean> = {}
 const NO_CHANGES: Partial<CellposeMaskSettings> = {}
+const NO_STARDIST_CHANGES: Partial<StardistMaskSettings> = {}
 const NO_KINDS: readonly RunOutlineKind[] = []
 const READING: SegmentComparison = { kind: 'reading' }
 // Thresholds settle before the masks are computed again.
@@ -238,7 +275,7 @@ interface PreviewResult {
   // Counts the runs, naming the run's outlines in the worker (D21).
   readonly serial: number
   readonly outlines: PreviewOutlines
-  readonly masks: CellposeMaskSettings
+  readonly masks: SegmentMaskSettings
 }
 
 // The match of a run's preview with outlines read for it, under the key
@@ -262,6 +299,7 @@ export function useSegmentRegion({
   runSegmentation = null,
   createSegmenter,
   unsupportedReason,
+  createStardistSegmenter,
   appendDebugEvent,
   createWorkerClient = createSegmentationWorkerClient,
   copyText = copyToClipboard,
@@ -280,10 +318,7 @@ export function useSegmentRegion({
     try {
       return { levels: regionLevels(firstLoader), levelsError: null }
     } catch (cause) {
-      return {
-        levels: [],
-        levelsError: `This image's levels cannot be read for Cellpose-SAM: ${readErrorMessage(cause)}`,
-      }
+      return { levels: [], levelsError: readErrorMessage(cause) }
     }
   }, [firstLoader])
   // What the link, manifest or collection sets, for this image. Nothing is
@@ -298,18 +333,23 @@ export function useSegmentRegion({
     [channelOptions, levels.length, linkSettings],
   )
   // The user's changes; null (undefined for the diameter, which can be
-  // cleared) where the group keeps the linked or starting value.
-  const [chosenInputs, setChosenInputs] = useState<readonly CellposeInputSpec[] | null>(
-    null,
-  )
-  const explicitInputs = chosenInputs ?? linked.inputs
+  // cleared) where the group keeps the linked or starting value. The link's
+  // inputs and normalisation are its model's (plan 46, D13).
+  const [chosenModel, setChosenModel] = useState<SegmentModelId | null>(null)
+  const modelId = chosenModel ?? linked.model
+  const modelInfo = SEGMENT_MODELS[modelId]
+  const linkedModel = modelId === linked.model
+  const [chosenInputs, setChosenInputs] = useState(NO_MODEL_INPUTS)
+  const explicitInputs = chosenInputs[modelId] ?? (linkedModel ? linked.inputs : null)
   const linkNotice =
     linked.missing.length > 0
       ? `The link or manifest names what this image does not have: ${linked.missing.join(', ')}.`
       : null
   const inputs = useMemo(
-    () => explicitInputs ?? defaultSegmentInputs(channelOptions, enabledChannelIds),
-    [channelOptions, explicitInputs, enabledChannelIds],
+    () =>
+      explicitInputs ??
+      defaultSegmentInputs(channelOptions, enabledChannelIds, modelInfo.inputCount),
+    [channelOptions, explicitInputs, enabledChannelIds, modelInfo.inputCount],
   )
   const [chosenRegion, setChosenRegion] = useState<string | null>(null)
   const newestShape = shapes[0]?.id ?? null
@@ -323,16 +363,24 @@ export function useSegmentRegion({
   const [chosenDiameter, setChosenDiameter] = useState<number | null | undefined>(
     undefined,
   )
-  const diameter = chosenDiameter === undefined ? linked.diameter : chosenDiameter
-  // Computed by a run or edited, over the linked values.
-  const [chosenNormalisation, setChosenNormalisation] =
-    useState<Readonly<Record<string, ChannelNormalisation>>>(NO_NORMALISATION)
+  // Cellpose-SAM's alone (plan 46, D6).
+  const diameter =
+    modelId !== 'cellpose-sam'
+      ? null
+      : chosenDiameter === undefined
+        ? linked.diameter
+        : chosenDiameter
+  // Computed by a run or edited, over the linked values; each model's own, as
+  // each normalises by its own percentiles.
+  const [chosenNormalisation, setChosenNormalisation] = useState(NO_MODEL_NORMALISATION)
+  const linkedNormalisation = linkedModel ? linked.normalisation : NO_NORMALISATION
+  const modelNormalisation = chosenNormalisation[modelId]
   const normalisation = useMemo(
     () =>
-      chosenNormalisation === NO_NORMALISATION
-        ? linked.normalisation
-        : { ...linked.normalisation, ...chosenNormalisation },
-    [chosenNormalisation, linked.normalisation],
+      modelNormalisation === undefined
+        ? linkedNormalisation
+        : { ...linkedNormalisation, ...modelNormalisation },
+    [linkedNormalisation, modelNormalisation],
   )
   const [maskChanges, setMaskChanges] =
     useState<Partial<CellposeMaskSettings>>(NO_CHANGES)
@@ -341,35 +389,63 @@ export function useSegmentRegion({
       maskChanges === NO_CHANGES ? linked.masks : { ...linked.masks, ...maskChanges },
     [linked.masks, maskChanges],
   )
+  const [stardistChanges, setStardistChanges] =
+    useState<Partial<StardistMaskSettings>>(NO_STARDIST_CHANGES)
+  const stardistMasks = useMemo(
+    () =>
+      stardistChanges === NO_STARDIST_CHANGES
+        ? linked.stardist
+        : { ...linked.stardist, ...stardistChanges },
+    [linked.stardist, stardistChanges],
+  )
+  const maskSettings: SegmentMaskSettings = useMemo(
+    () =>
+      modelId === 'stardist'
+        ? { model: 'stardist', ...stardistMasks }
+        : { model: 'cellpose-sam', ...masks },
+    [masks, modelId, stardistMasks],
+  )
   const [status, setStatus] = useState<SegmentRunStatus>(IDLE)
   const [result, setResult] = useState<PreviewResult | null>(null)
   const [updating, setUpdating] = useState(false)
   const [previewShown, setPreviewShown] = useState(true)
   const [previewColor, setPreviewColor] = useState(DEFAULT_PREVIEW_COLOR)
-  const [modelKept, setModelKept] = useState<boolean | null>(null)
-  // WebGPU without an adapter, found before the download is offered.
+  // Whether each model is kept in this browser, once known.
+  const [keptModels, setKeptModels] = useState(NO_MODELS)
+  const modelKept = keptModels[modelId] ?? null
+  // WebGPU without an adapter, found before Cellpose-SAM's download is
+  // offered.
   const [adapterProblem, setAdapterProblem] = useState<string | null>(null)
-  const [downloadConfirmed, setDownloadConfirmed] = useState(false)
+  const [confirmedDownloads, setConfirmedDownloads] = useState(NO_MODELS)
+  const downloadConfirmed = confirmedDownloads[modelId] === true
   const [sizeConfirmed, setSizeConfirmed] = useState<string | null>(null)
   const [confirmingReplace, setConfirmingReplace] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [chosenCompare, setChosenCompare] = useState<RunOutlineKind | null>(null)
   const compareKinds = runSegmentation?.kinds ?? NO_KINDS
+  // StarDist finds nuclei, so it is matched with them first (plan 46, D12).
   const compare =
     chosenCompare !== null && compareKinds.includes(chosenCompare)
       ? chosenCompare
-      : (compareKinds[0] ?? null)
+      : modelId === 'stardist' && compareKinds.includes('nuclei')
+        ? 'nuclei'
+        : (compareKinds[0] ?? null)
   const [keyedComparison, setKeyedComparison] = useState<KeyedComparison | null>(null)
   const runSerialRef = useRef(0)
   const runAbortRef = useRef<AbortController | null>(null)
   const workerRef = useRef<SegmentationWorkerClient | null>(null)
   const segmenterRef = useRef<CellposeSegmenter | null>(null)
+  const stardistRef = useRef<StardistSegmenter | null>(null)
   const maskRequestRef = useRef(0)
 
   const segmenter = useCallback((): CellposeSegmenter => {
     segmenterRef.current ??= createSegmenter()
     return segmenterRef.current
   }, [createSegmenter])
+  const stardistSegmenter = useCallback((): StardistSegmenter => {
+    stardistRef.current ??= createStardistSegmenter()
+    return stardistRef.current
+  }, [createStardistSegmenter])
   const worker = useCallback((): SegmentationWorkerClient => {
     workerRef.current ??= createWorkerClient()
     return workerRef.current
@@ -383,13 +459,17 @@ export function useSegmentRegion({
     workerRef.current = null
     segmenterRef.current?.dispose()
     segmenterRef.current = null
+    stardistRef.current?.dispose()
+    stardistRef.current = null
     maskRequestRef.current += 1
-    setChosenInputs(null)
+    setChosenModel(null)
+    setChosenInputs(NO_MODEL_INPUTS)
     setChosenRegion(null)
     setChosenLevel(null)
     setChosenDiameter(undefined)
-    setChosenNormalisation(NO_NORMALISATION)
+    setChosenNormalisation(NO_MODEL_NORMALISATION)
     setMaskChanges(NO_CHANGES)
+    setStardistChanges(NO_STARDIST_CHANGES)
     setStatus(IDLE)
     setResult(null)
     setUpdating(false)
@@ -402,46 +482,54 @@ export function useSegmentRegion({
   const imageUrl = image?.url ?? null
   useEffect(() => reset, [reset, imageUrl])
 
-  const unsupported = useMemo(
-    () =>
-      image === null ? null : (levelsError ?? unsupportedReason() ?? adapterProblem),
-    [adapterProblem, image, levelsError, unsupportedReason],
-  )
+  // StarDist runs on the CPU in every browser the viewer supports (plan 46,
+  // D5); Cellpose-SAM needs WebGPU.
+  const unsupported = useMemo(() => {
+    if (image === null) return null
+    if (levelsError !== null) {
+      return `This image's levels cannot be read for ${modelInfo.name}: ${levelsError}`
+    }
+    return modelId === 'cellpose-sam' ? (unsupportedReason() ?? adapterProblem) : null
+  }, [adapterProblem, image, levelsError, modelId, modelInfo.name, unsupportedReason])
 
-  // Whether the model is kept and WebGPU has an adapter, once there is an
-  // image to segment.
+  // Whether the model is kept and, for Cellpose-SAM, whether WebGPU has an
+  // adapter, once there is an image to segment.
   useEffect(() => {
     if (image === null || unsupported !== null) return
 
     let current = true
-    segmenter()
-      .adapterProblem()
-      .then(
-        (problem) => {
-          if (current && problem !== null) setAdapterProblem(problem)
-        },
-        (cause: unknown) => {
-          if (current) setAdapterProblem(readErrorMessage(cause))
-        },
-      )
-    segmenter()
-      .isModelKept()
-      .then(
-        (kept) => {
-          if (current) setModelKept(kept)
-        },
-        (cause: unknown) => {
-          if (current)
-            setNotice(
-              `Could not tell whether the model is kept: ${readErrorMessage(cause)}`,
-            )
-        },
-      )
+    const forModel = modelId
+
+    if (forModel === 'cellpose-sam') {
+      segmenter()
+        .adapterProblem()
+        .then(
+          (problem) => {
+            if (current && problem !== null) setAdapterProblem(problem)
+          },
+          (cause: unknown) => {
+            if (current) setAdapterProblem(readErrorMessage(cause))
+          },
+        )
+    }
+
+    const runner = forModel === 'stardist' ? stardistSegmenter() : segmenter()
+    runner.isModelKept().then(
+      (kept) => {
+        if (current) setKeptModels((models) => ({ ...models, [forModel]: kept }))
+      },
+      (cause: unknown) => {
+        if (current)
+          setNotice(
+            `Could not tell whether the model is kept: ${readErrorMessage(cause)}`,
+          )
+      },
+    )
 
     return () => {
       current = false
     }
-  }, [image, segmenter, unsupported])
+  }, [image, modelId, segmenter, stardistSegmenter, unsupported])
 
   const levelInfo: RegionLevel | undefined = levels[level] ?? levels[0]
   const area = useMemo(
@@ -479,8 +567,9 @@ export function useSegmentRegion({
     [image],
   )
   const pickedKeys = useMemo(() => inputChannels(inputs), [inputs])
-  const network: CellposeNetworkSettings = useMemo(
+  const network: SegmentNetworkSettings = useMemo(
     () => ({
+      model: modelId,
       inputs,
       normalisation: Object.fromEntries(
         pickedKeys.flatMap((key) => {
@@ -490,11 +579,11 @@ export function useSegmentRegion({
       ),
       diameter,
     }),
-    [diameter, inputs, normalisation, pickedKeys],
+    [diameter, inputs, modelId, normalisation, pickedKeys],
   )
 
   const runMasks = useCallback(
-    (run: SegmentRun, settings: CellposeMaskSettings, client: SegmentationWorkerClient) =>
+    (run: SegmentRun, settings: SegmentMaskSettings, client: SegmentationWorkerClient) =>
       client.masks(settings, run.shapes),
     [],
   )
@@ -522,9 +611,10 @@ export function useSegmentRegion({
     const runRegion = region
     const runShapes = regionShapeRings(area, frame, rect, levelInfo)
     const runPlane = plane
-    const settings = masks
+    const runModel = modelId
+    const info = SEGMENT_MODELS[runModel]
+    const settings = maskSettings
     const client = worker()
-    const model = segmenter()
     const stillCurrent = () => runAbortRef.current === controller
     runSerialRef.current += 1
     const serial = runSerialRef.current
@@ -553,8 +643,8 @@ export function useSegmentRegion({
         )
         const computed = await client.normalise(
           samples,
-          CELLPOSE_LOW_PERCENTILE,
-          CELLPOSE_HIGH_PERCENTILE,
+          info.lowPercentile,
+          info.highPercentile,
         )
         const found: Record<string, ChannelNormalisation> = {}
 
@@ -573,7 +663,10 @@ export function useSegmentRegion({
         currentNormalisation = { ...currentNormalisation, ...found }
 
         if (!stillCurrent()) return
-        setChosenNormalisation((current) => ({ ...current, ...found }))
+        setChosenNormalisation((current) => ({
+          ...current,
+          [runModel]: { ...current[runModel], ...found },
+        }))
       }
 
       setStatus({
@@ -606,53 +699,86 @@ export function useSegmentRegion({
         inputs,
         currentNormalisation,
         width * height,
+        info.inputCount,
       )
-      const runNetwork: CellposeNetworkSettings = {
+      const runNetwork: SegmentNetworkSettings = {
+        model: runModel,
         inputs,
         normalisation: currentNormalisation,
         diameter,
       }
       setStatus({
         kind: 'running',
-        step: `Loading ${CELLPOSE_SAM_MODEL.name}`,
-        detail: `Loading ${CELLPOSE_SAM_MODEL.name}`,
+        step: `Loading ${info.name}`,
+        detail: `Loading ${info.name}`,
       })
       stage = 'model'
-      const flows = await model.predictFlows(input, width, height, {
-        diameter,
+      const progress = {
         signal,
-        onDownload: (loaded, total) => {
+        onDownload: (loaded: number, total: number | null) => {
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
-              step: `Downloading ${CELLPOSE_SAM_MODEL.name}`,
-              detail: `Downloading ${CELLPOSE_SAM_MODEL.name}: ${formatMegabytes(loaded)} of ${formatMegabytes(total ?? CELLPOSE_SAM_MODEL.bytes)}`,
-              progress: loaded / (total ?? CELLPOSE_SAM_MODEL.bytes),
+              step: `Downloading ${info.name}`,
+              detail: `Downloading ${info.name}: ${formatMegabytes(loaded)} of ${formatMegabytes(total ?? info.bytes)}`,
+              progress: loaded / (total ?? info.bytes),
             })
           }
         },
-        onTile: (done, total) => {
+        onTile: (done: number, total: number) => {
           if (stillCurrent()) {
             setStatus({
               kind: 'running',
-              step: `Running ${CELLPOSE_SAM_MODEL.name}`,
-              detail: `Running ${CELLPOSE_SAM_MODEL.name}: tile ${done.toLocaleString()} of ${total.toLocaleString()}`,
+              step: `Running ${info.name}`,
+              detail: `Running ${info.name}: tile ${done.toLocaleString()} of ${total.toLocaleString()}`,
               progress: done / total,
             })
           }
         },
-        onCacheError: (message) => {
+        onCacheError: (message: string) => {
           setNotice(
             `The model could not be kept in this browser, so it downloads again next time: ${message}`,
           )
         },
-      })
+      }
+      const kept = () => {
+        stage = 'masks'
+        setKeptModels((models) => ({ ...models, [runModel]: true }))
+        setStatus({ kind: 'running', step: 'Computing masks', detail: 'Computing masks' })
+      }
+      let tiles: number
+      let networkMs: number
 
-      if (!stillCurrent()) return
-      stage = 'masks'
-      setModelKept(true)
-      setStatus({ kind: 'running', step: 'Computing masks', detail: 'Computing masks' })
-      await client.keepFlows(flows.flows, flows.width, flows.height, flows.niter)
+      if (runModel === 'stardist') {
+        const prediction = await stardistSegmenter().predictCandidates(
+          input,
+          width,
+          height,
+          progress,
+        )
+
+        if (!stillCurrent()) return
+        kept()
+        await client.keepCandidates(
+          prediction.candidates,
+          prediction.width,
+          prediction.height,
+        )
+        tiles = prediction.tiles
+        networkMs = prediction.networkMs
+      } else {
+        const flows = await segmenter().predictFlows(input, width, height, {
+          diameter,
+          ...progress,
+        })
+
+        if (!stillCurrent()) return
+        kept()
+        await client.keepFlows(flows.flows, flows.width, flows.height, flows.niter)
+        tiles = flows.tiles
+        networkMs = flows.totalMs
+      }
+
       const segmentRun: SegmentRun = {
         network: runNetwork,
         level: runLevel,
@@ -660,8 +786,8 @@ export function useSegmentRegion({
         plane: runPlane,
         regionChoice: runRegion,
         shapes: runShapes,
-        tiles: flows.tiles,
-        networkMs: flows.totalMs,
+        tiles,
+        networkMs,
       }
       const outlines = await runMasks(segmentRun, settings, client)
 
@@ -679,7 +805,7 @@ export function useSegmentRegion({
       if (!stillCurrent() || isAbortError(cause)) return
 
       runAbortRef.current = null
-      const message = segmentRunErrorMessage(stage, cause, downloading)
+      const message = segmentRunErrorMessage(stage, cause, downloading, info.name)
       setStatus({ kind: 'error', message })
       appendDebugEvent(`Segment Region failed: ${message}`, {
         coalesceKey: 'segment-region',
@@ -695,7 +821,8 @@ export function useSegmentRegion({
     inputs,
     levelInfo,
     levels,
-    masks,
+    maskSettings,
+    modelId,
     modelKept,
     network,
     pickedKeys,
@@ -704,6 +831,7 @@ export function useSegmentRegion({
     region,
     runMasks,
     segmenter,
+    stardistSegmenter,
     worker,
   ])
 
@@ -758,11 +886,11 @@ export function useSegmentRegion({
         return
       }
     } else if (status.kind === 'confirm-download') {
-      setDownloadConfirmed(true)
+      setConfirmedDownloads((models) => ({ ...models, [modelId]: true }))
     }
 
     startRun()
-  }, [downloadConfirmed, modelKept, rectKey, startRun, status.kind, unsupported])
+  }, [downloadConfirmed, modelId, modelKept, rectKey, startRun, status.kind, unsupported])
 
   const onCancel = useCallback(() => {
     runAbortRef.current?.abort()
@@ -770,9 +898,16 @@ export function useSegmentRegion({
     setStatus(IDLE)
   }, [])
 
-  // New thresholds recompute the masks from the kept flows (plan 45, D11).
+  // New thresholds recompute the masks from the kept flows (plan 45, D11) or
+  // candidates (plan 46, D7), for the model that ran.
   useEffect(() => {
-    if (result === null || sameMaskSettings(result.masks, masks)) return
+    if (
+      result === null ||
+      result.masks.model !== maskSettings.model ||
+      sameMaskSettings(result.masks, maskSettings)
+    ) {
+      return
+    }
 
     const request = maskRequestRef.current + 1
     maskRequestRef.current = request
@@ -782,11 +917,16 @@ export function useSegmentRegion({
 
     const timer = setTimeout(() => {
       setUpdating(true)
-      runMasks(result.run, masks, client).then(
+      runMasks(result.run, maskSettings, client).then(
         (outlines) => {
           if (maskRequestRef.current !== request) return
           setUpdating(false)
-          setResult({ run: result.run, serial: result.serial, outlines, masks })
+          setResult({
+            run: result.run,
+            serial: result.serial,
+            outlines,
+            masks: maskSettings,
+          })
 
           if (outlines.agreement !== undefined) {
             setKeyedComparison({
@@ -806,7 +946,7 @@ export function useSegmentRegion({
     return () => {
       clearTimeout(timer)
     }
-  }, [masks, result, runMasks])
+  }, [maskSettings, result, runMasks])
 
   // The run's outlines in the run's region, read once for each run and
   // `Compare with`; the worker matches every mask with them (D21).
@@ -887,6 +1027,7 @@ export function useSegmentRegion({
             result.run.level,
             frame,
             previewColor,
+            previewLabel(result.run.network.model),
           ),
     [frame, previewColor, previewShown, result],
   )
@@ -902,7 +1043,7 @@ export function useSegmentRegion({
     if (result === null || onUseAsSegmentation === null) return
 
     const text = previewGeoJson(result.outlines, result.run.rect, result.run.level)
-    const name = 'cellpose-sam-preview.geojson'
+    const name = `${result.run.network.model}-preview.geojson`
     onUseAsSegmentation({
       url: name,
       file: new Blob([text], { type: 'application/geo+json' }),
@@ -919,17 +1060,48 @@ export function useSegmentRegion({
     )
   }, [appendDebugEvent, clearPreview, onUseAsSegmentation, result])
 
+  // The script and settings of the model that ran, for its thresholds
+  // (plan 45, D13; plan 46, D11).
   const exportFor = useCallback(() => {
     if (result === null || image === null) return null
-    return buildCellposeExport(image.url, result.run, channelOptions, result.masks)
+
+    const { masks: runMasks } = result
+
+    if (runMasks.model === 'stardist') {
+      const settings = buildStardistExport(image.url, result.run, channelOptions, {
+        probThreshold: runMasks.probThreshold,
+        nmsThreshold: runMasks.nmsThreshold,
+      })
+
+      return {
+        script: () => stardistPythonScript(settings),
+        json: () => stardistSettingsJson(settings),
+        scriptName: 'segment_stardist.py',
+        jsonName: 'stardist_settings.json',
+      }
+    }
+
+    const settings = buildCellposeExport(image.url, result.run, channelOptions, {
+      flowThreshold: runMasks.flowThreshold,
+      cellprobThreshold: runMasks.cellprobThreshold,
+      minSize: runMasks.minSize,
+      niter: runMasks.niter,
+    })
+
+    return {
+      script: () => cellposePythonScript(settings),
+      json: () => cellposeSettingsJson(settings),
+      scriptName: 'segment_cellpose.py',
+      jsonName: 'cellpose_settings.json',
+    }
   }, [channelOptions, image, result])
 
   const onCopyScript = useCallback(() => {
-    const settings = exportFor()
+    const exported = exportFor()
 
-    if (settings === null) return
+    if (exported === null) return
 
-    copyText(cellposePythonScript(settings)).then(
+    copyText(exported.script()).then(
       () => {
         setNotice('Script copied.')
       },
@@ -940,22 +1112,22 @@ export function useSegmentRegion({
   }, [copyText, exportFor])
 
   const onDownloadScript = useCallback(() => {
-    const settings = exportFor()
+    const exported = exportFor()
 
-    if (settings === null) return
+    if (exported === null) return
     downloadFile(
-      'segment_cellpose.py',
-      new Blob([cellposePythonScript(settings)], { type: 'text/x-python;charset=utf-8' }),
+      exported.scriptName,
+      new Blob([exported.script()], { type: 'text/x-python;charset=utf-8' }),
     )
   }, [downloadFile, exportFor])
 
   const onDownloadSettings = useCallback(() => {
-    const settings = exportFor()
+    const exported = exportFor()
 
-    if (settings === null) return
+    if (exported === null) return
     downloadFile(
-      'cellpose_settings.json',
-      new Blob([cellposeSettingsJson(settings)], { type: 'application/json' }),
+      exported.jsonName,
+      new Blob([exported.json()], { type: 'application/json' }),
     )
   }, [downloadFile, exportFor])
 
@@ -967,7 +1139,9 @@ export function useSegmentRegion({
     client.labelMask().then(
       ({ mask, width, height }) => {
         downloadFile(
-          'cellpose_masks.npy',
+          result.run.network.model === 'stardist'
+            ? 'stardist_masks.npy'
+            : 'cellpose_masks.npy',
           new Blob([npyUint32Bytes(mask, height, width)], {
             type: 'application/octet-stream',
           }),
@@ -980,33 +1154,40 @@ export function useSegmentRegion({
   }, [downloadFile, result])
 
   const onRemoveModel = useCallback(() => {
-    segmenter()
-      .removeModel()
-      .then(
-        () => {
-          setModelKept(false)
-          setDownloadConfirmed(false)
-          setNotice(`${CELLPOSE_SAM_MODEL.name} removed from this browser.`)
-        },
-        (cause: unknown) => {
-          setNotice(
-            `${CELLPOSE_SAM_MODEL.name} could not be removed: ${readErrorMessage(cause)}`,
-          )
-        },
-      )
-  }, [segmenter])
+    const forModel = modelId
+    const { name } = SEGMENT_MODELS[forModel]
+    const runner = forModel === 'stardist' ? stardistSegmenter() : segmenter()
+
+    runner.removeModel().then(
+      () => {
+        setKeptModels((models) => ({ ...models, [forModel]: false }))
+        setConfirmedDownloads((models) => ({ ...models, [forModel]: false }))
+        setNotice(`${name} removed from this browser.`)
+      },
+      (cause: unknown) => {
+        setNotice(`${name} could not be removed: ${readErrorMessage(cause)}`)
+      },
+    )
+  }, [modelId, segmenter, stardistSegmenter])
 
   const editInputs = useCallback(
-    (edit: (inputs: CellposeInputSpec[]) => CellposeInputSpec[]) => {
-      setChosenInputs(edit([...inputs]).filter((input) => input.channels.length > 0))
+    (edit: (inputs: SegmentInputSpec[]) => SegmentInputSpec[]) => {
+      const edited = edit([...inputs]).filter((input) => input.channels.length > 0)
+      setChosenInputs((current) => ({ ...current, [modelId]: edited }))
     },
-    [inputs],
+    [inputs, modelId],
   )
 
   const model: SegmentRegionModel | null = useMemo(() => {
     if (image === null || channelOptions.length === 0) return null
 
     return {
+      modelOptions: SEGMENT_MODEL_OPTIONS,
+      modelId,
+      onModelChange: (next) => {
+        setChosenModel(next)
+        setConfirmingReplace(false)
+      },
       unsupported,
       channelOptions: channelOptions.map(({ key, label }) => ({ key, label })),
       inputs,
@@ -1064,10 +1245,17 @@ export function useSegmentRegion({
         const values = normalisation[key]
 
         if (values !== undefined) {
-          setChosenNormalisation((current) => ({
-            ...current,
-            [key]: { ...(current[key] ?? values), [bound]: value },
-          }))
+          setChosenNormalisation((current) => {
+            const forModel = current[modelId] ?? NO_NORMALISATION
+
+            return {
+              ...current,
+              [modelId]: {
+                ...forModel,
+                [key]: { ...(forModel[key] ?? values), [bound]: value },
+              },
+            }
+          })
         }
       },
       diameter,
@@ -1075,6 +1263,10 @@ export function useSegmentRegion({
       masks,
       onMasksChange: (changes) => {
         setMaskChanges((current) => ({ ...current, ...changes }))
+      },
+      stardistMasks,
+      onStardistMasksChange: (changes) => {
+        setStardistChanges((current) => ({ ...current, ...changes }))
       },
       status,
       onRun,
@@ -1085,6 +1277,7 @@ export function useSegmentRegion({
           ? null
           : {
               cellCount: result.outlines.count,
+              previewLabel: previewLabel(result.run.network.model),
               summary: previewSummary(result.outlines, result.run),
               stale:
                 !sameNetworkSettings(result.run.network, network) ||
@@ -1147,6 +1340,7 @@ export function useSegmentRegion({
     levels,
     linkNotice,
     masks,
+    modelId,
     modelKept,
     network,
     normalisation,
@@ -1170,6 +1364,7 @@ export function useSegmentRegion({
     runSegmentation,
     shapes,
     sizeDecision,
+    stardistMasks,
     status,
     unsupported,
     updating,
@@ -1179,11 +1374,13 @@ export function useSegmentRegion({
   // The link writes the linked settings as they came while nothing is
   // changed, so a manifest's stay out of it; otherwise the group's.
   const changed =
-    chosenInputs !== null ||
+    chosenModel !== null ||
+    chosenInputs !== NO_MODEL_INPUTS ||
     chosenLevel !== null ||
     chosenDiameter !== undefined ||
-    chosenNormalisation !== NO_NORMALISATION ||
-    maskChanges !== NO_CHANGES
+    chosenNormalisation !== NO_MODEL_NORMALISATION ||
+    maskChanges !== NO_CHANGES ||
+    stardistChanges !== NO_STARDIST_CHANGES
   const link = useMemo(() => {
     if (image === null || channelOptions.length === 0) return linkSettings
     if (!changed) return linkSettings ?? ''
@@ -1191,11 +1388,13 @@ export function useSegmentRegion({
     return formatSegmentSettings(
       segmentSettingsForLink(
         {
+          model: modelId,
           chosenInputs: explicitInputs,
           level: levelInfo?.level ?? 0,
           diameter,
           normalisation: network.normalisation,
           masks,
+          stardist: stardistMasks,
         },
         channelOptions,
       ),
@@ -1209,7 +1408,9 @@ export function useSegmentRegion({
     levelInfo,
     linkSettings,
     masks,
+    modelId,
     network,
+    stardistMasks,
   ])
 
   return { model, previewBoundaries, link }

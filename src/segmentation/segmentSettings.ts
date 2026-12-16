@@ -3,11 +3,18 @@ import type {
   DatasetManifestSegmentInput,
 } from '../datasets/datasetManifest'
 import type { ChannelNormalisation, InputMerge } from './cellposeSettings'
+import { isSegmentModelId, type SegmentModelId } from './segmentModels'
+import {
+  STARDIST_CANDIDATE_FLOOR,
+  STARDIST_MAX_THRESHOLD,
+  STARDIST_MIN_NMS_THRESHOLD,
+} from './stardistSettings'
 
 // Segment Region's settings as a link, a manifest or a collection names them
-// (plan 45, M2): channels by name (any case) or ID, an RGB channel's red,
-// green or blue as `<channel>@red`, and only what differs from the group's
-// defaults. Opening them fills the group; nothing is downloaded or run.
+// (plan 45, M2; plan 46, D13): the model, channels by name (any case) or ID,
+// an RGB channel's red, green or blue as `<channel>@red`, and only what
+// differs from the group's defaults. Opening them fills the group; nothing is
+// downloaded or run.
 
 export interface SegmentSettingsInput {
   // Channel names or IDs, with `@red`, `@green` or `@blue` for an RGB one.
@@ -16,6 +23,8 @@ export interface SegmentSettingsInput {
 }
 
 export interface SegmentSettings {
+  // Cellpose-SAM without it.
+  readonly model?: SegmentModelId
   readonly inputs?: readonly SegmentSettingsInput[]
   readonly level?: number
   readonly diameter?: number
@@ -25,6 +34,9 @@ export interface SegmentSettings {
   readonly cellprobThreshold?: number
   readonly minSize?: number
   readonly niter?: number
+  // StarDist's thresholds.
+  readonly probThreshold?: number
+  readonly nmsThreshold?: number
 }
 
 export const RGB_SAMPLE_NAMES = ['red', 'green', 'blue'] as const
@@ -78,14 +90,18 @@ function formatNumber(value: number): string {
 
 // `segment=`: entries joined by `;`, each `key:value`, in this order and
 // only those set:
+//   model:stardist                 the model, when not Cellpose-SAM
 //   inputs:DAPI,sum(CD20|CD3)      inputs joined by `,`; an input's channels
 //                                  by `|`, merged by maximum unless written
 //                                  `sum(…)`
 //   level:1  diameter:30  flow:0.6  cellprob:-1  minsize:20  niter:300
+//   prob:0.5  nms:0.4              StarDist's thresholds
 //   norm:DAPI~120~3011.5,CD3~0~90  each channel's low and high
 export function formatSegmentSettings(settings: SegmentSettings): string {
   const entries: string[] = []
   const { inputs, normalisation } = settings
+
+  if (settings.model !== undefined) entries.push(`model:${settings.model}`)
 
   if (inputs !== undefined && inputs.length > 0) {
     entries.push(
@@ -105,6 +121,8 @@ export function formatSegmentSettings(settings: SegmentSettings): string {
     ['cellprob', settings.cellprobThreshold],
     ['minsize', settings.minSize],
     ['niter', settings.niter],
+    ['prob', settings.probThreshold],
+    ['nms', settings.nmsThreshold],
   ]
 
   for (const [key, value] of numbers) {
@@ -144,6 +162,11 @@ export function parseSegmentSettings(value: string | undefined): SegmentSettings
     const number = Number(text)
 
     switch (key) {
+      case 'model': {
+        const model = text.toLowerCase()
+        if (isSegmentModelId(model)) settings.model = model
+        break
+      }
       case 'inputs': {
         const inputs = parseInputs(text)
         if (inputs.length > 0) settings.inputs = inputs
@@ -174,6 +197,24 @@ export function parseSegmentSettings(value: string | undefined): SegmentSettings
       case 'niter':
         if (text !== '' && Number.isInteger(number) && number >= 1)
           settings.niter = number
+        break
+      case 'prob':
+        if (
+          text !== '' &&
+          number >= STARDIST_CANDIDATE_FLOOR &&
+          number <= STARDIST_MAX_THRESHOLD
+        ) {
+          settings.probThreshold = number
+        }
+        break
+      case 'nms':
+        if (
+          text !== '' &&
+          number >= STARDIST_MIN_NMS_THRESHOLD &&
+          number <= STARDIST_MAX_THRESHOLD
+        ) {
+          settings.nmsThreshold = number
+        }
         break
       case 'norm': {
         const normalisation = parseNormalisation(text)
@@ -233,6 +274,7 @@ export function manifestSegmentSettings(
   segment: DatasetManifestSegment,
 ): SegmentSettings {
   return {
+    ...(segment.model === undefined ? {} : { model: segment.model }),
     ...(segment.inputs === undefined
       ? {}
       : {
@@ -261,5 +303,9 @@ export function manifestSegmentSettings(
       : { cellprobThreshold: segment.cellprobThreshold }),
     ...(segment.minSize === undefined ? {} : { minSize: segment.minSize }),
     ...(segment.niter === undefined ? {} : { niter: segment.niter }),
+    ...(segment.probThreshold === undefined
+      ? {}
+      : { probThreshold: segment.probThreshold }),
+    ...(segment.nmsThreshold === undefined ? {} : { nmsThreshold: segment.nmsThreshold }),
   }
 }

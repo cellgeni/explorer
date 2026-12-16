@@ -852,19 +852,35 @@ How defaults combine with other settings:
   }
   ```
 
-  - `inputs`: one to three, each a list of channels by name
-    (case-insensitive) or ID, merged by `max` (the default) or `sum`; an RGB
-    channel's red, green or blue as `"HE@red"`. Without it the group starts
-    from the channels that are on.
+  - `model`: `"cellpose-sam"` (the default) or `"stardist"`, StarDist's
+    `2D_versatile_fluo` for nuclei in fluorescence (plan 46). The fields
+    below that are another model's are left aside.
+  - `inputs`: one to three (one for StarDist), each a list of channels by
+    name (case-insensitive) or ID, merged by `max` (the default) or `sum`;
+    an RGB channel's red, green or blue as `"HE@red"`. Without it the group
+    starts from the channels that are on.
   - `level`: the pyramid level read, 0 for full resolution.
-  - `diameter`: cell diameter in pixels of the level; without it the model
-    runs at the image's own scale.
+  - `diameter`: cell diameter in pixels of the level, for Cellpose-SAM;
+    without it the model runs at the image's own scale.
   - `normalisation`: `[low, high]` per channel, in the image's pixel values;
     a picked channel without them is normalised by its 1st and 99th
-    percentiles over the whole image when `Run` starts.
+    percentiles (StarDist: 99.8th) over the whole image when `Run` starts.
   - `flowThreshold` (0 or more, default 0.4), `cellprobThreshold` (−6 to 6,
     default 0), `minSize` (pixels, default 15) and `niter` (1 or more;
     without it Cellpose's default) are Cellpose's thresholds.
+  - `probThreshold` (0.1 to 0.99, default 0.479071463157368) and
+    `nmsThreshold` (0.01 to 0.99, default 0.3) are StarDist's, its
+    `prob_thresh` and `nms_thresh`.
+
+  For StarDist:
+
+  ```json
+  "segment": {
+    "model": "stardist",
+    "inputs": [{ "channels": ["DAPI"] }],
+    "probThreshold": 0.6
+  }
+  ```
 
   A link records the settings only when they differ from these. Channels or
   a level the image lacks are named in the group.

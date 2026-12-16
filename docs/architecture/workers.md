@@ -103,17 +103,28 @@ Part of [Architecture](../architecture.md).
     per page)
 - `segmentation.worker.ts`
   - Created by: `createSegmentationWorkerClient`
-  - Purpose: Segment Region (plan 45): normalises and merges a region's
-    channels into Cellpose-SAM's inputs, keeps the network's output for the
-    last run, and computes, traces and filters its masks for each change of
-    thresholds; on a Xenium or Atera run, fills the run's outlines in the
-    region and matches each mask with them (one while the group has a run)
+  - Purpose: Segment Region (plans 45 and 46): normalises and merges a
+    region's channels into the model's inputs, keeps the network's output
+    for the last run (Cellpose-SAM's flows, or StarDist's candidates above
+    a probability of 0.1), and computes, traces and filters its masks for
+    each change of thresholds (for StarDist, non-maximum suppression and
+    the polygons drawn as labels); on a Xenium or Atera run, fills the
+    run's outlines in the region and matches each mask with them (one while
+    the group has a run)
 - `cellpose-js`'s inference worker
   - Created by: `createCellposeSegmenter`, through `cellpose-js`
   - Purpose: Cellpose-SAM on ONNX Runtime Web's WebGPU backend: tiles,
     runs and averages the network and returns its output (one while a
     segmenter is open). The region's tiles are read and decoded by the tile
     decode pool and `ZarrDecodePool`, as the viewer's are
+- `stardist.worker.ts`
+  - Created by: `createStardistSegmenter`
+  - Purpose: StarDist (plan 46) on ONNX Runtime Web's WebAssembly backend:
+    downloads or reads the model from `soe-segmentation-models` and checks
+    its SHA-256, pads the region's input, runs the network on CSBDeep's
+    tiles and returns the candidates above the floor (one while a segmenter
+    is open; `Cancel` ends it). ONNX Runtime runs on up to four threads
+    where the page is cross-origin isolated, one elsewhere
 - `python.worker.ts`
   - Created by: `PythonSession`
   - Purpose: The Python console: Pyodide and NumPy from the build's `pyodide/`

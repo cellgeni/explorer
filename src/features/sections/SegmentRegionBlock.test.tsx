@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { testSegmentRegionModel as segmentRegion } from '../../test/sectionModels'
 import { runAnnouncement } from '../segmentation/segmentRegionModel'
 import type { SegmentRegionModel } from '../segmentation/useSegmentRegion'
@@ -7,6 +7,7 @@ import { SegmentRegionBlock } from './SegmentRegionBlock'
 
 const RESULT = {
   cellCount: 25,
+  previewLabel: 'Cellpose-SAM preview',
   summary: '25 cells · 800 × 600 px at level 0 · Cellpose-SAM 4.2 s, 1 tile',
   stale: false,
   updating: false,
@@ -332,5 +333,82 @@ describe('SegmentRegionBlock', () => {
     expect(screen.getByLabelText('Flow threshold')).toBeVisible()
     expect(screen.getByText('Export').closest('details')).not.toHaveAttribute('open')
     expect(screen.getByRole('button', { name: 'Copy Script' })).not.toBeVisible()
+  })
+
+  // plan 46, D1, D6, D7.
+  describe('with StarDist', () => {
+    const stardist = (changes: Partial<SegmentRegionModel> = {}) =>
+      segmentRegion({ modelId: 'stardist', modelKept: false, ...changes })
+
+    it('offers the models and says which is chosen', () => {
+      const onModelChange = vi.fn()
+      render(<SegmentRegionBlock model={segmentRegion({ onModelChange })} />)
+      const choice = screen.getByRole('combobox', { name: 'Model' })
+
+      expect(
+        within(choice)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Cellpose-SAM · cells', 'StarDist · fluorescent nuclei'])
+      fireEvent.change(choice, { target: { value: 'stardist' } })
+      expect(onModelChange).toHaveBeenCalledWith('stardist')
+    })
+
+    it('takes one input, with no diameter, and its own percentiles', () => {
+      render(<SegmentRegionBlock model={stardist()} />)
+
+      expect(screen.queryByRole('button', { name: 'Add Input' })).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Diameter')).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Normalisation', { selector: 'summary span' }),
+      ).toBeInTheDocument()
+      expect(screen.getByText(/1st and 99\.8th percentiles/)).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          /Runs StarDist on a region in this browser, to find the settings for segmenting the whole image with StarDist elsewhere/,
+        ),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText('StarDist downloads 6 MB the first time it runs.'),
+      ).toBeInTheDocument()
+    })
+
+    it('sets its probability and overlap thresholds', () => {
+      const onStardistMasksChange = vi.fn()
+      render(
+        <SegmentRegionBlock
+          model={stardist({
+            result: { ...RESULT, previewLabel: 'StarDist preview' },
+            stardistMasks: { probThreshold: 0.6, nmsThreshold: 0.3 },
+            onStardistMasksChange,
+          })}
+        />,
+      )
+
+      expect(screen.queryByLabelText('Flow threshold')).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Thresholds', { selector: 'summary span' }).closest('details'),
+      ).toHaveTextContent('Probability 0.6')
+      const overlap = screen.getByLabelText('Overlap threshold')
+      expect(screen.getByLabelText('Probability threshold')).toHaveAttribute('min', '0.1')
+      fireEvent.change(overlap, { target: { value: '0.5' } })
+      fireEvent.blur(overlap)
+      expect(onStardistMasksChange).toHaveBeenCalledWith({ nmsThreshold: 0.5 })
+      expect(
+        screen.getByRole('checkbox', { name: 'StarDist preview' }),
+      ).toBeInTheDocument()
+    })
+
+    it('asks before its download', () => {
+      render(
+        <SegmentRegionBlock model={stardist({ status: { kind: 'confirm-download' } })} />,
+      )
+
+      expect(
+        screen.getByText(
+          'StarDist downloads 6 MB once, from Hugging Face, and is kept in this browser. Download?',
+        ),
+      ).toBeInTheDocument()
+    })
   })
 })

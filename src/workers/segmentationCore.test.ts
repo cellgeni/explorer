@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { KeptFlows, traceOutlines } from './segmentationCore'
+import { DEFAULT_CELLPOSE_MASK_SETTINGS } from '../segmentation/cellposeSettings'
+import { STARDIST_CANDIDATE_FLOOR } from '../segmentation/stardistSettings'
+import { stardistFixture, stardistFixtureCandidates } from '../test/stardistFixtures'
+import { KeptCandidates, KeptFlows, keptMasks, traceOutlines } from './segmentationCore'
 
 // Flows and Python Cellpose 4.2.1.1's masks from them
 // (src/test/fixtures/cellpose/make_fixtures.py).
@@ -121,6 +124,75 @@ describe('KeptFlows', () => {
 
   it('asks for masks before giving one', () => {
     expect(() => keptFlows().labelMask()).toThrow('Compute masks before asking for them.')
+  })
+})
+
+// plan 46, D7: candidates kept at the floor give Python StarDist's labels
+// for each pair of thresholds.
+describe('KeptCandidates', () => {
+  const fixture = stardistFixture()
+  const kept = () =>
+    new KeptCandidates(
+      stardistFixtureCandidates(fixture, STARDIST_CANDIDATE_FLOOR),
+      fixture.width,
+      fixture.height,
+    )
+
+  it("gives Python StarDist's labels for each pair of thresholds", () => {
+    const candidates = kept()
+
+    for (const expected of fixture.labels) {
+      const outlines = candidates.masks(
+        { probThreshold: expected.probThreshold, nmsThreshold: expected.nmsThreshold },
+        null,
+      )
+      const { mask, width, height } = candidates.labelMask()
+
+      expect([width, height]).toEqual([fixture.width, fixture.height])
+      expect(outlines.maskCount).toBe(expected.count)
+      expect([...mask]).toEqual([...expected.labels])
+    }
+  })
+
+  it("leaves nuclei outside the region's shape out", () => {
+    const candidates = kept()
+    const { probThreshold, nmsThreshold } = fixture.labels[0]!
+    const half = Float64Array.from([0, 0, 56, 0, 56, 96, 0, 96])
+    const outlines = candidates.masks({ probThreshold, nmsThreshold }, [half])
+
+    expect(outlines.count).toBeLessThan(outlines.maskCount)
+    for (let cell = 0; cell < outlines.count; cell += 1) {
+      expect(outlines.centroids[2 * cell]).toBeLessThan(56)
+    }
+  })
+
+  it('refuses candidates of the wrong shape, and the other model’s thresholds', () => {
+    expect(
+      () =>
+        new KeptCandidates(
+          {
+            prob: new Float32Array(2),
+            dist: new Float32Array(32),
+            points: new Int32Array(4),
+          },
+          8,
+          8,
+        ),
+    ).toThrow('The 2 candidates have the wrong shape.')
+    expect(() =>
+      keptMasks(
+        kept(),
+        { model: 'cellpose-sam', ...DEFAULT_CELLPOSE_MASK_SETTINGS },
+        null,
+      ),
+    ).toThrow("The kept output is StarDist's: run Cellpose-SAM first.")
+    expect(() =>
+      keptMasks(
+        keptFlows(),
+        { model: 'stardist', probThreshold: 0.5, nmsThreshold: 0.3 },
+        null,
+      ),
+    ).toThrow("The kept output is Cellpose-SAM's: run StarDist first.")
   })
 })
 

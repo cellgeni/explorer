@@ -73,6 +73,7 @@ export function appTestDependencies({
   cellposeUnsupportedReason,
   computeAutoChannelContrast,
   createCellposeSegmenter,
+  createStardistSegmenter,
   detectSpatialDataset,
   getSpatialDataset,
   loadAnalysisEmbeddings,
@@ -143,6 +144,9 @@ export function appTestDependencies({
   }
   if (cellposeUnsupportedReason !== undefined) {
     morphology.cellposeUnsupportedReason = cellposeUnsupportedReason
+  }
+  if (createStardistSegmenter !== undefined) {
+    morphology.createStardistSegmenter = createStardistSegmenter
   }
 
   if (loadBoundaryElements !== undefined) {

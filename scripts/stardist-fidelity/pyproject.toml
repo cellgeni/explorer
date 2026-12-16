@@ -1,0 +1,27 @@
+[project]
+name = "stardist-fidelity"
+version = "0.1.0"
+description = "Segment Region's StarDist preview against Python StarDist on the same pixels (plan 46, D10)."
+requires-python = ">=3.12,<3.13"
+# The StarDist release that Segment Region reproduces and its exported script
+# asks for (STARDIST_PYTHON_VERSION in src/segmentation/stardistSettings.ts).
+# StarDist 0.9.1's compiled parts need NumPy 1, and CSBDeep pkg_resources.
+dependencies = [
+  "aiohttp==3.14.5",
+  "csbdeep==0.8.1",
+  "fsspec==2026.9.0",
+  "imagecodecs==2025.3.30",
+  "imageio==2.38.2",
+  "nd2==0.12.1",
+  "numpy==1.26.4",
+  "onnxruntime==1.32.0",
+  "setuptools==80.10.2",
+  "stardist==0.9.1",
+  "tensorflow==2.19.1",
+  "tifffile==2026.3.3",
+  "zarr==3.1.5",
+]
+
+[tool.uv]
+# Scripts run by hand, not a package.
+package = false

@@ -1,18 +1,27 @@
 import {
-  CELLPOSE_INPUT_COUNT,
   DEFAULT_CELLPOSE_MASK_SETTINGS,
-  type CellposeInputSpec,
   type CellposeMaskSettings,
   type ChannelNormalisation,
 } from '../../segmentation/cellposeSettings'
 import {
+  DEFAULT_SEGMENT_MODEL,
+  SEGMENT_MODELS,
+  type SegmentInputSpec,
+  type SegmentModelId,
+} from '../../segmentation/segmentModels'
+import {
   RGB_SAMPLE_NAMES,
   type SegmentSettings,
 } from '../../segmentation/segmentSettings'
+import {
+  DEFAULT_STARDIST_MASK_SETTINGS,
+  type StardistMaskSettings,
+} from '../../segmentation/stardistSettings'
 import type { SegmentChannelOption } from './segmentRegionModel'
 
 // Segment Region's settings in a link, a manifest or a collection (plan 45,
-// M2): channels named as a link names them, resolved against the open image.
+// M2; plan 46, D13): the model, and channels named as a link names them,
+// resolved against the open image.
 
 // A channel option as a link names it: the channel's name, or its ID when
 // another channel has the same name or it has none, and an RGB channel's
@@ -79,12 +88,14 @@ function matchChannel(
 
 // What the settings set in the group, for the open image.
 export interface ResolvedSegmentSettings {
-  // Null keeps the inputs the group starts from.
-  readonly inputs: readonly CellposeInputSpec[] | null
+  readonly model: SegmentModelId
+  // The model's inputs; null keeps the inputs the group starts from.
+  readonly inputs: readonly SegmentInputSpec[] | null
   readonly level: number
   readonly diameter: number | null
   readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
   readonly masks: CellposeMaskSettings
+  readonly stardist: StardistMaskSettings
   // What the image does not have, for a notice.
   readonly missing: readonly string[]
 }
@@ -94,6 +105,7 @@ export function resolveSegmentSettings(
   options: readonly SegmentChannelOption[],
   levelCount: number,
 ): ResolvedSegmentSettings {
+  const model = settings.model ?? DEFAULT_SEGMENT_MODEL
   const missingChannels = new Set<string>()
   const resolve = (selector: string): string | null => {
     const key = resolveSegmentChannel(selector, options)
@@ -101,7 +113,7 @@ export function resolveSegmentSettings(
     return key
   }
   const inputs = (settings.inputs ?? [])
-    .map((input): CellposeInputSpec => {
+    .map((input): SegmentInputSpec => {
       const channels: string[] = []
 
       for (const selector of input.channels) {
@@ -112,7 +124,7 @@ export function resolveSegmentSettings(
       return { channels, merge: input.merge }
     })
     .filter((input) => input.channels.length > 0)
-    .slice(0, CELLPOSE_INPUT_COUNT)
+    .slice(0, SEGMENT_MODELS[model].inputCount)
   const normalisation: Record<string, ChannelNormalisation> = {}
 
   for (const [selector, values] of Object.entries(settings.normalisation ?? {})) {
@@ -128,6 +140,7 @@ export function resolveSegmentSettings(
   }
 
   return {
+    model,
     inputs: inputs.length > 0 ? inputs : null,
     level: level < levelCount ? level : 0,
     diameter: settings.diameter ?? null,
@@ -140,23 +153,31 @@ export function resolveSegmentSettings(
       minSize: settings.minSize ?? DEFAULT_CELLPOSE_MASK_SETTINGS.minSize,
       niter: settings.niter ?? DEFAULT_CELLPOSE_MASK_SETTINGS.niter,
     },
+    stardist: {
+      probThreshold:
+        settings.probThreshold ?? DEFAULT_STARDIST_MASK_SETTINGS.probThreshold,
+      nmsThreshold: settings.nmsThreshold ?? DEFAULT_STARDIST_MASK_SETTINGS.nmsThreshold,
+    },
     missing,
   }
 }
 
 export interface SegmentLinkState {
-  // Null while the group keeps the inputs it starts from.
-  readonly chosenInputs: readonly CellposeInputSpec[] | null
+  readonly model: SegmentModelId
+  // The model's; null while the group keeps the inputs it starts from.
+  readonly chosenInputs: readonly SegmentInputSpec[] | null
   readonly level: number
   readonly diameter: number | null
   // The picked channels' values, computed or edited.
   readonly normalisation: Readonly<Record<string, ChannelNormalisation>>
   readonly masks: CellposeMaskSettings
+  readonly stardist: StardistMaskSettings
 }
 
-// The group's settings for its link: what differs from where the group
-// starts, with every picked channel's normalisation, so that a link runs on
-// the same values.
+// The group's settings for its link: the model's, what differs from where
+// the group starts, with every picked channel's normalisation, so that a
+// link runs on the same values. The model is named only when it is not
+// Cellpose-SAM, so that Phase 45's links read as they did (plan 46, D13).
 export function segmentSettingsForLink(
   state: SegmentLinkState,
   options: readonly SegmentChannelOption[],
@@ -180,14 +201,34 @@ export function segmentSettingsForLink(
       return name === null ? [] : [[name, values]]
     }),
   )
+  const shared: SegmentSettings = {
+    ...(inputs.length > 0 ? { inputs } : {}),
+    ...(state.level > 0 ? { level: state.level } : {}),
+    ...(Object.keys(normalisation).length > 0 ? { normalisation } : {}),
+  }
+
+  if (state.model === 'stardist') {
+    const { stardist } = state
+    const defaults = DEFAULT_STARDIST_MASK_SETTINGS
+
+    return {
+      model: 'stardist',
+      ...shared,
+      ...(stardist.probThreshold === defaults.probThreshold
+        ? {}
+        : { probThreshold: stardist.probThreshold }),
+      ...(stardist.nmsThreshold === defaults.nmsThreshold
+        ? {}
+        : { nmsThreshold: stardist.nmsThreshold }),
+    }
+  }
+
   const { masks } = state
   const defaults = DEFAULT_CELLPOSE_MASK_SETTINGS
 
   return {
-    ...(inputs.length > 0 ? { inputs } : {}),
-    ...(state.level > 0 ? { level: state.level } : {}),
+    ...shared,
     ...(state.diameter === null ? {} : { diameter: state.diameter }),
-    ...(Object.keys(normalisation).length > 0 ? { normalisation } : {}),
     ...(masks.flowThreshold === defaults.flowThreshold
       ? {}
       : { flowThreshold: masks.flowThreshold }),

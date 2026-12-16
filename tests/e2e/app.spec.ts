@@ -7318,6 +7318,58 @@ test('fills Segment Region from a link without fetching the model @smoke', async
   expect(modelRequests).toEqual([])
 })
 
+// Plan 46, D13: a link names StarDist and its thresholds; nothing is
+// fetched or run until Run.
+test('offers StarDist in Segment Region from a link without fetching it @smoke', async ({
+  page,
+  baseURL,
+}) => {
+  await routeRangeFiles(page, '/segment-stardist-smoke', {
+    ...omeZarr2dFiles('slide.ome.zarr', [
+      { label: 'DAPI', color: '0000FF' },
+      { label: 'CD3', color: '00FF00' },
+    ]),
+  })
+  const modelRequests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('huggingface.co')) modelRequests.push(request.url())
+  })
+  const folder = new URL('/segment-stardist-smoke/', baseURL).toString()
+  const segment = 'model:stardist;inputs:CD3;prob:0.6'
+  await page.goto(
+    `/#${new URLSearchParams({
+      dataset: `${folder}slide.ome.zarr`,
+      panel: 'segmentation',
+      segment,
+    }).toString()}`,
+  )
+
+  const group = page.locator('.segment-region')
+  await expect(group.getByLabel('Model', { exact: true })).toHaveValue('stardist', {
+    timeout: H5AD_LOAD_TIMEOUT_MS,
+  })
+  await expect(group.getByRole('group', { name: 'Input 1' })).toContainText('CD3')
+  // One input, and no diameter.
+  await expect(group.getByRole('button', { name: 'Add Input' })).toHaveCount(0)
+  await expect(group.getByLabel('Diameter')).toHaveCount(0)
+  await expect(group).toContainText('StarDist downloads 6 MB the first time it runs.')
+  await expect.poll(() => linkValue(page, 'segment')).toBe(segment)
+
+  await group.getByText('Thresholds', { exact: true }).click()
+  await expect(group.getByLabel('Probability threshold')).toHaveValue('0.6')
+  await group.getByLabel('Overlap threshold').fill('0.4')
+  await group.getByLabel('Overlap threshold').press('Enter')
+  await expect
+    .poll(() => linkValue(page, 'segment'))
+    .toBe('model:stardist;inputs:CD3;prob:0.6;nms:0.4')
+
+  // Cellpose-SAM keeps its own inputs and thresholds.
+  await group.getByLabel('Model', { exact: true }).selectOption('cellpose-sam')
+  await expect(group.getByLabel('Flow threshold')).toBeVisible()
+  await expect(group.getByRole('button', { name: 'Add Input' })).toBeVisible()
+  expect(modelRequests).toEqual([])
+})
+
 // Plan 45, M3: a Xenium run's image has a Segmentation section of its own,
 // holding Segment Region alone; CI has no GPU, so nothing is run.
 test("offers Segment Region on a Xenium run's image without fetching the model @smoke", async ({

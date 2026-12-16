@@ -667,6 +667,7 @@ export function App({ dependencies }: AppProps = {}) {
       cellposeUnsupportedReason,
       computeAutoChannelContrast,
       createCellposeSegmenter,
+      createStardistSegmenter,
       loadCustomMorphologyLayer,
       loadMorphologyImage,
     },
@@ -5868,6 +5869,7 @@ export function App({ dependencies }: AppProps = {}) {
     runSegmentation,
     createSegmenter: createCellposeSegmenter,
     unsupportedReason: cellposeUnsupportedReason,
+    createStardistSegmenter,
     appendDebugEvent,
     linkSettings: linkedSegmentSettings,
   })

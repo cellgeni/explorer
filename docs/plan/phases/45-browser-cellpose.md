@@ -175,7 +175,8 @@ The model and the library, as checked on 2026-12-12:
   `neurodesk/webapps`, not on npm) reproduces Python StarDist 0.9.1's label
   images byte for byte, and ONNX exports of StarDist's four pretrained
   models are on Hugging Face (`neurodeskorg/webapps`, revision
-  `2cc5042a0fad34811857bbdf89b1172bda338af4`, `stardist/models/`).
+  `2cc5042a0fad34811857bbdf89b1172bda338af4`, `stardist/models/`). Built
+  as [Phase 46](46-browser-stardist.md) on 2026-12-16.
 - **D16 — The export's neck scaled on load.** DECISION (Claude,
   2026-12-12): the FP16 export's first neck convolution
   (`encoder.neck.0.weight`, 256 × 1024 × 1 × 1, no bias) gives values near
@@ -536,7 +537,7 @@ cover 60% of it (median 342 against 612 pixels), so they pair less often.
 ## Not In This Phase
 
 Whole-image segmentation in the browser (D1); 3D segmentation; StarDist
-(D15); InstanSeg; micro-sam's click-to-segment; classifiers trained on Save
+(D15, since built as Phase 46); InstanSeg; micro-sam's click-to-segment; classifiers trained on Save
 As Class; segmentation on the images of SpatialData, MERSCOPE, CosMx,
 Visium and the other platforms (DECISION, user, 2026-12-12: image sources
 only, the platform whose Segmentation section this is; widened the same day

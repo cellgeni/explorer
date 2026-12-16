@@ -488,14 +488,20 @@ reading with them in the tab that opened them.
 ## 4.13 Models In The Browser (Phase 45, 2026-12-12)
 
 Segment Region runs Cellpose-SAM in the browser through `cellpose-js` on
-ONNX Runtime Web's WebGPU backend.
+ONNX Runtime Web's WebGPU backend, and StarDist (Phase 46) on its
+WebAssembly backend.
 
 - **Weights come from their authors, never from us.** DECISION (user,
   2026-12-12): a model's weights are fetched from their authors' repository
   at a pinned revision, checked against a SHA-256, and kept in the browser
   after a question that gives their size. No model is copied into the
   repository or hosted by us; tests use stubs, and fixtures hold data
-  made by the model's library, not the model.
+  made by the model's library, not the model. Amended 2026-12-16 (the
+  user, plan 46, D2): where the authors publish no format the browser
+  runs, a third party's published conversion may be used instead, pinned
+  by revision and SHA-256 and offered only once checked against the
+  authors' own model, as StarDist's weights are Neurodesk's ONNX
+  conversion. Still nothing is hosted by us.
 - **Runtimes ship with the build.** ONNX Runtime's `.wasm` and `.mjs` files
   are bundled and served same-origin, never from a CDN, and the runtime is
   imported only when a model first runs, so the app's bundle does not grow.
